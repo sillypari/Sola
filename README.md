@@ -11,8 +11,8 @@
 [![Architecture](https://img.shields.io/badge/Design-Material_3-1E293B.svg?style=flat-square)](#app-interface--core-features)
 
 <p align="center">
-  <b>Sola</b> is an Android diagnostics, live telemetry, and screencast suite designed for Ola Electric scooters (S1, S1 Pro, S1 Air, S1X) running <b>MoveOS 5.0+</b>.
-  Connecting directly to the vehicle daemon over Wi-Fi hotspot or local network, Sola decodes real-time vehicle CAN bus traffic over gRPC with sub-millisecond array indexing, UDS actuator & reset routines, and wireless scooter screen mirroring.
+  <b>Sola</b> is an Android diagnostics and live telemetry suite designed for Ola Electric scooters (S1, S1 Pro, S1 Air, S1X) running <b>MoveOS 5.0+</b>.
+  Connecting directly to the vehicle daemon over Wi-Fi hotspot or local network, Sola decodes real-time vehicle CAN bus traffic over gRPC with sub-millisecond array indexing and UDS actuator & reset routines.
 </p>
 
 > [!IMPORTANT]
@@ -23,7 +23,7 @@
 <p align="center">
   <img src="docs/screenshots/tab0_overview.png" alt="Sola Overview" width="250" />
   <img src="docs/screenshots/diagnostics_battery_summary.png" alt="Sola Battery Summary" width="250" />
-  <img src="docs/screenshots/tab4_screencast.png" alt="Sola Live Screencast" width="250" />
+  <img src="docs/screenshots/tab2_ecu_reset.png" alt="Sola ECU Hard Reset Suite" width="250" />
 </p>
 
 ---
@@ -35,8 +35,7 @@
 Upgrade highlights from `V1.0.4`:
 
 * **Brand-New Material 3 UI & Redesign** — Completely refreshed Overview, Diagnostics, Testing, Faults, and Developer workflows with hierarchical `PanelDeck` navigation, Light/Dark/System themes, `MAX`/`MIN` cell index chips, restored **DC Resistance** card, live **Handlebar** switches card, and custom MoveOS vector iconography.
-* **Much Faster Engine & Connectivity** — Upgraded zero-allocation CAN decoding (`Core` updated), unified `ConnectionPanel` + `ScooterDiscovery` across mDNS, IPv6 link-local (`wlan0`), and hotspot subnets, base64-safe gRPC shell execution, and low-latency hardware-accelerated video/audio streaming.
-* **Scooter Screencast (Screenshot + Live Mirror)** — Dual-mode display tool featuring one-shot PNG screenshots and real-time `scrcpy` screen mirroring over Kadb with multi-touch, `Vol -/+`, `Home`, `Back`, 90° rotation, audio mute toggle, instant HD PNG capture (`Pictures/Sola`), and live MP4 recording (`Movies/Sola`).
+* **Much Faster Engine & Connectivity** — Upgraded zero-allocation CAN decoding (`Core` updated), unified `ConnectionPanel` + `ScooterDiscovery` across mDNS, IPv6 link-local (`wlan0`), and hotspot subnets, and base64-safe gRPC shell execution.
 * **VCU VIN Modification, Cloud-Safe Reset & Backups** — New **VIN, reset & backup** suite supporting VCU VIN modification/zeroing (`UDS 2E F1 90`), cloud auth backup/restore, cloud-safe rider profile reset, and guarded Blank VCU tools.
 * **Standalone ECU Hard Resets & Seed-Key Support** — Expanded UDS ISO-TP `SeedKey` + `UdsClient` stack with independent **BMS (`0x78E`)**, **MCU (`0x7A6`)**, and **VCU (`0x786`)** `11 01` hard resets plus multi-ECU fault sweeps.
 * **Expanded Core & HUD Support** — Upgraded `core` (`CellReadings`, `IsoTpReceiver`, `DtcReport`, `LiveFaultMap`, `VinDecoder`, `VehicleReset`), MoveOS 3/4 ADB provisioning, and updated floating `hud` capsule + cell offset bar, backed by 35 unit tests.
@@ -50,8 +49,7 @@ Upgrade highlights from `V1.0.4`:
 * **Unified System Health Monitoring** — Real-time status for BMS, MCU inverter, traction motor stator, 12V DC-DC auxiliary supply, HV contactors, road slope, and steering column lock (ESCL).
 * **Extended UDS Diagnostics & Hard Resets (`ISO 14229` / `ISO 15765-2`)** — ISO-TP multi-frame routines (`10 03` / `27 01` / `27 02` / `11 01`) for standalone **BMS**, **MCU**, and **VCU** hard resets plus actuator tests (`Pre-Charge FET`, `Gate Driver`, `AFE Reset`, `FOC Auto-Tune`).
 * **Factory DTC Fault Engine & ECU Scan** — Live CAN fault flags, per-ECU UDS fault scanning, and offline searchable catalog of MoveOS diagnostic trouble codes.
-* **Scooter Screencast (Screenshot + Live Mirror)** — Dual-mode screencast tool with one-shot full-res `screencap` PNGs and low-latency hardware-accelerated `scrcpy` live mirroring with touch/key/volume control, 90° rotation, audio toggle, live HD **Capture PNG**, and live **Record MP4**.
-* **MoveOS Developer & Service Suite** — Operation mode switcher (`CUSTOMER` / `SERVICE`), MoveOS 3/4 RSA ADB authorization & terminal, high-speed `.candump` CAN recorder, and cloud-safe profile reset / VIN backup tools.
+* **MoveOS Developer & Service Suite** — Operation mode switcher (`CUSTOMER` / `SERVICE`), MoveOS 3/4 RSA ADB authorization & terminal, high-speed `.candump` CAN recorder, display screenshots, and cloud-safe profile reset / VIN backup tools.
 
 ---
 
@@ -110,16 +108,15 @@ Monitors live CAN fault frames alongside UDS ECU scanning and an offline MoveOS 
 
 ---
 
-### 5. Developer Hub, Scooter Screencast & Profile Reset
-Built-in wireless scooter screen mirroring with live HD screenshot/video capture, ADB shell, CAN logging, and service tools.
+### 5. Developer Hub, Service Resets & ADB Tools
+Built-in ADB shell, raw CAN logging, display screenshots, and guarded service reset utilities.
 
 <div align="center">
-  <img src="docs/screenshots/tab4_developer.png" alt="Sola Developer Hub" width="260" />
-  <img src="docs/screenshots/tab4_screencast.png" alt="Sola Scooter Screencast Live Mirror" width="260" />
-  <img src="docs/screenshots/tab4_resets.png" alt="Sola VIN Reset and Backup" width="260" />
+  <img src="docs/screenshots/tab4_developer.png" alt="Sola Developer Hub" width="380" />
+  <img src="docs/screenshots/tab4_resets.png" alt="Sola VIN Reset and Backup" width="380" />
 </div>
 
-* **Scooter Screencast (Screenshot + Live Mirror)** — Toggle between one-shot `screencap` PNG capture and real-time `scrcpy` mirroring over Kadb (`localabstract:scrcpy`) with multi-touch, `Vol -/+`, `Home`, `Back`, `Rotate`, audio mute toggle, instant HD **Capture PNG** (`Pictures/Sola`), and live **Record MP4** (`Movies/Sola`).
+* **Scooter Display Capture** — One-shot display screenshot capture and PNG export.
 * **VIN, Reset & Backup** — Cloud-safe rider profile & passcode reset, VIN backup/restore, and guarded Blank VCU workflow.
 * **ADB Authorization & Terminal + CAN Recorder** — Provision RSA ADB keys over gRPC (`MoveOS 3` & `MoveOS 4`), run interactive shell presets, and record raw `vcan0` traffic to `.log` / `.candump`.
 
