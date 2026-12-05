@@ -57,8 +57,12 @@ android {
 
     buildTypes {
         getByName("release") {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -74,7 +78,9 @@ android {
                 "META-INF/NOTICE.txt",
                 "META-INF/INDEX.LIST",
                 "META-INF/*.kotlin_module",
-                "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+                "META-INF/versions/**",
+                "DebugProbesKt.bin",
+                "org/bouncycastle/pqc/**"
             )
         }
     }
