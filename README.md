@@ -18,6 +18,14 @@
 > [!IMPORTANT]
 > **MoveOS Version Compatibility**: Sola targets **MoveOS 5.0 or newer** where the internal diagnostic gRPC service (port `50005`) is exposed over local network interfaces (also includes MoveOS 3/4 ADB key provisioning support once gRPC/ADB is reachable).
 
+<br />
+
+<p align="center">
+  <img src="docs/screenshots/tab0_overview.png" alt="Sola Overview" width="250" />
+  <img src="docs/screenshots/diagnostics_battery_summary.png" alt="Sola Battery Summary" width="250" />
+  <img src="docs/screenshots/tab4_screencast.png" alt="Sola Live Screencast" width="250" />
+</p>
+
 ---
 
 </div>
