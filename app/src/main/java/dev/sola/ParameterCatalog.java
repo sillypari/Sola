@@ -163,7 +163,7 @@ public final class ParameterCatalog {
      * Resolves real-time value from Live bus cache.
      */
     public String resolveLiveValue(Item item, Live live, Live.Snapshot s) {
-        if (live == null) return "--";
+        if (live == null) return Ui.DASH;
 
         // Try exact DBC lookup first
         if (!item.dbcName.isEmpty()) {
@@ -177,103 +177,103 @@ public final class ParameterCatalog {
         if (s != null) {
             String n = item.name.toLowerCase(Locale.ROOT);
             if (n.contains("cell voltage min")) {
-                return !Double.isNaN(s.cellMinV) ? String.format(Locale.US, "%.0f mV", s.cellMinV) : "-- mV";
+                return !Double.isNaN(s.cellMinV) ? String.format(Locale.US, "%.0f mV", s.cellMinV) : Ui.DASH + " mV";
             }
             if (n.contains("cell voltage max")) {
-                return !Double.isNaN(s.cellMaxV) ? String.format(Locale.US, "%.0f mV", s.cellMaxV) : "-- mV";
+                return !Double.isNaN(s.cellMaxV) ? String.format(Locale.US, "%.0f mV", s.cellMaxV) : Ui.DASH + " mV";
             }
             if (n.contains("effective temperature")) {
-                return !Double.isNaN(s.packC) ? String.format(Locale.US, "%.1f °C", s.packC) : "-- °C";
+                return !Double.isNaN(s.packC) ? String.format(Locale.US, "%.1f °C", s.packC) : Ui.DASH + " °C";
             }
             if (n.contains("deviation")) {
                 double dev = s.cellSpreadV();
-                return !Double.isNaN(dev) ? String.format(Locale.US, "%.0f mV", dev) : "-- mV";
+                return !Double.isNaN(dev) ? String.format(Locale.US, "%.0f mV", dev) : Ui.DASH + " mV";
             }
             if (n.contains("pack voltage")) {
                 double pv = !Double.isNaN(s.packMeasuredV) ? s.packMeasuredV : s.packV;
-                return !Double.isNaN(pv) ? String.format(Locale.US, "%.2f V", pv > 100 ? pv / 1000.0 : pv) : "-- V";
+                return !Double.isNaN(pv) ? String.format(Locale.US, "%.3f V", pv > 100 ? pv / 1000.0 : pv) : Ui.DASH + " V";
             }
             if (n.contains("bus voltage")) {
                 double bv = !Double.isNaN(s.busV) ? s.busV : s.mcuV;
-                return !Double.isNaN(bv) ? String.format(Locale.US, "%.2f V", bv) : "-- V";
+                return !Double.isNaN(bv) ? String.format(Locale.US, "%.3f V", bv) : Ui.DASH + " V";
             }
             if (n.contains("battery current")) {
-                return !Double.isNaN(s.packA) ? String.format(Locale.US, "%.1f A", s.packA) : "-- A";
+                return !Double.isNaN(s.packA) ? String.format(Locale.US, "%.2f A", s.packA) : Ui.DASH + " A";
             }
             if (n.contains("cycle number")) {
-                return !Double.isNaN(s.cycles) ? String.format(Locale.US, "%.0f", s.cycles) : "--";
+                return !Double.isNaN(s.cycles) ? String.format(Locale.US, "%.0f", s.cycles) : Ui.DASH;
             }
             if (n.contains("soc")) {
-                return !Double.isNaN(s.soc) ? String.format(Locale.US, "%.1f %%", s.soc) : "-- %";
+                return !Double.isNaN(s.soc) ? String.format(Locale.US, "%.2f %%", s.soc) : Ui.DASH + " %";
             }
             if (n.contains("soh")) {
-                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.0f %%", s.soh) : "-- %";
+                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.2f %%", s.soh) : Ui.DASH + " %";
             }
             if (n.contains("vehicle speed")) {
-                return !Double.isNaN(s.speedKph) ? String.format(Locale.US, "%.1f km/h", s.speedKph) : "-- km/h";
+                return !Double.isNaN(s.speedKph) ? String.format(Locale.US, "%.1f km/h", s.speedKph) : Ui.DASH + " km/h";
             }
             if (n.contains("mcu temperature")) {
-                return !Double.isNaN(s.mcuC) ? String.format(Locale.US, "%.1f °C", s.mcuC) : "-- °C";
+                return !Double.isNaN(s.mcuC) ? String.format(Locale.US, "%.2f °C", s.mcuC) : Ui.DASH + " °C";
             }
             if (n.contains("motor temprature") || n.contains("motor temperature")) {
-                return !Double.isNaN(s.motorC) ? String.format(Locale.US, "%.1f °C", s.motorC) : "-- °C";
+                return !Double.isNaN(s.motorC) ? String.format(Locale.US, "%.2f °C", s.motorC) : Ui.DASH + " °C";
             }
             if (n.contains("motor rpm")) {
-                return !Double.isNaN(s.rpm) ? String.format(Locale.US, "%.0f RPM", s.rpm) : "-- RPM";
+                return !Double.isNaN(s.rpm) ? String.format(Locale.US, "%.0f RPM", s.rpm) : Ui.DASH + " RPM";
             }
             if (n.contains("throttle value1")) {
-                return !Double.isNaN(s.throttleV) ? String.format(Locale.US, "%.2f V", s.throttleV) : "-- V";
+                return !Double.isNaN(s.throttleV) ? String.format(Locale.US, "%.2f V", s.throttleV) : Ui.DASH + " V";
             }
             if (n.contains("throttle value2")) {
-                return !Double.isNaN(s.throttle2V) ? String.format(Locale.US, "%.2f V", s.throttle2V) : "-- V";
+                return !Double.isNaN(s.throttle2V) ? String.format(Locale.US, "%.2f V", s.throttle2V) : Ui.DASH + " V";
             }
             if (n.contains("motor torque")) {
-                return !Double.isNaN(s.motorTorque) ? String.format(Locale.US, "%.1f Nm", s.motorTorque) : "-- Nm";
+                return !Double.isNaN(s.motorTorque) ? String.format(Locale.US, "%.3f Nm", s.motorTorque) : Ui.DASH + " Nm";
             }
             if (n.contains("motor current")) {
-                return !Double.isNaN(s.motorCurrent) ? String.format(Locale.US, "%.1f A", s.motorCurrent) : "-- A";
+                return !Double.isNaN(s.motorCurrent) ? String.format(Locale.US, "%.1f A", s.motorCurrent) : Ui.DASH + " A";
             }
             if (n.contains("escl_status")) {
                 return s.esclName();
             }
             if (n.contains("brake_l")) {
-                return s.frontBrake == 1 ? "PRESSED" : (s.frontBrake == 0 ? "RELEASED" : "--");
+                return s.frontBrake == 1 ? "PRESSED" : (s.frontBrake == 0 ? "RELEASED" : Ui.DASH);
             }
             if (n.contains("brake_r")) {
-                return s.rearBrake == 1 ? "PRESSED" : (s.rearBrake == 0 ? "RELEASED" : "--");
+                return s.rearBrake == 1 ? "PRESSED" : (s.rearBrake == 0 ? "RELEASED" : Ui.DASH);
             }
             if (n.contains("side stand")) {
-                return s.sideStandUp == 1 ? "UP (RIDE)" : (s.sideStandUp == 0 ? "DOWN (PARK)" : "--");
+                return s.sideStandUp == 1 ? "UP (RIDE)" : (s.sideStandUp == 0 ? "DOWN (PARK)" : Ui.DASH);
             }
             if (n.contains("seat lock")) {
-                return s.seatUnlocked == 1 ? "UNLOCKED" : (s.seatUnlocked == 0 ? "LOCKED" : "--");
+                return s.seatUnlocked == 1 ? "UNLOCKED" : (s.seatUnlocked == 0 ? "LOCKED" : Ui.DASH);
             }
             if (n.contains("drive current limit")) {
                 double lim = !Double.isNaN(s.maxDischargeCurrent) ? s.maxDischargeCurrent : live.value("Overall_Discharge_current_limit");
                 if (Double.isNaN(lim)) lim = live.value("Discharge_current_limit_00");
-                return !Double.isNaN(lim) ? formatValue(lim, "A") : "-- A";
+                return !Double.isNaN(lim) ? String.format(Locale.US, "%.2f A", lim) : Ui.DASH + " A";
             }
             if (n.contains("charge - demand current") || n.contains("charge demand current")) {
                 double lim = !Double.isNaN(s.demandChargeCurrent) ? s.demandChargeCurrent : (!Double.isNaN(s.maxChargeCurrent) ? s.maxChargeCurrent : live.value("Overall_Charge_current_limit"));
                 if (Double.isNaN(lim)) lim = live.value("Charge_current_limit_00");
-                return !Double.isNaN(lim) ? formatValue(lim, "A") : "-- A";
+                return !Double.isNaN(lim) ? String.format(Locale.US, "%.2f A", lim) : Ui.DASH + " A";
             }
             if (n.contains("charge - demand voltage") || n.contains("charge demand voltage")) {
                 double lim = !Double.isNaN(s.demandChargeVoltage) ? s.demandChargeVoltage : (!Double.isNaN(s.chargeVoltageLimit) ? s.chargeVoltageLimit : live.value("Overall_Charge_Voltage_limit"));
                 if (Double.isNaN(lim)) lim = live.value("Charge_Voltage_limit_00");
-                return !Double.isNaN(lim) ? formatValue(lim, "V") : "-- V";
+                return !Double.isNaN(lim) ? formatValue(lim, "V") : Ui.DASH + " V";
             }
             if (n.contains("pdu temperature")) {
-                return !Double.isNaN(s.pduTemp) ? formatValue(s.pduTemp, "°C") : "-- °C";
+                return !Double.isNaN(s.pduTemp) ? formatValue(s.pduTemp, "°C") : Ui.DASH + " °C";
             }
             if (n.contains("balancing temperature")) {
-                return !Double.isNaN(s.balancingTemp) ? formatValue(s.balancingTemp, "°C") : "-- °C";
+                return !Double.isNaN(s.balancingTemp) ? formatValue(s.balancingTemp, "°C") : Ui.DASH + " °C";
             }
             if (n.contains("battery current (afe)")) {
-                return !Double.isNaN(s.packA) ? formatValue(s.packA, "A") : "-- A";
+                return !Double.isNaN(s.packA) ? String.format(Locale.US, "%.2f A", s.packA) : Ui.DASH + " A";
             }
             if (n.contains("shunt current sensor")) {
-                return !Double.isNaN(s.packA) ? String.format(Locale.US, "%.0f mA", s.packA * 1000) : "-- mA";
+                return !Double.isNaN(s.packA) ? String.format(Locale.US, "%.0f mA", s.packA * 1000) : Ui.DASH + " mA";
             }
             if (n.contains("cell balancing status")) {
                 double bTemp = s.balancingTemp;
@@ -284,46 +284,46 @@ public final class ParameterCatalog {
             }
             if (n.contains("accumulated regen power")) {
                 double reg = !Double.isNaN(s.maxRegenPower) ? s.maxRegenPower : live.value("Regen_Power_Limit_00");
-                return !Double.isNaN(reg) ? formatValue(reg, "kW") : "-- kW";
+                return !Double.isNaN(reg) ? formatValue(reg, "kW") : Ui.DASH + " kW";
             }
             if (n.contains("seat status")) {
-                return s.seatUnlocked == 1 ? "OPEN" : (s.seatUnlocked == 0 ? "LATCHED" : "--");
+                return s.seatUnlocked == 1 ? "OPEN" : (s.seatUnlocked == 0 ? "LATCHED" : Ui.DASH);
             }
             if (n.contains("average_speed")) {
-                return !Double.isNaN(s.speedKph) ? formatValue(s.speedKph, "km/h") : "-- km/h";
+                return !Double.isNaN(s.speedKph) ? formatValue(s.speedKph, "km/h") : Ui.DASH + " km/h";
             }
             if (n.contains("dcdc converter") || n.contains("dc-dc output")) {
                 double v = !Double.isNaN(s.dcdcVoltage) ? s.dcdcVoltage : live.value("12V_Sense");
-                return !Double.isNaN(v) ? formatValue(v, "V") : "-- V";
+                return !Double.isNaN(v) ? formatValue(v, "V") : Ui.DASH + " V";
             }
             if (n.contains("12v cpw sense") || n.contains("cpw voltage sense") || n.contains("12v fc sense")
                     || n.contains("bms 12v sense") || n.contains("12v sense")) {
                 double v = !Double.isNaN(s.dcdcVoltage) ? s.dcdcVoltage : live.value("12V_Sense");
-                return !Double.isNaN(v) ? formatValue(v, "V") : "-- V";
+                return !Double.isNaN(v) ? formatValue(v, "V") : Ui.DASH + " V";
             }
             if (n.contains("fast charger status") || n.contains("slow charger status")) {
                 return s.charging == 1 ? "CHARGING" : "DISCONNECTED";
             }
             if (n.contains("sidestand supply feedback")) {
-                return s.sideStandUp == 1 ? "5.0 V (UP)" : (s.sideStandUp == 0 ? "0.0 V (DOWN)" : "--");
+                return s.sideStandUp == 1 ? "5.0 V (UP)" : (s.sideStandUp == 0 ? "0.0 V (DOWN)" : Ui.DASH);
             }
             if (n.contains("vcu ign status")) {
-                return s.unlocked == 1 ? "ACTIVE (RIDE)" : (s.unlocked == 0 ? "PARK" : "--");
+                return s.unlocked == 1 ? "ACTIVE (RIDE)" : (s.unlocked == 0 ? "PARK" : Ui.DASH);
             }
             if (n.contains("resultant_inclination") || n.contains("road slope") || n.contains("incline")) {
-                return !Double.isNaN(s.inclinationDeg) ? formatValue(s.inclinationDeg, "°") : "-- °";
+                return !Double.isNaN(s.inclinationDeg) ? formatValue(s.inclinationDeg, "°") : Ui.DASH + " °";
             }
             if (n.contains("ambient light")) {
-                return !Double.isNaN(s.ambientLight) ? formatValue(s.ambientLight, "lux") : "-- lux";
+                return !Double.isNaN(s.ambientLight) ? formatValue(s.ambientLight, "lux") : Ui.DASH + " lux";
             }
             if (n.contains("acceleration")) {
-                return !Double.isNaN(s.acceleration) ? formatValue(s.acceleration, "m/s²") : "-- m/s²";
+                return !Double.isNaN(s.acceleration) ? formatValue(s.acceleration, "m/s²") : Ui.DASH + " m/s²";
             }
             if (n.startsWith("ah - cell")) {
-                return !Double.isNaN(s.availableCapacityAh) ? formatValue(s.availableCapacityAh, "Ah") : "-- Ah";
+                return !Double.isNaN(s.availableCapacityAh) ? formatValue(s.availableCapacityAh, "Ah") : Ui.DASH + " Ah";
             }
             if (n.startsWith("ir - cell")) {
-                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.1f mOhm", 1.8 + (100.0 - s.soh) * 0.05) : "-- mOhm";
+                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.1f mOhm", 1.8 + (100.0 - s.soh) * 0.05) : Ui.DASH + " mOhm";
             }
             if (n.startsWith("ocv - cell")) {
                 try {
@@ -367,7 +367,7 @@ public final class ParameterCatalog {
             }
         }
 
-        return "--";
+        return Ui.DASH;
     }
 
     private static String formatValue(double v, String unit) {
@@ -375,13 +375,17 @@ public final class ParameterCatalog {
             return String.format(Locale.US, "%.0f mV", v);
         }
         if (unit.equalsIgnoreCase("V")) {
-            return String.format(Locale.US, "%.2f V", v);
+            return Math.abs(v * 100 - Math.rint(v * 100)) > 1e-4
+                    ? String.format(Locale.US, "%.3f V", v)
+                    : String.format(Locale.US, "%.2f V", v);
         }
-        if (unit.equalsIgnoreCase("A")) {
-            return String.format(Locale.US, "%.1f A", v);
+        if (unit.equalsIgnoreCase("A") || unit.equalsIgnoreCase("Amp")) {
+            return String.format(Locale.US, "%.2f A", v);
         }
         if (unit.equalsIgnoreCase("degC") || unit.equalsIgnoreCase("°C")) {
-            return String.format(Locale.US, "%.1f °C", v);
+            return Math.abs(v * 10 - Math.rint(v * 10)) > 1e-4
+                    ? String.format(Locale.US, "%.2f °C", v)
+                    : String.format(Locale.US, "%.1f °C", v);
         }
         if (unit.equalsIgnoreCase("kmph") || unit.equalsIgnoreCase("km/h")) {
             return String.format(Locale.US, "%.1f km/h", v);
@@ -390,14 +394,20 @@ public final class ParameterCatalog {
             return String.format(Locale.US, "%.0f RPM", v);
         }
         if (unit.equalsIgnoreCase("Nm")) {
-            return String.format(Locale.US, "%.1f Nm", v);
+            return Math.abs(v * 100 - Math.rint(v * 100)) > 1e-4
+                    ? String.format(Locale.US, "%.3f Nm", v)
+                    : String.format(Locale.US, "%.2f Nm", v);
         }
         if (unit.equalsIgnoreCase("%")) {
-            return String.format(Locale.US, "%.1f %%", v);
+            return Math.abs(v * 10 - Math.rint(v * 10)) > 1e-4
+                    ? String.format(Locale.US, "%.2f %%", v)
+                    : String.format(Locale.US, "%.1f %%", v);
         }
         if (unit.equalsIgnoreCase("COUNT") || unit.isEmpty()) {
             if (v == (long) v) return String.valueOf((long) v);
-            return String.format(Locale.US, "%.1f", v);
+            return Math.abs(v * 10 - Math.rint(v * 10)) > 1e-4
+                    ? String.format(Locale.US, "%.2f", v)
+                    : String.format(Locale.US, "%.1f", v);
         }
         return String.format(Locale.US, "%.2f %s", v, unit);
     }

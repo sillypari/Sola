@@ -76,10 +76,10 @@ public final class HudUi {
     }
 
     public static TextView heading(Context c, String s) {
-        TextView v = text(c, s.toUpperCase(), 10, MUTED);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setLetterSpacing(0.08f);
-        v.setPadding(0, dp(c, 4), 0, dp(c, 6));
+        TextView v = text(c, s, 16, TEXT);
+        v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        v.setPadding(0, dp(c, 4), 0, dp(c, 8));
+        if (android.os.Build.VERSION.SDK_INT >= 28) v.setAccessibilityHeading(true);
         return v;
     }
 
@@ -112,6 +112,7 @@ public final class HudUi {
         b.setBackground(round(c, SURFACE_HIGH, 10, LINE));
         b.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
         b.setMinHeight(dp(c, 36));
+        b.setMinimumHeight(dp(c, 36));
         b.setTransformationMethod(null);
         if (l != null) b.setOnClickListener(l);
         return b;

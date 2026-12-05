@@ -10,5 +10,13 @@
         <item name="android:textColorSecondary">@color/dim</item>
         <item name="android:textColorHint">@color/muted</item>
     </style>
+    <style name="SolaDialogDark" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#55D6F5</item>
+        <item name="android:colorBackground">#151C22</item>
+    </style>
+    <style name="SolaDialogLight" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#0284C7</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+    </style>
 </resources>
 

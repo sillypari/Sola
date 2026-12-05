@@ -1,7 +1,6 @@
 package dev.sola;
 
 import android.app.Activity;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
@@ -9,6 +8,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -17,30 +17,32 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
 import dev.sola.core.Faults;
 import dev.sola.core.Live;
+import dev.sola.core.Rpc;
 
-/**
- * Axiom-styled MoveOS Faults & DTC Diagnostic Monitor.
- * Organizes all 201 official factory diagnostic trouble codes (DTCs) based on
- * ECU subsystems (BMS, MCU, VCU) and functional categories (LIGHTING, THERMAL,
- * INVERTER, SENSORS, CRITICAL), exactly aligned with the factory diagnostic app.
- * Features 1-tap UDS DTC clearance, live CAN active/latched monitoring,
- * expandable technician repair guides, and zero emojis.
- */
+/** Live CAN faults, ECU scan results and the offline code reference. */
 public final class FaultsTab implements Tab, Bus.Listener {
 
     private static final String[] CATEGORIES = {
-            "ALL", "BMS", "MCU", "VCU", "LIGHTING", "THERMAL", "INVERTER", "SENSORS", "CRITICAL"
+            "ALL", "BMS", "MCU", "VCU", "LIGHTING", "VOLTAGE", "THERMAL",
+            "INVERTER", "SENSORS", "CHARGER", "COMMUNICATION", "CRITICAL"
     };
+    private static final int REGISTRY_BATCH_SIZE = 24;
 
     private final Activity activity;
     private final Conn conn;
     private final Bus bus;
-    private final ScrollView page;
+    private final LinearLayout root;
+    private final FrameLayout viewport;
+    private final ScrollView[] pages = new ScrollView[3];
+    private final Button[] segments = new Button[3];
+    private boolean loadedReference;
+    private final EcuScanPanel ecuScan;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     // Exceptional State Banner (Locked/Asleep/Stale)
@@ -49,13 +51,14 @@ public final class FaultsTab implements Tab, Bus.Listener {
     private final View bannerSpacer;
 
     // Status Hero Card Views
-    private final LinearLayout headerIconBox;
     private final ImageView headerIcon;
     private final TextView tvHeaderTitle;
     private final TextView tvHeaderSubtitle;
     private TextView tvSubActiveCount;
     private TextView tvSubRegistry;
-    private Button btnTopClear;
+    private final Button btnTopClear;
+    private List<Faults.Fault> renderedActive;
+    private List<Faults.Fault> renderedHistory;
 
     // Filter Chips
     private final TextView[] filterChips = new TextView[CATEGORIES.length];
@@ -65,6 +68,9 @@ public final class FaultsTab implements Tab, Bus.Listener {
     private final LinearLayout statusContainer;
     private final LinearLayout registryContainer;
     private final TextView tvRegistryCount;
+    private final List<DtcCatalog.DtcItem> registryMatches = new ArrayList<>();
+    private int registryRendered;
+    private boolean appendingRegistry;
 
     private boolean visible;
     private String currentQuery = "";
@@ -75,8 +81,33 @@ public final class FaultsTab implements Tab, Bus.Listener {
         this.conn = conn;
         this.bus = bus;
 
-        this.page = Ui.page(activity);
-        LinearLayout body = Ui.body(page);
+        root = Ui.column(activity);
+        root.setBackgroundColor(Ui.BG);
+        root.setClipChildren(true);
+        LinearLayout header = Ui.column(activity);
+        header.setPadding(Ui.dp(activity, 16), Ui.dp(activity, 12),
+                Ui.dp(activity, 16), Ui.dp(activity, 8));
+        header.setBackgroundColor(Ui.BG);
+        header.setTranslationZ(Ui.dp(activity, 2));
+        LinearLayout selector = Ui.row(activity);
+        String[] labels = {"Live", "ECU scan", "Reference"};
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            pages[i] = Ui.page(activity);
+            segments[i] = Ui.button(activity, labels[i], v -> selectPage(index));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+            if (i > 0) params.setMarginStart(Ui.dp(activity, 6));
+            selector.addView(segments[i], params);
+        }
+        header.addView(selector);
+        root.addView(header);
+        viewport = new FrameLayout(activity);
+        viewport.setClipChildren(true);
+        viewport.setClipToPadding(true);
+        root.addView(viewport, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = Ui.body(pages[0]);
+        LinearLayout scanBody = Ui.body(pages[1]);
+        LinearLayout referenceBody = Ui.body(pages[2]);
 
         // Preload DTC catalog
         allDtcItems = DtcCatalog.getItems(activity);
@@ -95,7 +126,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
         wp.rightMargin = Ui.dp(activity, 8);
         bannerHeader.addView(warnIcon, wp);
 
-        TextView bannerTitle = Ui.text(activity, "SCOOTER MIGHT BE LOCKED OR ASLEEP", 12, Ui.WARNING);
+        TextView bannerTitle = Ui.text(activity, "Contactor lockout reported", 13, Ui.WARNING);
         bannerTitle.setTypeface(Typeface.DEFAULT_BOLD);
         bannerTitle.setLetterSpacing(0.04f);
         bannerHeader.addView(bannerTitle);
@@ -119,45 +150,27 @@ public final class FaultsTab implements Tab, Bus.Listener {
         LinearLayout topRow = Ui.row(activity);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        headerIconBox = Ui.column(activity);
-        headerIconBox.setGravity(Gravity.CENTER);
-        headerIconBox.setPadding(0, 0, 0, 0);
-        headerIconBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 11, 0));
-
-        headerIcon = new ImageView(activity);
-        headerIcon.setImageResource(R.drawable.ic_system_normal);
-        headerIcon.setColorFilter(Ui.POSITIVE);
-        headerIconBox.addView(headerIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
-
-        LinearLayout.LayoutParams hip = new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 36));
-        hip.rightMargin = Ui.dp(activity, 12);
-        topRow.addView(headerIconBox, hip);
+        headerIcon = Ui.sectionIcon(activity, R.drawable.ic_warning, Ui.SURFACE_HIGH);
+        topRow.addView(headerIcon);
 
         LinearLayout titleCol = Ui.column(activity);
-        TextView eyebrow = Ui.text(activity, "SYSTEM HEALTH", 9.5f, Ui.MUTED);
-        eyebrow.setTypeface(Typeface.DEFAULT_BOLD);
-        eyebrow.setLetterSpacing(0.08f);
+        tvHeaderTitle = Ui.text(activity, "Waiting for fault frames", 17, Ui.TEXT);
+        tvHeaderTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
 
-        tvHeaderTitle = Ui.text(activity, "All Systems Normal", 18, Ui.TEXT);
-        tvHeaderTitle.setTypeface(Typeface.DEFAULT_BOLD);
-
-        tvHeaderSubtitle = Ui.text(activity, "No Faults Detected", 11.5f, Ui.POSITIVE);
+        tvHeaderSubtitle = Ui.text(activity, "", 12, Ui.MUTED);
         tvHeaderSubtitle.setPadding(0, Ui.dp(activity, 2), 0, 0);
 
-        titleCol.addView(eyebrow);
         titleCol.addView(tvHeaderTitle);
         titleCol.addView(tvHeaderSubtitle);
         topRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        btnTopClear = Ui.button(activity, "CLEAR ALL", v -> executeUdsClearAll());
+        btnTopClear = Ui.button(activity, "Clear ECU codes", v -> confirmClear());
         btnTopClear.setTextSize(11);
         btnTopClear.setTypeface(Typeface.DEFAULT_BOLD);
-        btnTopClear.setTextColor(Color.WHITE);
-        btnTopClear.setBackground(Ui.round(activity, Ui.PRIMARY_CONTAINER, 12, 0));
+        btnTopClear.setTextColor(Ui.WARNING);
         btnTopClear.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 6), Ui.dp(activity, 14), Ui.dp(activity, 6));
-        btnTopClear.setMinHeight(Ui.dp(activity, 34));
-        btnTopClear.setMinimumHeight(Ui.dp(activity, 34));
-        topRow.addView(btnTopClear);
+        btnTopClear.setMinHeight(Ui.dp(activity, 48));
+        btnTopClear.setMinimumHeight(Ui.dp(activity, 48));
 
         heroCard.addView(topRow);
 
@@ -171,10 +184,10 @@ public final class FaultsTab implements Tab, Bus.Listener {
         // 2 Evenly Sized Sub-Cards: Active Faults - DTC Registry
         LinearLayout subCardRow = Ui.row(activity);
 
-        LinearLayout cardActive = Ui.subCard(activity, "Active Faults", "0 FAULTS", Ui.POSITIVE);
+        LinearLayout cardActive = Ui.subCard(activity, "Active", Ui.DASH, Ui.MUTED);
         tvSubActiveCount = (TextView) cardActive.getChildAt(1);
 
-        LinearLayout cardReg = Ui.subCard(activity, "DTC Registry", "201 CODES", Ui.TEXT);
+        LinearLayout cardReg = Ui.subCard(activity, "Seen this session", Ui.DASH, Ui.MUTED);
         tvSubRegistry = (TextView) cardReg.getChildAt(1);
 
         subCardRow.addView(cardActive);
@@ -188,6 +201,10 @@ public final class FaultsTab implements Tab, Bus.Listener {
         body.addView(heroCard);
 
         addSpace(body, 12);
+        ecuScan = new EcuScanPanel(activity, conn, bus);
+        scanBody.addView(ecuScan.view());
+        addSpace(scanBody, 12);
+        scanBody.addView(btnTopClear);
 
         // 2. Active / Latched Diagnostic State Container
         statusContainer = Ui.column(activity);
@@ -198,56 +215,17 @@ public final class FaultsTab implements Tab, Bus.Listener {
         // 3. MoveOS Factory DTC Knowledge Base (Expandable Card, Collapsed by default)
         LinearLayout catalogCard = Ui.card(activity);
 
-        LinearLayout regHeader = Ui.row(activity);
-        regHeader.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout regIconBox = Ui.column(activity);
-        regIconBox.setGravity(Gravity.CENTER);
-        regIconBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 11, 0));
-        ImageView regIcon = new ImageView(activity);
-        regIcon.setImageResource(R.drawable.ic_dtc);
-        regIcon.setColorFilter(Ui.TEXT);
-        regIconBox.addView(regIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
-        LinearLayout.LayoutParams rip = new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 36));
-        rip.rightMargin = Ui.dp(activity, 12);
-        regHeader.addView(regIconBox, rip);
-
-        LinearLayout regTitleCol = Ui.column(activity);
-        regTitleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView tvCatTitle = Ui.text(activity, "Factory DTC Reference Library", 14, Ui.TEXT);
-        tvCatTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView tvCatSub = Ui.text(activity, "Tap to search 201 MoveOS diagnostic trouble codes", 11, Ui.MUTED);
-        tvCatSub.setPadding(0, Ui.dp(activity, 2), 0, 0);
-        regTitleCol.addView(tvCatTitle);
-        regTitleCol.addView(tvCatSub);
-        regHeader.addView(regTitleCol);
-
-        tvRegistryCount = Ui.pin(activity, "201 CODES", Ui.PRIMARY);
-        regHeader.addView(tvRegistryCount);
-
-        final android.content.SharedPreferences faultPrefs = activity.getSharedPreferences("sola", android.content.Context.MODE_PRIVATE);
-        boolean regExpanded = faultPrefs.getBoolean("expand_faults_registry", false);
-
-        ImageView regChevron = new ImageView(activity);
-        regChevron.setImageResource(R.drawable.ic_expand_more);
-        regChevron.setColorFilter(Ui.MUTED);
-        regChevron.setRotation(regExpanded ? 180f : 0f);
-        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(Ui.dp(activity, 24), Ui.dp(activity, 24));
-        chLp.leftMargin = Ui.dp(activity, 8);
-        regHeader.addView(regChevron, chLp);
-
-        catalogCard.addView(regHeader);
-
-        // Collapsible Drawer
+        tvRegistryCount = Ui.text(activity, allDtcItems.size() + " codes", 12, Ui.MUTED);
+        catalogCard.addView(Ui.cardHeader(activity, R.drawable.ic_dtc, "Fault code library", tvRegistryCount));
         LinearLayout regDrawer = Ui.column(activity);
-        regDrawer.setVisibility(regExpanded ? View.VISIBLE : View.GONE);
-        regDrawer.setPadding(0, Ui.dp(activity, 12), 0, 0);
+        regDrawer.setPadding(0, 0, 0, 0);
 
-        // 4. Material 3 Search Bar
-        LinearLayout searchContainer = Ui.searchBar(activity, "Search DTCs, components, symptoms...", query -> {
+        // 4. Search Bar
+        LinearLayout searchContainer = Ui.searchBar(activity, query -> {
             currentQuery = query != null ? query.trim().toLowerCase(Locale.ROOT) : "";
             renderRegistry();
-        });
+        }, "Search for \"1142F2\"", "Search for \"precharge\"",
+                "Search for \"BMS voltage\"", "Search for \"headlamp\"");
         regDrawer.addView(searchContainer);
 
         addSpace(regDrawer, 10);
@@ -269,8 +247,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
             chip.setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0);
 
             boolean isSelected = cat.equals(selectedCategory);
-            chip.setTextColor(isSelected ? Ui.ACCENT_TEXT : Ui.MUTED);
-            chip.setBackground(Ui.round(activity, isSelected ? Ui.PRIMARY : Ui.SURFACE_HIGH, 12, 0));
+            Ui.styleChoice(chip, isSelected);
 
             chip.setOnClickListener(v -> {
                 selectedCategory = cat;
@@ -293,29 +270,44 @@ public final class FaultsTab implements Tab, Bus.Listener {
         registryContainer = Ui.column(activity);
         regDrawer.addView(registryContainer);
 
-        catalogCard.addView(regDrawer);
-
-        regHeader.setOnClickListener(v -> {
-            boolean expand = regDrawer.getVisibility() != View.VISIBLE;
-            regDrawer.setVisibility(expand ? View.VISIBLE : View.GONE);
-            regChevron.animate().rotation(expand ? 180f : 0f).setDuration(180).start();
-            faultPrefs.edit().putBoolean("expand_faults_registry", expand).apply();
+        pages[2].setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+            View content = pages[2].getChildAt(0);
+            if (content == null || registryRendered >= registryMatches.size()) return;
+            int remaining = content.getHeight() - (scrollY + pages[2].getHeight());
+            if (remaining <= Ui.dp(activity, 640)) appendRegistryBatch();
         });
 
-        body.addView(catalogCard);
-        addSpace(body, 16);
+        catalogCard.addView(regDrawer);
+
+        referenceBody.addView(catalogCard);
 
         // Initial render
-        updateHeader(new ArrayList<>(), new ArrayList<>());
-        renderStatusSection(new ArrayList<>(), new ArrayList<>());
-        renderRegistry();
+        updateHeader(0, 0, conn.ready(), 0, 0);
+        btnTopClear.setEnabled(conn.ready());
+        renderStatusSection(Collections.emptyList(), Collections.emptyList());
+        selectPage(0);
+    }
+
+    private void selectPage(int index) {
+        if (pages[index].getParent() != viewport) {
+            viewport.removeAllViews();
+            viewport.addView(pages[index], new FrameLayout.LayoutParams(-1, -1));
+        }
+        for (int i = 0; i < segments.length; i++) {
+            Button button = segments[i];
+            boolean selected = i == index;
+            Ui.styleChoice(button, selected);
+        }
+        if (index == 2 && !loadedReference) {
+            loadedReference = true;
+            renderRegistry();
+        }
     }
 
     private void updateFilterChipsUI() {
         for (int i = 0; i < CATEGORIES.length; i++) {
             boolean isSelected = CATEGORIES[i].equals(selectedCategory);
-            filterChips[i].setTextColor(isSelected ? Ui.ACCENT_TEXT : Ui.MUTED);
-            filterChips[i].setBackground(Ui.round(activity, isSelected ? Ui.PRIMARY : Ui.SURFACE_HIGH, 12, 0));
+            Ui.styleChoice(filterChips[i], isSelected);
         }
     }
 
@@ -326,7 +318,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
     @Override
     public View view() {
-        return page;
+        return root;
     }
 
     @Override
@@ -350,30 +342,29 @@ public final class FaultsTab implements Tab, Bus.Listener {
     public void onTick(Live.Snapshot snapshot) {
         if (!visible) return;
         ui.post(() -> {
+            if (!visible) return;
+            ecuScan.refresh();
             long now = System.currentTimeMillis();
             boolean connected = conn != null && conn.ready();
-            boolean stale = snapshot != null && snapshot.vehicleStale(now, 6000L);
-            boolean noFramesYet = snapshot != null && snapshot.frames == 0 && connected;
 
-            if (noFramesYet) {
-                banner.setVisibility(View.VISIBLE);
-                bannerSpacer.setVisibility(View.VISIBLE);
-                bannerBody.setText("Connected to scooter daemon, but no CAN frames yet. Turn on the dash or tap the power button.");
-            } else if (stale && connected) {
-                banner.setVisibility(View.VISIBLE);
-                bannerSpacer.setVisibility(View.VISIBLE);
-                bannerBody.setText("No vehicle CAN data for more than 6 seconds (telematics trickle only). The scooter may be asleep or locked - turn the dash on.");
-            } else {
-                banner.setVisibility(View.GONE);
-                bannerSpacer.setVisibility(View.GONE);
+            boolean contactorFault = connected && snapshot != null && snapshot.grade3ContactLatch;
+            banner.setVisibility(contactorFault ? View.VISIBLE : View.GONE);
+            bannerSpacer.setVisibility(contactorFault ? View.VISIBLE : View.GONE);
+            if (contactorFault) {
+                bannerBody.setText(snapshot.bmsResetCounter >= 0
+                        ? "CAN 0x6D0 · BMS resets " + snapshot.bmsResetCounter : "CAN 0x6D0");
             }
 
             Live live = bus != null ? bus.live() : null;
-            List<Faults.Fault> active = snapshot == null ? new ArrayList<>() : snapshot.activeFaults;
-            List<Faults.Fault> latched = live != null ? live.latchedFaults() : new ArrayList<>();
-
-            updateHeader(active, latched);
-            renderStatusSection(active, latchedExcept(latched, active));
+            List<Faults.Fault> active = connected && snapshot != null
+                    ? snapshot.activeFaults : Collections.emptyList();
+            List<Faults.Fault> history = connected && live != null
+                    ? live.latchedFaults() : Collections.emptyList();
+            int freshFrames = connected && live != null ? live.freshFaultFrameCount(now, 6000) : 0;
+            int expectedFrames = live == null ? 0 : live.faultFrameCount();
+            updateHeader(active.size(), history.size(), connected, freshFrames, expectedFrames);
+            btnTopClear.setEnabled(connected);
+            renderStatusSection(active, latchedExcept(history, active));
         });
     }
 
@@ -394,58 +385,37 @@ public final class FaultsTab implements Tab, Bus.Listener {
         return filtered;
     }
 
-    private void updateHeader(List<Faults.Fault> active, List<Faults.Fault> latched) {
-        int activeCount = active != null ? active.size() : 0;
-        int latchedCount = latched != null ? latched.size() : 0;
-
-        if (activeCount == 0 && latchedCount == 0) {
-            headerIcon.setImageResource(R.drawable.ic_system_normal);
-            headerIcon.setColorFilter(Ui.POSITIVE);
-
-            tvHeaderTitle.setText("All Systems Normal");
-            tvHeaderSubtitle.setText("No Faults Detected");
-            tvHeaderSubtitle.setTextColor(Ui.POSITIVE);
-
-            if (tvSubActiveCount != null) {
-                tvSubActiveCount.setText("0 FAULTS");
-                tvSubActiveCount.setTextColor(Ui.POSITIVE);
-            }
-            if (tvSubRegistry != null) {
-                tvSubRegistry.setText("201 CODES");
-                tvSubRegistry.setTextColor(Ui.TEXT);
-            }
-
-            if (btnTopClear != null) {
-                btnTopClear.setText("CLEAR ALL");
-                btnTopClear.setTextColor(Color.WHITE);
-                btnTopClear.setBackground(Ui.round(activity, Ui.PRIMARY_CONTAINER, 12, 0));
-            }
+    private void updateHeader(int active, int history, boolean connected,
+                              int freshFrames, int expectedFrames) {
+        boolean anyFresh = freshFrames > 0;
+        boolean covered = anyFresh && freshFrames == expectedFrames;
+        String title;
+        if (!connected) {
+            title = "Scooter disconnected";
+        } else if (!anyFresh) {
+            title = active > 0 ? "Last reported faults" : "Waiting for fault frames";
+        } else if (active > 0) {
+            title = "Faults reported";
         } else {
-            headerIcon.setImageResource(R.drawable.ic_warning);
-            headerIcon.setColorFilter(Ui.ERROR);
-
-            tvHeaderTitle.setText("Active Faults Detected");
-            tvHeaderSubtitle.setText(activeCount + " Active Faults");
-            tvHeaderSubtitle.setTextColor(Ui.ERROR);
-
-            if (tvSubActiveCount != null) {
-                tvSubActiveCount.setText(activeCount + " ACTIVE");
-                tvSubActiveCount.setTextColor(Ui.ERROR);
-            }
-            if (tvSubRegistry != null) {
-                tvSubRegistry.setText(latchedCount > 0 ? latchedCount + " LATCHED" : "201 CODES");
-                tvSubRegistry.setTextColor(latchedCount > 0 ? Ui.WARNING : Ui.TEXT);
-            }
-
-            if (btnTopClear != null) {
-                btnTopClear.setText("CLEAR " + (activeCount + latchedCount) + " DTCS");
-                btnTopClear.setTextColor(Ui.ACCENT_TEXT);
-                btnTopClear.setBackground(Ui.round(activity, Ui.PRIMARY, 12, 0));
-            }
+            title = "No active faults observed";
         }
+        int color = active > 0 ? Ui.WARNING : covered ? Ui.POSITIVE : Ui.MUTED;
+        headerIcon.setImageResource(active > 0 ? R.drawable.ic_warning : covered ? R.drawable.ic_system_normal : R.drawable.ic_dtc);
+        headerIcon.setColorFilter(color);
+        tvHeaderTitle.setText(title);
+        tvHeaderSubtitle.setVisibility(anyFresh ? View.VISIBLE : View.GONE);
+        tvHeaderSubtitle.setText(anyFresh ? freshFrames + "/" + expectedFrames + " tracked CAN frames received" : "");
+        tvHeaderSubtitle.setTextColor(Ui.MUTED);
+        tvSubActiveCount.setText(anyFresh || active > 0 ? String.valueOf(active) : Ui.DASH);
+        tvSubActiveCount.setTextColor(color);
+        tvSubRegistry.setText(connected ? String.valueOf(history) : Ui.DASH);
+        tvSubRegistry.setTextColor(Ui.TEXT);
     }
 
     private void renderStatusSection(List<Faults.Fault> active, List<Faults.Fault> latched) {
+        if (active.equals(renderedActive) && latched.equals(renderedHistory)) return;
+        renderedActive = active;
+        renderedHistory = latched;
         statusContainer.removeAllViews();
 
         if ((active == null || active.isEmpty()) && (latched == null || latched.isEmpty())) {
@@ -456,9 +426,9 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
         // Active Faults List
         if (active != null && !active.isEmpty()) {
-            statusContainer.addView(Ui.heading(activity, "Active CAN Faults (" + active.size() + ")"));
+            statusContainer.addView(Ui.heading(activity, "Reported CAN Faults (" + active.size() + ")"));
             for (Faults.Fault f : active) {
-                statusContainer.addView(buildLiveFaultCard(f, "ACTIVE", Ui.ERROR));
+                statusContainer.addView(buildLiveFaultCard(f, "ACTIVE", Ui.WARNING));
                 addSpace(statusContainer, 8);
             }
         }
@@ -466,7 +436,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
         // Latched Faults List
         if (latched != null && !latched.isEmpty()) {
             LinearLayout latchedHeader = Ui.row(activity);
-            latchedHeader.addView(Ui.heading(activity, "Latched History (" + latched.size() + ")"),
+            latchedHeader.addView(Ui.heading(activity, "Seen this session (" + latched.size() + ")"),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView btnClear = Ui.text(activity, "CLEAR HISTORY", 10.5f, Ui.PRIMARY);
@@ -478,14 +448,14 @@ public final class FaultsTab implements Tab, Bus.Listener {
             btnClear.setBackground(Ui.round(activity, Ui.alpha(Ui.PRIMARY, 0x22), 10, 0));
             btnClear.setOnClickListener(v -> {
                 if (bus != null) bus.clearLatched();
-                Toast.makeText(activity, "Latched history cleared", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, "Session history cleared", Toast.LENGTH_SHORT).show();
                 onTick(bus != null && bus.live() != null ? bus.live().snapshot() : null);
             });
             latchedHeader.addView(btnClear);
             statusContainer.addView(latchedHeader);
 
             for (Faults.Fault f : latched) {
-                statusContainer.addView(buildLiveFaultCard(f, "LATCHED", Ui.WARNING));
+                statusContainer.addView(buildLiveFaultCard(f, "SEEN", Ui.MUTED));
                 addSpace(statusContainer, 8);
             }
         }
@@ -493,6 +463,12 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
     private View buildLiveFaultCard(Faults.Fault f, String stateLabel, int stateColor) {
         LinearLayout card = Ui.card(activity, 14);
+
+        LinearLayout summary = Ui.row(activity);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout summaryText = Ui.column(activity);
+        summaryText.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout chipRow = Ui.row(activity);
         chipRow.addView(Ui.componentPin(activity, f.component != null ? f.component : "SYSTEM"));
@@ -506,61 +482,113 @@ public final class FaultsTab implements Tab, Bus.Listener {
         LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp2.leftMargin = Ui.dp(activity, 6);
         chipRow.addView(stPin, lp2);
-        card.addView(chipRow);
+        summaryText.addView(chipRow);
 
         TextView tvTitle = Ui.text(activity, f.title != null ? f.title : "Condition", 14.5f, Ui.TEXT);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         tvTitle.setPadding(0, Ui.dp(activity, 8), 0, 0);
-        card.addView(tvTitle);
+        tvTitle.setMaxLines(2);
+        summaryText.addView(tvTitle);
+        summary.addView(summaryText);
 
-        if (f.description != null && !f.description.isEmpty()) {
-            TextView tvDesc = Ui.text(activity, f.description, 12, Ui.MUTED);
-            tvDesc.setPadding(0, Ui.dp(activity, 4), 0, 0);
-            card.addView(tvDesc);
+        ImageView expandIcon = new ImageView(activity);
+        expandIcon.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        expandIcon.setColorFilter(Ui.MUTED);
+        expandIcon.setContentDescription("Show fault details");
+        LinearLayout.LayoutParams expandParams = new LinearLayout.LayoutParams(
+                Ui.dp(activity, 24), Ui.dp(activity, 24));
+        expandParams.setMarginStart(Ui.dp(activity, 10));
+        summary.addView(expandIcon, expandParams);
+        card.addView(summary);
+
+        LinearLayout details = Ui.column(activity);
+        details.setVisibility(View.GONE);
+        LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailsParams.topMargin = Ui.dp(activity, 10);
+
+        if (f.description != null && !f.description.trim().isEmpty()) {
+            details.addView(detailPanel("Description", f.description.trim(), Ui.TEXT, false));
         }
 
-        TextView tvId = Ui.text(activity, "Signal: " + (f.id != null ? f.id : "--"), 10.5f, Ui.DIM);
-        tvId.setTypeface(Typeface.MONOSPACE);
-        tvId.setPadding(0, Ui.dp(activity, 6), 0, 0);
-        card.addView(tvId);
+        String source = f.source == null || f.source.trim().isEmpty() ? f.id : f.source.trim();
+        LinearLayout sourcePanel = detailPanel("CAN source", source, Ui.MUTED, true);
+        LinearLayout.LayoutParams sourceParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (details.getChildCount() > 0) sourceParams.topMargin = Ui.dp(activity, 8);
+        details.addView(sourcePanel, sourceParams);
+
+        if (f.mappedCode != null && !f.mappedCode.trim().isEmpty()) {
+            LinearLayout codePanel = detailPanel("Linked diagnostic code", f.mappedCode.trim(),
+                    Ui.PRIMARY, true);
+            LinearLayout.LayoutParams codeParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            codeParams.topMargin = Ui.dp(activity, 8);
+            details.addView(codePanel, codeParams);
+        }
+        if (f.postFixMessage != null && !f.postFixMessage.trim().isEmpty()) {
+            LinearLayout actionPanel = detailPanel("After repair", f.postFixMessage.trim(),
+                    Ui.TEXT, false);
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actionParams.topMargin = Ui.dp(activity, 8);
+            details.addView(actionPanel, actionParams);
+        }
+        card.addView(details, detailsParams);
+
+        card.setOnClickListener(v -> {
+            boolean expand = details.getVisibility() != View.VISIBLE;
+            details.setVisibility(expand ? View.VISIBLE : View.GONE);
+            if (expand) Ui.reveal(details, 0L);
+            rotateDisclosure(expandIcon, expand);
+            expandIcon.setContentDescription(expand ? "Hide fault details" : "Show fault details");
+        });
 
         return card;
     }
 
     private void renderRegistry() {
         registryContainer.removeAllViews();
+        registryMatches.clear();
+        registryRendered = 0;
+        appendingRegistry = false;
+        pages[2].scrollTo(0, 0);
         if (allDtcItems == null || allDtcItems.isEmpty()) {
             TextView tv = Ui.note(activity, "Loading MoveOS DTC definitions...");
             registryContainer.addView(tv);
             return;
         }
 
-        int matched = 0;
-        int maxDisplay = 30;
-
         for (DtcCatalog.DtcItem item : allDtcItems) {
             if (!categoryMatches(item, selectedCategory)) continue;
             if (!currentQuery.isEmpty() && !item.matches(currentQuery)) continue;
-
-            matched++;
-            if (matched <= maxDisplay) {
-                registryContainer.addView(buildDtcItemCard(item));
-                addSpace(registryContainer, 8);
-            }
+            registryMatches.add(item);
         }
 
-        tvRegistryCount.setText(String.format(Locale.US, "%d matching", matched));
+        tvRegistryCount.setText(String.format(Locale.US, "%d matching", registryMatches.size()));
 
-        if (matched > maxDisplay) {
-            TextView more = Ui.note(activity, String.format(Locale.US, "+ %d more DTCs matching %s (use search bar above to narrow down)",
-                    matched - maxDisplay, selectedCategory));
-            more.setPadding(0, Ui.dp(activity, 8), 0, 0);
-            registryContainer.addView(more);
-        } else if (matched == 0) {
+        if (registryMatches.isEmpty()) {
             TextView none = Ui.note(activity, "No DTC matching \"" + currentQuery + "\" under category " + selectedCategory + ".");
             none.setPadding(0, Ui.dp(activity, 14), 0, 0);
             registryContainer.addView(none);
+            return;
         }
+        appendRegistryBatch();
+    }
+
+    private void appendRegistryBatch() {
+        if (appendingRegistry || registryRendered >= registryMatches.size()) return;
+        appendingRegistry = true;
+        int start = registryRendered;
+        int end = Math.min(registryMatches.size(), start + REGISTRY_BATCH_SIZE);
+        for (int i = start; i < end; i++) {
+            View card = buildDtcItemCard(registryMatches.get(i));
+            registryContainer.addView(card);
+            if (start == 0 && i - start < 6) Ui.reveal(card, (i - start) * 10L);
+            addSpace(registryContainer, 8);
+        }
+        registryRendered = end;
+        appendingRegistry = false;
     }
 
     private boolean categoryMatches(DtcCatalog.DtcItem item, String cat) {
@@ -573,14 +601,8 @@ public final class FaultsTab implements Tab, Bus.Listener {
     }
 
     private View buildDtcItemCard(DtcCatalog.DtcItem item) {
-        LinearLayout card = Ui.column(activity);
-        card.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        card.setBackground(Ui.round(activity, Ui.SURFACE, 14, 0));
-
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clp.bottomMargin = Ui.dp(activity, 8);
-        card.setLayoutParams(clp);
+        LinearLayout card = Ui.card(activity, 14);
+        card.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 14, 0));
 
         // Header Row (Clickable anywhere to toggle expand/collapse)
         LinearLayout topRow = Ui.row(activity);
@@ -601,7 +623,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
         TextView ecuPill = Ui.text(activity, item.ecu, 10f, Ui.TEXT);
         ecuPill.setTypeface(Typeface.DEFAULT_BOLD);
-        ecuPill.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 6, 0));
+        ecuPill.setBackground(Ui.round(activity, Ui.SURFACE, 6, 0));
         ecuPill.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 2), Ui.dp(activity, 6), Ui.dp(activity, 2));
         LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         epLp.leftMargin = Ui.dp(activity, 6);
@@ -609,7 +631,11 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
         TextView catPill = Ui.text(activity, item.category, 9.5f, Ui.MUTED);
         catPill.setTypeface(Typeface.DEFAULT_BOLD);
-        catPill.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 6, 0));
+        catPill.setSingleLine(true);
+        catPill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        catPill.setMaxWidth(Ui.dp(activity, 100));
+        catPill.setContentDescription(item.category);
+        catPill.setBackground(Ui.round(activity, Ui.SURFACE, 6, 0));
         catPill.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 2), Ui.dp(activity, 6), Ui.dp(activity, 2));
         LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cpLp.leftMargin = Ui.dp(activity, 6);
@@ -621,6 +647,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
         TextView title = Ui.text(activity, item.title, 13.5f, Ui.TEXT);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        title.setMaxLines(2);
         textCol.addView(title);
 
         topRow.addView(textCol);
@@ -631,111 +658,117 @@ public final class FaultsTab implements Tab, Bus.Listener {
         spLp.leftMargin = Ui.dp(activity, 8);
         topRow.addView(sPin, spLp);
 
-        // Chevron icon
+        // Filled circular disclosure control.
         ImageView chevron = new ImageView(activity);
-        chevron.setImageResource(R.drawable.ic_expand_more);
+        chevron.setImageResource(R.drawable.arrow_drop_down_circle_24);
         chevron.setColorFilter(Ui.MUTED);
-        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20));
-        chLp.leftMargin = Ui.dp(activity, 6);
+        chevron.setContentDescription("Show code details");
+        LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(Ui.dp(activity, 24), Ui.dp(activity, 24));
+        chLp.leftMargin = Ui.dp(activity, 8);
         topRow.addView(chevron, chLp);
 
         card.addView(topRow);
 
-        // Expandable Detail Container (Hidden by default)
+        // Detail panels are created only when requested. Constructing them for all 213 rows made
+        // the first Reference selection block the main thread and stall in-flight animations.
         LinearLayout details = Ui.column(activity);
         details.setVisibility(View.GONE);
         details.setPadding(0, Ui.dp(activity, 10), 0, 0);
-
-        View div = Ui.divider(activity);
-        details.addView(div);
-
-        // 1. Technical Explanation
-        TextView hExp = Ui.heading(activity, "Context");
-        hExp.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 2));
-        details.addView(hExp);
-
-        TextView tvExp = Ui.text(activity, item.explanation, 11.5f, Ui.TEXT);
-        tvExp.setLineSpacing(0, 1.25f);
-        details.addView(tvExp);
-
-        // 2. Possible Root Cause
-        TextView hCause = Ui.heading(activity, "Root Cause");
-        hCause.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 2));
-        details.addView(hCause);
-
-        TextView tvCause = Ui.text(activity, item.possibleCause, 11.5f, Ui.WARNING);
-        tvCause.setLineSpacing(0, 1.25f);
-        details.addView(tvCause);
-
-        // 3. UDS Service 0x14 Clear Command
-        TextView hCmd = Ui.heading(activity, "UDS Clear");
-        hCmd.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 2));
-        details.addView(hCmd);
-
-        LinearLayout cmdBox = Ui.row(activity);
-        cmdBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
-        cmdBox.setPadding(Ui.dp(activity, 10), Ui.dp(activity, 8), Ui.dp(activity, 10), Ui.dp(activity, 8));
-
-        TextView tvCmd = Ui.text(activity, item.udsClearCmd, 10.5f, Ui.PRIMARY);
-        tvCmd.setTypeface(Typeface.MONOSPACE);
-        cmdBox.addView(tvCmd, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView btnClearSingle = Ui.text(activity, "CLEAR", 10.5f, Ui.TEXT);
-        btnClearSingle.setTypeface(Typeface.DEFAULT_BOLD);
-        btnClearSingle.setBackground(Ui.round(activity, Ui.alpha(Ui.PRIMARY, 0x22), 6, 0));
-        btnClearSingle.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 4), Ui.dp(activity, 8), Ui.dp(activity, 4));
-        btnClearSingle.setOnClickListener(v -> executeUdsClear(item.udsClearCmd, item.ecu));
-        cmdBox.addView(btnClearSingle);
-
-        details.addView(cmdBox);
-
         card.addView(details);
 
         View.OnClickListener toggle = v -> {
             boolean expand = details.getVisibility() != View.VISIBLE;
+            if (expand && details.getChildCount() == 0) populateDtcDetails(details, item);
             details.setVisibility(expand ? View.VISIBLE : View.GONE);
-            chevron.animate().rotation(expand ? 180f : 0f).setDuration(180).start();
+            if (expand) Ui.reveal(details, 0L);
+            rotateDisclosure(chevron, expand);
+            chevron.setContentDescription(expand ? "Hide code details" : "Show code details");
         };
         card.setOnClickListener(toggle);
-        topRow.setOnClickListener(toggle);
 
         return card;
     }
 
-    private void executeUdsClear(String command, String ecu) {
-        if (conn == null || !conn.ready()) {
-            Toast.makeText(activity, "Connect to scooter first to clear " + ecu + " DTCs", Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private void populateDtcDetails(LinearLayout details, DtcCatalog.DtcItem item) {
+        LinearLayout context = detailPanel("Context", item.explanation, Ui.TEXT, false);
+        context.setBackground(Ui.round(activity, Ui.SURFACE, 12, 0));
+        details.addView(context);
 
-        Toast.makeText(activity, "Sending UDS 0x14 Clear to " + ecu + "...", Toast.LENGTH_SHORT).show();
-        conn.run(rpc -> rpc.shell(command, 4000), (value, error) -> {
-            if (error != null) {
-                Toast.makeText(activity, "Failed to clear " + ecu + ": " + error.getMessage(), Toast.LENGTH_LONG).show();
-            } else {
-                Toast.makeText(activity, ecu + " Diagnostic Information Cleared", Toast.LENGTH_SHORT).show();
-                if (bus != null) bus.clearLatched();
-                onTick(bus != null && bus.live() != null ? bus.live().snapshot() : null);
-            }
-        });
+        LinearLayout cause = detailPanel("Possible causes", item.possibleCause, Ui.WARNING, false);
+        cause.setBackground(Ui.round(activity, Ui.SURFACE, 12, 0));
+        LinearLayout.LayoutParams causeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        causeParams.topMargin = Ui.dp(activity, 8);
+        details.addView(cause, causeParams);
+
+        if (item.remedy != null && !item.remedy.trim().isEmpty()) {
+            LinearLayout remedy = detailPanel("Diagnostic guidance", item.remedy, Ui.TEXT, false);
+            remedy.setBackground(Ui.round(activity, Ui.SURFACE, 12, 0));
+            LinearLayout.LayoutParams remedyParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            remedyParams.topMargin = Ui.dp(activity, 8);
+            details.addView(remedy, remedyParams);
+        }
     }
 
-    private void executeUdsClearAll() {
-        if (conn == null || !conn.ready()) {
-            Toast.makeText(activity, "Connect to scooter first to clear vehicle DTCs", Toast.LENGTH_SHORT).show();
+    private void rotateDisclosure(ImageView icon, boolean expanded) {
+        icon.animate().cancel();
+        if (!Ui.motionEnabled()) {
+            icon.setRotation(expanded ? 180f : 0f);
+            return;
+        }
+        icon.animate().rotation(expanded ? 180f : 0f).setDuration(180L).start();
+    }
+
+    private LinearLayout detailPanel(String label, String value, int valueColor, boolean monospace) {
+        LinearLayout panel = Ui.column(activity);
+        panel.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10),
+                Ui.dp(activity, 12), Ui.dp(activity, 10));
+        panel.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+
+        TextView heading = Ui.text(activity, label, 10.5f, Ui.MUTED);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.setLetterSpacing(0.04f);
+        panel.addView(heading);
+
+        String shown = value == null || value.trim().isEmpty() ? "Not documented" : value.trim();
+        TextView body = Ui.text(activity, shown, 12f, valueColor);
+        body.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        body.setLineSpacing(0, 1.18f);
+        if (monospace) body.setTypeface(Typeface.MONOSPACE);
+        panel.addView(body);
+        return panel;
+    }
+
+    private void confirmClear() {
+        Rpc target = conn.rpc();
+        if (target == null) return;
+        Ui.dialog(activity)
+                .setTitle("Clear ECU codes?")
+                .setMessage("Send a request to clear all stored trouble codes on the VCU, BMS and MCU. "
+                        + "Save any scan results you need for diagnosis before continuing.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Send clear request", (dialog, which) -> executeUdsClearAll(target))
+                .show();
+    }
+
+    private void executeUdsClearAll(Rpc target) {
+        if (target != conn.rpc()) {
+            Toast.makeText(activity, "Scooter connection changed", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        Toast.makeText(activity, "Clearing DTCs across VCU, BMS, and MCU...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(activity, "Sending clear request?", Toast.LENGTH_SHORT).show();
         String cmd = "cansend vcan0 786#0414FFFFFF000000; cansend vcan0 78E#0414FFFFFF000000; cansend vcan0 7A6#0414FFFFFF000000";
 
-        conn.run(rpc -> rpc.shell(cmd, 6000), (value, error) -> {
+        conn.run(rpc -> {
+            if (rpc != target) throw new IllegalStateException("Scooter connection changed");
+            return rpc.shell(cmd, 6000);
+        }, (value, error) -> {
             if (error != null) {
                 Toast.makeText(activity, "Clear DTC failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(activity, "All Vehicle ECUs Cleared Successfully", Toast.LENGTH_SHORT).show();
-                if (bus != null) bus.clearLatched();
-                onTick(bus != null && bus.live() != null ? bus.live().snapshot() : null);
+                Toast.makeText(activity, "Clear unverified. Scan the ECUs to check the result.", Toast.LENGTH_LONG).show();
             }
         });
     }

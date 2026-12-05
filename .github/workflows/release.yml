@@ -30,7 +30,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Standard Release APK
-        run: ./gradlew assembleStandardRelease --no-daemon
+        run: ./gradlew assembleStandardRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: Rename APK for Distribution
         run: |

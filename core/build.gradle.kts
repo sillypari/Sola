@@ -10,6 +10,7 @@ java {
 dependencies {
     implementation("io.grpc:grpc-okhttp:1.68.1")
     implementation("io.grpc:grpc-stub:1.68.1")
+    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.withType<JavaCompile>().configureEach {

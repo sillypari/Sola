@@ -62,6 +62,17 @@ public final class Dbc {
             return raw * scaling + offset;
         }
 
+        boolean fits(int bytes) {
+            if (bitLength <= 0 || bitLength > 64 || startBit < 0) return false;
+            if (intel) return maxByte <= bytes;
+            int pos = startBit;
+            for (int i = 0; i < bitLength; i++) {
+                if ((pos >> 3) >= bytes) return false;
+                pos = (pos & 7) == 0 ? pos + 15 : pos - 1;
+            }
+            return true;
+        }
+
         /** The un-scaled integer, which is what the raw view shows. */
         public long raw(byte[] payload) {
             if (payload == null || payload.length == 0

@@ -69,7 +69,7 @@ public final class ParameterDialog {
         valRow.setGravity(Gravity.BOTTOM);
         valRow.setPadding(0, 0, 0, Ui.dp(context, 14));
 
-        String displayVal = (liveValue != null && !liveValue.isEmpty()) ? liveValue : "--";
+        String displayVal = (liveValue != null && !liveValue.isEmpty()) ? liveValue : Ui.DASH;
         TextView tvVal = Ui.text(context, displayVal, 28, Ui.PRIMARY);
         tvVal.setTypeface(Typeface.DEFAULT_BOLD);
         valRow.addView(tvVal);

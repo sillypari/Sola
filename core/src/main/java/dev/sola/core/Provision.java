@@ -117,8 +117,9 @@ public final class Provision {
     // --------------------------------------------------------------- scripts
 
     /**
-     * Writes the key, bind-mounts it over {@code /adb_keys}, and switches the
-     * network mode to {@code mfg}.
+     * Writes the key (supporting both MoveOS 4 {@code /adb_keys} bind-mount and legacy
+     * MoveOS 3 {@code /data/misc/adb/adbkeymoveos3_pub_prod}), and switches the network
+     * mode to {@code mfg}.
      *
      * <p>Run it through {@link Rpc#runScript}, not {@link Rpc#exec}: the
      * daemon's whitespace splitter cannot carry quotes or redirection.
@@ -129,14 +130,20 @@ public final class Provision {
                 + "# Written by the Ola S1 tool. Reversible; nothing is flashed.\n"
                 + "OLD=" + shellQuote(previousMode == null ? "" : previousMode) + "\n"
                 + "umask 022\n"
-                + "printf '%s\\n' '" + key + "' > " + KEY_FILE + "\n"
-                + "chmod 644 " + KEY_FILE + "\n"
-                + "if ! mount | grep -q ' /adb_keys '; then\n"
-                + "  mount --bind " + KEY_FILE + " /adb_keys\n"
+                + "if [ -f /data/misc/adb/adbkeymoveos3_pub_prod ]; then\n"
+                + "  printf '%s\\n' '" + key + "' > /data/misc/adb/adbkeymoveos3_pub_prod\n"
+                + "  printf '%s\\n' '" + key + "' > /data/misc/adb/adb_keys\n"
+                + "  stop adbd; start adbd\n"
+                + "else\n"
+                + "  printf '%s\\n' '" + key + "' > " + KEY_FILE + "\n"
+                + "  chmod 644 " + KEY_FILE + "\n"
+                + "  if ! mount | grep -q ' /adb_keys '; then\n"
+                + "    mount --bind " + KEY_FILE + " /adb_keys\n"
+                + "  fi\n"
                 + "fi\n"
                 + "setprop persist.ola.security.scootermode mfg\n"
                 + "echo \"old=$OLD\"\n"
-                + "ls -l /adb_keys\n"
+                + "ls -l /adb_keys 2>/dev/null || ls -l /data/misc/adb/adb_keys 2>/dev/null\n"
                 + "getprop persist.ola.security.scootermode\n";
     }
 

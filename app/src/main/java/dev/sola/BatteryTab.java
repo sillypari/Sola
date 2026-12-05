@@ -293,7 +293,7 @@ public final class BatteryTab implements Tab {
         if (millivolts < 30) {
             return "healthy";
         }
-        if (millivolts < 60) {
+        if (millivolts < 50) {
             return "watch";
         }
         return "large";

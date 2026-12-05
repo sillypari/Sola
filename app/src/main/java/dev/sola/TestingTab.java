@@ -1,28 +1,35 @@
 package dev.sola;
 
+import android.animation.ObjectAnimator;
 import android.app.Activity;
-import android.graphics.Color;
+import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
+import dev.sola.core.Can;
 import dev.sola.core.Live;
+import dev.sola.core.Rpc;
+import dev.sola.core.SeedKey;
+import dev.sola.core.UdsClient;
+import dev.sola.core.VehicleInfo;
 
 /**
  * Axiom-styled Vehicle ECU Testing & Actuation Suite for Sola.
@@ -34,24 +41,16 @@ import dev.sola.core.Live;
  */
 public final class TestingTab implements Tab, Bus.Listener {
 
-    private static final String[] CATEGORIES = {
-            "ALL", "BMS", "MCU", "BUS", "LOCKS", "LIGHTS", "AUDIO", "SWITCHES"
-    };
-
     private final Activity activity;
     private final Conn conn;
     private final Bus bus;
-    private final ScrollView page;
+    private final PanelDeck deck;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     // Safety Interlock Banner
     private final LinearLayout safetyBanner;
     private final TextView safetyText;
-
-    // Filter Chips
-    private String selectedCategory = "ALL";
-    private final List<TextView> categoryChips = new ArrayList<>();
 
     // Test Cards Registry
     private final List<TestItemView> testItemViews = new ArrayList<>();
@@ -61,180 +60,106 @@ public final class TestingTab implements Tab, Bus.Listener {
     private Button btnAutoTest;
     private TextView tvHeroSafetyStatus;
     private boolean autoTestRunning = false;
-    private boolean vehicleMoving = false;
+    private boolean testActionRunning = false;
 
     public TestingTab(Activity activity, Conn conn, Bus bus) {
         this.activity = activity;
         this.conn = conn;
         this.bus = bus;
 
-        this.page = Ui.page(activity);
-        if (bus != null) {
-            bus.attach(this);
-        }
-        LinearLayout body = Ui.body(page);
-
-        // 1. Safety Interlock Banner
-        safetyBanner = Ui.column(activity);
-        safetyBanner.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 10), Ui.dp(activity, 14), Ui.dp(activity, 10));
-        safetyBanner.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x18), 12, Ui.alpha(Ui.WARNING, 0x55)));
-        safetyBanner.setVisibility(View.GONE);
-
-        LinearLayout sbRow = Ui.row(activity);
-        ImageView sbIcon = new ImageView(activity);
-        sbIcon.setImageResource(R.drawable.ic_warning);
-        sbIcon.setColorFilter(Ui.WARNING);
-        LinearLayout.LayoutParams sbIp = new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18));
-        sbIp.rightMargin = Ui.dp(activity, 8);
-        sbRow.addView(sbIcon, sbIp);
-
-        safetyText = Ui.text(activity, "VEHICLE MOTION DETECTED: Actuations locked for physical safety.", 12, Ui.WARNING);
-        safetyText.setTypeface(Typeface.DEFAULT_BOLD);
-        sbRow.addView(safetyText);
-        safetyBanner.addView(sbRow);
-
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sbLp.bottomMargin = Ui.dp(activity, 8);
-        safetyBanner.setLayoutParams(sbLp);
+        deck = new PanelDeck(activity, activity::onBackPressed);
+        LinearLayout body = deck.home.body;
+        safetyBanner = Ui.card(activity, 12);
+        safetyBanner.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x18), 12, 0));
+        safetyText = Ui.text(activity, "Connect and wait for fresh speed data.", 13, Ui.WARNING);
+        safetyBanner.addView(safetyText);
         body.addView(safetyBanner);
 
-        // 2. Hero Diagnostic Suite Header Card (Axiom Style)
-        LinearLayout heroCard = Ui.card(activity);
-
-        // Header Row: Hardware Icon + Title/Eyebrow + Auto Test Button on Right
-        LinearLayout topRow = Ui.row(activity);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout iconBox = Ui.column(activity);
-        iconBox.setGravity(Gravity.CENTER);
-        iconBox.setPadding(0, 0, 0, 0);
-        iconBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 11, 0));
-
-        ImageView hwIcon = new ImageView(activity);
-        hwIcon.setImageResource(R.drawable.ic_advanced_hardware);
-        hwIcon.setColorFilter(Ui.TEXT);
-        iconBox.addView(hwIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
-
-        LinearLayout.LayoutParams hip = new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 36));
-        hip.rightMargin = Ui.dp(activity, 12);
-        topRow.addView(iconBox, hip);
-
-        LinearLayout titleCol = Ui.column(activity);
-        TextView eyebrow = Ui.text(activity, "ECU ACTUATORS", 9.5f, Ui.MUTED);
-        eyebrow.setTypeface(Typeface.DEFAULT_BOLD);
-        eyebrow.setLetterSpacing(0.08f);
-
-        TextView tvHeroTitle = Ui.text(activity, "Actuator Suite", 18, Ui.TEXT);
-        tvHeroTitle.setTypeface(Typeface.DEFAULT_BOLD);
-
-        TextView tvHeroSub = Ui.text(activity, "VCAN0 Bus (500 kbps)", 11.5f, Ui.MUTED);
-        tvHeroSub.setPadding(0, Ui.dp(activity, 2), 0, 0);
-
-        titleCol.addView(eyebrow);
-        titleCol.addView(tvHeroTitle);
-        titleCol.addView(tvHeroSub);
-        topRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        btnAutoTest = Ui.button(activity, "AUTO TEST", v -> runAutomatedSelfTest());
-        btnAutoTest.setTextSize(11);
-        btnAutoTest.setTypeface(Typeface.DEFAULT_BOLD);
-        btnAutoTest.setTextColor(Ui.ACCENT_TEXT);
-        btnAutoTest.setBackground(Ui.round(activity, Ui.PRIMARY, 12, 0));
-        btnAutoTest.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 6), Ui.dp(activity, 14), Ui.dp(activity, 6));
-        btnAutoTest.setMinHeight(Ui.dp(activity, 34));
-        btnAutoTest.setMinimumHeight(Ui.dp(activity, 34));
-        topRow.addView(btnAutoTest);
-
-        heroCard.addView(topRow);
-
-        // Subtle Divider Line
-        View heroDiv = new View(activity);
-        heroDiv.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams hdlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 1));
-        hdlp.setMargins(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 12));
-        heroCard.addView(heroDiv, hdlp);
-
-        // 2 Evenly Sized Sub-Cards: Safety Interlock - CAN Bus
-        LinearLayout subCardRow = Ui.row(activity);
-
-        LinearLayout cardSafety = Ui.subCard(activity, "Safety", "READY", Ui.POSITIVE);
-        tvHeroSafetyStatus = (TextView) cardSafety.getChildAt(1);
-
-        LinearLayout cardBus = Ui.subCard(activity, "CAN Node", "VCAN0", Ui.TEXT);
-
-        subCardRow.addView(cardSafety);
-        View sp1 = new View(activity);
-        sp1.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 8), 1));
-        subCardRow.addView(sp1);
-        subCardRow.addView(cardBus);
-
-        heroCard.addView(subCardRow);
-
-        LinearLayout.LayoutParams hcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hcLp.bottomMargin = Ui.dp(activity, 10);
-        heroCard.setLayoutParams(hcLp);
-        body.addView(heroCard);
-
-        // 3. Category Filter Chips (Horizontal Scroll)
-        HorizontalScrollView chipScroll = new HorizontalScrollView(activity);
-        chipScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        csLp.bottomMargin = Ui.dp(activity, 10);
-        chipScroll.setLayoutParams(csLp);
-
-        LinearLayout chipRow = Ui.row(activity);
-        chipRow.setPadding(0, 0, 0, Ui.dp(activity, 2));
-
-        for (String cat : CATEGORIES) {
-            TextView chip = new TextView(activity);
-            chip.setText(cat);
-            chip.setTextSize(11);
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-            chip.setGravity(Gravity.CENTER);
-            chip.setIncludeFontPadding(false);
-            chip.setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0);
-
-            boolean active = cat.equals(selectedCategory);
-            chip.setTextColor(active ? Ui.ACCENT_TEXT : Ui.MUTED);
-            chip.setBackground(Ui.round(activity, active ? Ui.PRIMARY : Ui.SURFACE_HIGH, 12, 0));
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 32));
-            lp.rightMargin = Ui.dp(activity, 8);
-            chip.setLayoutParams(lp);
-
-            chip.setOnClickListener(v -> filterCategory(cat));
-            categoryChips.add(chip);
-            chipRow.addView(chip);
+        LinearLayout staging = Ui.column(activity);
+        registerAllTestItems(staging);
+        staging.removeAllViews();
+        EnumMap<VehicleSystem, PanelDeck.Page> systemPages = new EnumMap<>(VehicleSystem.class);
+        EnumMap<VehicleSystem, String> lastSection = new EnumMap<>(VehicleSystem.class);
+        Ui.RouteGroup powertrain = deck.home.group("Powertrain");
+        Ui.RouteGroup electronics = deck.home.group("Vehicle electronics");
+        for (VehicleSystem system : VehicleSystem.values()) {
+            PanelDeck.Page systemPage = deck.page(system.title);
+            systemPages.put(system, systemPage);
+            long count = testItemViews.stream()
+                    .filter(item -> !item.ecuReset && systemFor(item.category) == system).count();
+            Ui.RouteGroup group = system.inPowertrain() ? powertrain : electronics;
+            group.link(system.icon, system.title, count + (count == 1 ? " test" : " tests"),
+                    () -> deck.open(systemPage));
         }
-        chipScroll.addView(chipRow);
-        body.addView(chipScroll);
+        for (TestItemView item : testItemViews) {
+            if (item.ecuReset) continue;
+            VehicleSystem system = systemFor(item.category);
+            PanelDeck.Page systemPage = systemPages.get(system);
+            if (!item.category.equals(lastSection.put(system, item.category))) {
+                systemPage.add(Ui.heading(activity, sectionName(item.category)));
+            }
+            systemPage.add(item.card);
+        }
 
-        // 4. Test Actuation Items Registry Container
-        LinearLayout testContainer = Ui.column(activity);
-        registerAllTestItems(testContainer);
-        body.addView(testContainer);
+        PanelDeck.Page ecuResetPage = deck.page("ECU reset");
+        ecuResetPage.add(Ui.heading(activity, "Select one controller"));
+        for (String controller : new String[]{"BMS", "MCU", "VCU"}) {
+            for (TestItemView item : testItemViews) {
+                if (item.ecuReset && item.title.startsWith(controller + " ")) {
+                    ecuResetPage.add(item.card);
+                }
+            }
+        }
+        deck.home.group("ECU reset").link(R.drawable.ic_restart_alt, "Controller hard reset",
+                "Choose BMS, MCU or VCU", () -> deck.open(ecuResetPage));
 
-        // 5. Live Diagnostic Execution Terminal Card (Master Log)
-        LinearLayout consoleCard = createSectionHeader(R.drawable.ic_terminal, "Live Execution Log & UDS Monitor", "Real-time CAN frame response and error stream");
-        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ccLp.topMargin = Ui.dp(activity, 4);
-        consoleCard.setLayoutParams(ccLp);
-
-        tvConsoleLog = new TextView(activity);
-        tvConsoleLog.setText("Ready. Tap any test actuation above to dispatch UDS frames to vehicle bus.");
-        tvConsoleLog.setTextSize(11);
-        tvConsoleLog.setTextColor(Ui.MUTED);
+        PanelDeck.Page console = deck.page("Test log");
+        LinearLayout log = Ui.card(activity);
+        tvHeroSafetyStatus = Ui.note(activity, "Waiting for speed data");
+        log.addView(tvHeroSafetyStatus);
+        btnAutoTest = Ui.button(activity, "Review automated test", v -> confirmSequence());
+        btnAutoTest.setMinimumHeight(Ui.dp(activity, 48));
+        log.addView(btnAutoTest);
+        tvConsoleLog = Ui.text(activity, "Test results appear here.", 12, Ui.MUTED);
         tvConsoleLog.setTypeface(Typeface.MONOSPACE);
-        tvConsoleLog.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        tvConsoleLog.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
-        tvConsoleLog.setMinLines(4);
-        consoleCard.addView(tvConsoleLog);
-        body.addView(consoleCard);
+        tvConsoleLog.setPadding(0, Ui.dp(activity, 12), 0, 0);
+        log.addView(tvConsoleLog);
+        console.add(log);
+        deck.home.group("Results").link(R.drawable.ic_sola_terminal, "Test log",
+                "Dispatch results and automated checks", () -> deck.open(console));
+    }
+
+    @Override public boolean onBack() { return deck.back(); }
+
+    private static VehicleSystem systemFor(String category) {
+        switch (category) {
+            case "BMS": return VehicleSystem.BATTERY;
+            case "MCU":
+            case "MOTOR_BUS": return VehicleSystem.MOTOR;
+            case "AUX": return VehicleSystem.AUXILIARY;
+            case "BUS": return VehicleSystem.HEAD_UNIT;
+            default: return VehicleSystem.CONTROLS;
+        }
+    }
+
+    private static String sectionName(String category) {
+        switch (category) {
+            case "BMS": return "Pack service";
+            case "MCU": return "Motor tuning";
+            case "MOTOR_BUS": return "Controller communication";
+            case "AUX": return "Auxiliary charging";
+            case "BUS": return "Module communication";
+            case "VCU": return "Controller reset";
+            case "LOCKS": return "Locks, latch & alarm";
+            case "LIGHTS": return "Lights";
+            case "AUDIO": return "Audio & locator";
+            default: return "Switches & sensors";
+        }
     }
 
     @Override
     public View view() {
-        return page;
+        return deck.view();
     }
 
     @Override
@@ -252,18 +177,62 @@ public final class TestingTab implements Tab, Bus.Listener {
     }
 
     @Override
-    public void onTick(Live.Snapshot s) {
-        ui.post(() -> {
-            if (s == null) return;
+    public void onTick(Live.Snapshot snapshot) {
+        String blocker = testBlocker(conn.rpc());
+        safetyBanner.setVisibility(blocker.isEmpty() ? View.GONE : View.VISIBLE);
+        Ui.set(safetyText, blocker);
+        deck.setDetailNotice(blocker);
+        Ui.set(tvHeroSafetyStatus, blocker.isEmpty()
+                ? "Stationary with charger disconnected" : blocker);
+        updateActionButtons(blocker.isEmpty());
+    }
 
-            // Safety Interlock
-            vehicleMoving = !Double.isNaN(s.speedKph) && s.speedKph > 0.5;
-            safetyBanner.setVisibility(vehicleMoving ? View.VISIBLE : View.GONE);
-            if (tvHeroSafetyStatus != null) {
-                tvHeroSafetyStatus.setText(vehicleMoving ? "LOCKED" : "READY");
-                tvHeroSafetyStatus.setTextColor(vehicleMoving ? Ui.WARNING : Ui.POSITIVE);
-            }
-        });
+    private String testBlocker(Rpc target) {
+        if (target == null || conn.rpc() != target) return "Connect to your scooter to run tests.";
+        Live live = bus.live();
+        if (live == null) return "Waiting for live vehicle speed.";
+        long at = live.valueAtMs("Vehicle_speed_in_kmph");
+        double speed = live.value("Vehicle_speed_in_kmph");
+        if (at == 0 || System.currentTimeMillis() - at > 2000 || !Double.isFinite(speed)) {
+            return "Waiting for a fresh vehicle speed reading.";
+        }
+        if (Math.abs(speed) > 0.5) return "Stop the scooter before running tests.";
+
+        long now = System.currentTimeMillis();
+        Live.Snapshot state = live.snapshot();
+        boolean charging = state.charging == 1
+                && fresh(live, "Charger_Status_Signal", now, 5000);
+        boolean plugged = state.plugged == 1
+                && (fresh(live, "Charger_Plugged_In", now, 5000)
+                || fresh(live, "Charger_Connected", now, 5000));
+        boolean chargingMode = fresh(live, "Charger_Mode_Request", now, 5000)
+                && (state.chargerModeReq == 1 || state.chargerModeReq == 2
+                || state.chargerModeReq == 4 || state.chargerModeReq == 5
+                || state.chargerModeReq == 6);
+        return charging || plugged || chargingMode
+                ? "Disconnect the charger before running vehicle tests." : "";
+    }
+
+    private static boolean fresh(Live live, String signal, long now, long maxAgeMs) {
+        long at = live.valueAtMs(signal);
+        return at > 0 && now - at <= maxAgeMs;
+    }
+
+    private void updateActionButtons(boolean safetyReady) {
+        boolean enabled = safetyReady && !testActionRunning && !autoTestRunning;
+        for (TestItemView item : testItemViews) {
+            item.actionButton.setEnabled(enabled);
+            item.actionButton.setAlpha(enabled ? 1f : 0.55f);
+        }
+        if (btnAutoTest != null) {
+            btnAutoTest.setEnabled(enabled);
+            btnAutoTest.setAlpha(enabled ? 1f : 0.55f);
+        }
+    }
+
+    private void requireStationary(Rpc target) {
+        String blocker = testBlocker(target);
+        if (!blocker.isEmpty()) throw new IllegalStateException(blocker);
     }
 
     // -------------------------------------------------------------------------
@@ -292,7 +261,13 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "Performs a warm reset of the multichannel battery cell voltage and thermistor ADC monitoring chip (AFE) to clear communication locks.",
                 "Target ECU: BMS (CAN 0x78E)\nService: 0x2F | DID: 0xE70D (AFEReset)\nRequest ON Frame: [05 2F E7 0D 03 01 00 00]\nRelease Frame: [04 2F E7 0D 00 00 00 00]");
 
-        addTestItem(container, "BMS", "Auxiliary 12V Battery Charger", "IOx0423 (2F 04 23 03) - DC-DC auxiliary battery charging circuit", "VCU 0x786", "TEST",
+        addSingleEcuResetItem(container, "BMS", SeedKey.Ecu.BMS,
+                "Full BMS controller hard reset. Do not run while charging.");
+
+        addSingleEcuResetItem(container, "VCU", SeedKey.Ecu.VCU,
+                "Full Vehicle Control Unit hard reset. Briefly interrupts cluster/relay control.");
+
+        addTestItem(container, "AUX", "Auxiliary 12V Battery Charger", "IOx0423 (2F 04 23 03) - DC-DC auxiliary battery charging circuit", "VCU 0x786", "TEST",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F042303010000; sleep 2; cansend vcan0 786#042F042300000000",
                 "Verifies the DC-DC buck converter circuit responsible for charging the 12V auxiliary battery from the main traction pack.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0423 (Aux Battery Charger)\nRequest ON Frame: [05 2F 04 23 03 01 00 00]\nRelease Frame: [04 2F 04 23 00 00 00 00]");
@@ -312,6 +287,9 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "cansend vcan0 7A6#04310306F1000000",
                 "Queries the number of successful resolver calibrations recorded in motor controller flash memory.",
                 "Target ECU: MCU (CAN 0x7A6)\nService: 0x31 | RID: 0x06F1 (AutotuneResult)\nSubfunction: 0x03 (RequestRoutineResults)\nFrame: [04 31 03 06 F1 00 00 00]");
+
+        addSingleEcuResetItem(container, "MCU", SeedKey.Ecu.MCU,
+                "Full Motor Control Unit hard reset. Run only when stationary.");
 
         // --- Category: BUS (CAN, LIN & UART Transceivers) ---
         addTestItem(container, "BUS", "Smart Module (SOM) UART Loopback", "ROxBF03/4 (31 01 BF 03) - VCU to SOM high-speed UART communication test", "VCU 0x786", "TEST",
@@ -334,13 +312,13 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "Executes internal diagnostics on the Smart Module covering kernel watchdog, storage read/write integrity, and thermal zones.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x31 | RID: 0xBF02 (Perform_Selfcheck_on_SOM)\nFrame: [04 31 01 BF 02 00 00 00]");
 
-        addTestItem(container, "BUS", "MCU Peripherals Loopback", "ROxBF01 (31 01 BF 01) - Validates inverter and controller hardware interfaces", "VCU 0x786", "RUN CHECK",
+        addTestItem(container, "MOTOR_BUS", "MCU Peripherals Loopback", "ROxBF01 (31 01 BF 01) - Validates inverter and controller hardware interfaces", "VCU 0x786", "RUN CHECK",
                 "cansend vcan0 786#043101BF01000000",
                 "Validates inverter hardware communication, phase current transducers, gate driver fault lines, and thermistors.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x31 | RID: 0xBF01 (Check_MCU_peripherals)\nFrame: [04 31 01 BF 01 00 00 00]");
 
         // --- Category: LOCKS ---
-        addTestItem(container, "LOCKS", "Trunk / Boot Latch Release", "IOx0402 (2F 04 02 03) - Triggers under-seat electric release latch", "VCU 0x786", "ACTUATE",
+        addTestItem(container, "LOCKS", R.drawable.ic_ola_trunk_opened, "Trunk / Boot Latch Release", "IOx0402 (2F 04 02 03) - Triggers under-seat electric release latch", "VCU 0x786", "ACTUATE",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040203010000; sleep 1; cansend vcan0 786#042F040200000000",
                 "Sends a UDS Service 0x2F actuation command to the Vehicle Control Unit (VCU) to energize the 12V seat latch solenoid for 800ms, mechanically popping the under-seat luggage compartment open.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F (InputOutputControlByIdentifier)\nData Identifier (DID): 0x0402 (Seat Lock 12V supply)\nSession: Extended Diagnostic (0x10 0x03)\nRequest ON Frame: [05 2F 04 02 03 01 00 00]\nRelease Frame: [04 2F 04 02 00 00 00 00]\nExpected Response: 0x7B0 -> [04 6F 04 02 01 ...]");
@@ -361,48 +339,48 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0401 (Alarm 12V supply control)\nRequest ON Frame: [05 2F 04 01 03 01 00 00]\nRelease Frame: [04 2F 04 01 00 00 00 00]");
 
         // --- Category: LIGHTS ---
-        addTestItem(container, "LIGHTS", "Front Light Low Beam", "IOx0406 (2F 04 06 03) - Front low beam LED 12V control circuit", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_ola_low_beam, "Front Light Low Beam", "IOx0406 (2F 04 06 03) - Front low beam LED 12V control circuit", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040603010000; sleep 3; cansend vcan0 786#042F040600000000",
                 "Powers the low beam LED module for 3 seconds to verify light intensity, driver FET status, and headlamp current draw.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0406 (Front light low beam 12V control)\nRequest ON Frame: [05 2F 04 06 03 01 00 00]\nRelease Frame: [04 2F 04 06 00 00 00 00]\nExpected Response: 0x7B0 -> [04 6F 04 06 01 ...]");
 
-        addTestItem(container, "LIGHTS", "Front Light High Beam", "IOx0407 (2F 04 07 03) - Front high beam projector LED 12V circuit", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_ola_high_beam, "Front Light High Beam", "IOx0407 (2F 04 07 03) - Front high beam projector LED 12V circuit", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040703010000; sleep 3; cansend vcan0 786#042F040700000000",
                 "Activates the projector high beam LED lighting circuit for 3 seconds to verify beam throw and high-current relay operation.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0407 (Front light high beam 12V control)\nRequest ON Frame: [05 2F 04 07 03 01 00 00]\nRelease Frame: [04 2F 04 07 00 00 00 00]");
 
-        addTestItem(container, "LIGHTS", "Front DRL (Daytime Running Light)", "IOx0405 (2F 04 05 03) - Signature ring LED lighting test", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_ola_halo_lamp, "Front DRL (Daytime Running Light)", "IOx0405 (2F 04 05 03) - Signature ring LED lighting test", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040503010000; sleep 3; cansend vcan0 786#042F040500000000",
                 "Energizes the signature circular DRL halo LED ring for 3 seconds to confirm driver rail regulation.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0405 (Front DRL 12V supply control)\nRequest ON Frame: [05 2F 04 05 03 01 00 00]\nRelease Frame: [04 2F 04 05 00 00 00 00]");
 
-        addTestItem(container, "LIGHTS", "Left Turn Indicators", "IOx0409 (2F 04 09 03) - Left front and rear amber flasher circuit", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_ola_turn_left, "Left Turn Indicators", "IOx0409 (2F 04 09 03) - Left front and rear amber flasher circuit", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040903010000; sleep 3; cansend vcan0 786#042F040900000000",
                 "Enters Extended Diagnostic Session (0x10 0x03), pulses the front left and rear left amber turn indicator LEDs for 3 seconds with state 0x01 (ON), then returns control to the VCU (0x00).",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0409 (Left Indicators 12V supply control)\nSession Request: [02 10 03 00 00 00 00 00]\nRequest ON Frame: [05 2F 04 09 03 01 00 00]\nRelease Frame: [04 2F 04 09 00 00 00 00]\nExpected Response: 0x7B0 -> [04 6F 04 09 01 ...]");
 
-        addTestItem(container, "LIGHTS", "Right Turn Indicators", "IOx0408 (2F 04 08 03) - Right front and rear amber flasher circuit", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_ola_turn_right, "Right Turn Indicators", "IOx0408 (2F 04 08 03) - Right front and rear amber flasher circuit", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040803010000; sleep 3; cansend vcan0 786#042F040800000000",
                 "Enters Extended Diagnostic Session (0x10 0x03), pulses the front right and rear right amber turn indicator LEDs for 3 seconds with state 0x01 (ON), then returns control to the VCU (0x00).",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0408 (Right Indicators 12V supply control)\nSession Request: [02 10 03 00 00 00 00 00]\nRequest ON Frame: [05 2F 04 08 03 01 00 00]\nRelease Frame: [04 2F 04 08 00 00 00 00]\nExpected Response: 0x7B0 -> [04 6F 04 08 01 ...]");
 
-        addTestItem(container, "LIGHTS", "Rear Brake Light", "IOx040A (2F 04 0A 03) - Rear high-intensity brake stop lamp circuit", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_brake_alert, "Rear Brake Light", "IOx040A (2F 04 0A 03) - Rear high-intensity brake stop lamp circuit", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040A03010000; sleep 3; cansend vcan0 786#042F040A00000000",
                 "Activates the high-intensity rear brake stop lamp LEDs for 3 seconds to verify brake signaling independently of brake levers.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x040A (Rear Brake light 12V supply control)\nRequest ON Frame: [05 2F 04 0A 03 01 00 00]\nRelease Frame: [04 2F 04 0A 00 00 00 00]");
 
-        addTestItem(container, "LIGHTS", "Rear Position / Tail Lamp", "IOx040B (2F 04 0B 03) - Continuous rear running position light", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_light, "Rear Position / Tail Lamp", "IOx040B (2F 04 0B 03) - Continuous rear running position light", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040B03010000; sleep 3; cansend vcan0 786#042F040B00000000",
                 "Powers the continuous rear red position running light strip to verify nighttime visibility illumination.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x040B (Rear Light POS 12V supply control)\nRequest ON Frame: [05 2F 04 0B 03 01 00 00]\nRelease Frame: [04 2F 04 0B 00 00 00 00]");
 
-        addTestItem(container, "LIGHTS", "Under-Seat Boot Lamp", "IOx040C (2F 04 0C 03) - Luggage compartment illumination LED", "VCU 0x786", "PULSE 3s",
+        addTestItem(container, "LIGHTS", R.drawable.ic_boot_lamp, "Under-Seat Boot Lamp", "IOx040C (2F 04 0C 03) - Luggage compartment illumination LED", "VCU 0x786", "PULSE 3s",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040C03010000; sleep 3; cansend vcan0 786#042F040C00000000",
                 "Illuminates the luggage compartment interior LED lamp to confirm driver circuit and bulb health.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x040C (Boot Light 12V supply control)\nRequest ON Frame: [05 2F 04 0C 03 01 00 00]\nRelease Frame: [04 2F 04 0C 00 00 00 00]");
 
         // --- Category: AUDIO ---
-        addTestItem(container, "AUDIO", "Vehicle Horn Test", "IOx0410 (2F 04 10 03) - Sends momentary pulse to 12V horn relay", "VCU 0x786", "PULSE 300ms",
+        addTestItem(container, "AUDIO", R.drawable.ic_ola_horn, "Vehicle Horn Test", "IOx0410 (2F 04 10 03) - Sends momentary pulse to 12V horn relay", "VCU 0x786", "PULSE 300ms",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F041003010000; sleep 0.3; cansend vcan0 786#042F041000000000",
                 "Issues a short 300ms 12V pulse to the vehicle electromagnetic horn to test audible alerting without holding the physical handlebar button.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x0410 (Horn 12V supply control)\nRequest ON Frame: [05 2F 04 10 03 01 00 00]\nRelease Frame: [04 2F 04 10 00 00 00 00]");
@@ -412,7 +390,7 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "Switches on the power supply rail for the Head Unit (HU) / SOM stereo speaker amplifier to verify sound output circuitry.",
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x03FF (Speaker Supply Enable)\nRequest ON Frame: [05 2F 03 FF 03 01 00 00]\nRelease Frame: [04 2F 03 FF 00 00 00 00]");
 
-        addTestItem(container, "AUDIO", "Find My Scooter Locator Pattern", "Triggers synchronized horn chime and hazard flasher locator pulse", "VCU 0x786", "TRIGGER",
+        addTestItem(container, "AUDIO", R.drawable.ic_ola_horn, "Find My Scooter Locator Pattern", "Triggers synchronized horn chime and hazard flasher locator pulse", "VCU 0x786", "TRIGGER",
                 "cansend vcan0 786#0210030000000000; cansend vcan0 786#052F041003010000; cansend vcan0 786#052F040503010000; sleep 0.4; cansend vcan0 786#042F041000000000; sleep 0.6; cansend vcan0 786#042F040500000000",
                 "Simulates the companion app locate function by coordinating a momentary horn chirp with simultaneous front and rear hazard light flashes.",
                 "Target ECU: VCU (CAN 0x786)\nCombines Horn (0x0410) and Front DRL (0x0405) actuations with session control.");
@@ -439,69 +417,127 @@ public final class TestingTab implements Tab, Bus.Listener {
                 "Target ECU: VCU (CAN 0x786)\nService: 0x2F | DID: 0x03FA (Right Brake pad wear) & 0x03FB (Left Brake pad wear)\nRequest ON Frame: [05 2F 03 FA 03 01 00 00]");
     }
 
+    private void addSingleEcuResetItem(LinearLayout parent, String category, SeedKey.Ecu ecu, String safetyNote) {
+        String tx = String.format(Locale.US, "%03X", ecu.txId);
+        String rx = String.format(Locale.US, "%03X", ecu.rxId);
+        addTestItem(parent, category, R.drawable.ic_restart_alt, ecu.name() + " Hard Reset",
+                "ECUReset 11 01 (10 03 -> 27 01/02 -> 11 01) - " + ecu.name() + " controller hard reset",
+                ecu.name() + " 0x" + tx + " -> 0x" + rx, "RESET",
+                tx + "#0210030000000000 -> " + tx + "#0227010000000000 -> " + tx + "#2702<key> -> " + tx + "#0211010000000000",
+                "Unlocks " + ecu.name() + " Extended Session (10 03) + SecurityAccess Level 01 (27 01/02) and sends UDS ECUReset HardReset (11 01) expecting 51 01 on 0x" + rx + ". " + safetyNote,
+                "Target ECU: " + ecu.name() + " (CAN 0x" + tx + " -> 0x" + rx + ")\n"
+                        + "1. ExtendedSession: [02 10 03 00 00 00 00 00] -> [50 03]\n"
+                        + "2. SecurityAccess:  [02 27 01] -> [67 01 <seed>], [27 02 <key>] -> [67 02]\n"
+                        + "3. ECUReset:        [02 11 01 00 00 00 00 00] -> [51 01]",
+                (rpc, logger) -> runUdsWithBusGuard(rpc,
+                        new int[]{0x003, ecu.txId, ecu.rxId},
+                        source -> {
+                            SeedKey.Ecu keyAlgorithmEcu = resetKeyAlgorithm(ecu);
+                            byte[] resp = UdsClient.hardReset(UdsClient.rpcSender(rpc), source,
+                                    ecu, keyAlgorithmEcu, logger);
+                            return "ECU accepted reset (" + Can.Frame.formatHex(resp, resp.length)
+                                    + "). Reboot completion is not independently verified.";
+                        }));
+    }
+
+    private SeedKey.Ecu resetKeyAlgorithm(SeedKey.Ecu targetEcu) {
+        if (targetEcu != SeedKey.Ecu.MCU) return targetEcu;
+        VehicleInfo info = activity instanceof MainActivity
+                ? ((MainActivity) activity).vehicleInfo() : null;
+        String generation = info != null && info.vinIdentity != null
+                ? info.vinIdentity.generation : info == null ? "" : info.generation;
+        String normalized = generation == null ? ""
+                : generation.toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+        if (normalized.contains("GEN3")) return SeedKey.Ecu.VCU;
+        if (normalized.contains("GEN1") || normalized.contains("GEN2")) return SeedKey.Ecu.MCU;
+        throw new IllegalStateException("Vehicle generation is unknown. Wait for VIN/vehicle "
+                + "details before resetting the MCU; SOLA will not guess a security key table.");
+    }
+
+    @FunctionalInterface
+    private interface GuardedUdsWork {
+        String run(UdsClient.FrameSource source) throws Exception;
+    }
+
+    private String runUdsWithBusGuard(Rpc rpc, int[] canIds, GuardedUdsWork work) throws Exception {
+        UdsClient.FrameSource source = bus != null && bus.isStreaming()
+                ? bus.frameSource()
+                : UdsClient.rpcStreamSource(rpc);
+        if (bus != null) bus.setUdsPaused(true);
+        try {
+            rpc.initCan(canIds);
+            return work.run(source);
+        } finally {
+            if (bus != null) bus.setUdsPaused(false);
+        }
+    }
+
     private void addTestItem(LinearLayout parent, String category, String title, String subtitle,
                              String ecu, String actionText, String canCommand,
                              String explanation, String protocolDetails) {
-        LinearLayout card = Ui.column(activity);
-        card.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        card.setBackground(Ui.round(activity, Ui.SURFACE, 14, 0));
+        addTestItem(parent, category, defaultTestIcon(category, title), title, subtitle, ecu, actionText,
+                canCommand, explanation, protocolDetails, null);
+    }
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.bottomMargin = Ui.dp(activity, 8);
-        card.setLayoutParams(cardLp);
+    private void addTestItem(LinearLayout parent, String category, int iconResId, String title, String subtitle,
+                             String ecu, String actionText, String canCommand,
+                             String explanation, String protocolDetails) {
+        addTestItem(parent, category, iconResId, title, subtitle, ecu, actionText,
+                canCommand, explanation, protocolDetails, null);
+    }
 
-        // Header Row (Clickable anywhere on top to toggle expand/collapse)
+    private static int defaultTestIcon(String category, String title) {
+        if ("BMS".equals(category)) {
+            if (title.contains("Balancing")) return R.drawable.ic_battery_sync;
+            if (title.contains("Pre-Charge")) return R.drawable.ic_electrical_services;
+            if (title.contains("Gate Driver")) return R.drawable.ic_bms_gate_driver;
+            if (title.contains("AFE")) return R.drawable.ic_analog_afe;
+            return R.drawable.ic_restart_alt;
+        }
+        if ("AUX".equals(category)) return R.drawable.ic_sola_aux;
+        if ("MCU".equals(category)) {
+            if (title.contains("FOC")) return R.drawable.ic_foc_tune;
+            if (title.contains("Counter")) return R.drawable.ic_tune_counter;
+            return R.drawable.ic_motor_test;
+        }
+        if ("MOTOR_BUS".equals(category)) return R.drawable.ic_motor_test;
+        if ("BUS".equals(category)) {
+            if (title.contains("Handlebar")) return R.drawable.ic_handlebar_switch;
+            if (title.contains("Smart Module")) return R.drawable.ic_som;
+            if (title.contains("Head Unit")) return R.drawable.ic_head_unit_test;
+            if (title.contains("Self-Check")) return R.drawable.ic_health_safety;
+            return R.drawable.ic_terminal;
+        }
+        if ("LOCKS".equals(category)) {
+            if (title.contains("Steering")) return R.drawable.ic_lock;
+            if (title.contains("Lock / Unlock")) return R.drawable.ic_unlock;
+            if (title.contains("Alarm")) return R.drawable.ic_security_alarm;
+            return R.drawable.ic_warning;
+        }
+        if ("AUDIO".equals(category)) return R.drawable.ic_ola_horn;
+        if ("SWITCHES".equals(category)) {
+            if (title.contains("Side Stand")) return R.drawable.ic_ola_side_stand;
+            if (title.contains("Seat")) return R.drawable.ic_ola_trunk_closed;
+            if (title.contains("Start / Stop")) return R.drawable.ic_ola_power;
+            return R.drawable.ic_brake_alert;
+        }
+        return R.drawable.ic_testing;
+    }
+
+    private void addTestItem(LinearLayout parent, String category, int iconResId, String title, String subtitle,
+                             String ecu, String actionText, String canCommand,
+                             String explanation, String protocolDetails, UdsAction udsAction) {
+        LinearLayout card = Ui.card(activity);
         LinearLayout topRow = Ui.row(activity);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        if (iconResId != 0) topRow.addView(Ui.sectionIcon(activity, iconResId, Ui.SURFACE_HIGH));
 
         LinearLayout textCol = Ui.column(activity);
         textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        LinearLayout eyebrowRow = Ui.row(activity);
-        eyebrowRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView ecuPill = Ui.text(activity, ecu, 9f, Ui.PRIMARY);
-        ecuPill.setTypeface(Typeface.DEFAULT_BOLD);
-        ecuPill.setSingleLine(true);
-        ecuPill.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 6, 0));
-        ecuPill.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 2), Ui.dp(activity, 6), Ui.dp(activity, 2));
-        eyebrowRow.addView(ecuPill);
-
-        TextView catTag = Ui.text(activity, category, 9f, Ui.MUTED);
-        catTag.setTypeface(Typeface.DEFAULT_BOLD);
-        catTag.setLetterSpacing(0.06f);
-        catTag.setPadding(Ui.dp(activity, 6), 0, 0, 0);
-        eyebrowRow.addView(catTag);
-
-        textCol.addView(eyebrowRow);
-
-        TextView tvTitle = Ui.text(activity, title, 14f, Ui.TEXT);
-        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        TextView tvTitle = Ui.text(activity, title, 15, Ui.TEXT);
+        tvTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         textCol.addView(tvTitle);
-
-        TextView tvSub = Ui.text(activity, subtitle, 11f, Ui.MUTED);
-        tvSub.setSingleLine(true);
-        tvSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        tvSub.setPadding(0, Ui.dp(activity, 2), 0, 0);
-        textCol.addView(tvSub);
-
         topRow.addView(textCol);
-
-        // Compact Inline Action Button inside topRow
-        Button btnAction = new Button(activity);
-        btnAction.setText(actionText);
-        btnAction.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        btnAction.setTypeface(Typeface.DEFAULT_BOLD);
-        btnAction.setTextColor(Ui.ACCENT_TEXT);
-        btnAction.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
-        btnAction.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0);
-        btnAction.setMinHeight(Ui.dp(activity, 32));
-        btnAction.setMinimumHeight(Ui.dp(activity, 32));
-        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 32));
-        btnLp.leftMargin = Ui.dp(activity, 8);
-        topRow.addView(btnAction, btnLp);
 
         ImageView chevron = new ImageView(activity);
         chevron.setImageResource(R.drawable.ic_expand_more);
@@ -514,6 +550,18 @@ public final class TestingTab implements Tab, Bus.Listener {
 
         TextView badgeStatus = createStatusPill(activity, "IDLE", Ui.DIM);
         badgeStatus.setSingleLine(true);
+        badgeStatus.setVisibility(View.GONE);
+
+        LinearLayout actionRow = Ui.row(activity);
+        actionRow.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        actionRow.addView(Ui.note(activity, ecu));
+        actionRow.addView(new View(activity), new LinearLayout.LayoutParams(Ui.dp(activity, 8), 1));
+        actionRow.addView(badgeStatus);
+        actionRow.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        Button btnAction = Ui.button(activity, actionText, null);
+        btnAction.setTextColor(Ui.PRIMARY);
+        actionRow.addView(btnAction);
+        card.addView(actionRow);
 
         // Expandable Details Container (Clean, concise, zero clutter)
         LinearLayout detailsContainer = Ui.column(activity);
@@ -523,6 +571,9 @@ public final class TestingTab implements Tab, Bus.Listener {
         View div = Ui.divider(activity);
         detailsContainer.addView(div);
 
+        TextView tvSub = Ui.note(activity, subtitle);
+        tvSub.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        detailsContainer.addView(tvSub);
         TextView tvExp = Ui.text(activity, explanation, 12, Ui.TEXT);
         tvExp.setLineSpacing(0, 1.25f);
         tvExp.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 6));
@@ -559,7 +610,8 @@ public final class TestingTab implements Tab, Bus.Listener {
 
         card.addView(detailsContainer);
 
-        TestItemView item = new TestItemView(category, card, badgeStatus, detailsContainer, chevron, tvInlineConsole, title, canCommand);
+        TestItemView item = new TestItemView(category, card, badgeStatus, detailsContainer, chevron,
+                tvInlineConsole, btnAction, title, actionText, canCommand, udsAction);
 
         // Click on topRow or card background toggles expandable details
         topRow.setOnClickListener(v -> toggleCardExpansion(item));
@@ -569,7 +621,7 @@ public final class TestingTab implements Tab, Bus.Listener {
             if (detailsContainer.getVisibility() != View.VISIBLE) {
                 expandCard(item);
             }
-            executeTest(item);
+            reviewTest(item, ecu, explanation);
         });
 
         parent.addView(card);
@@ -595,80 +647,163 @@ public final class TestingTab implements Tab, Bus.Listener {
         item.chevron.animate().rotation(0f).setDuration(180).start();
     }
 
-    private void filterCategory(String category) {
-        selectedCategory = category;
-        for (int i = 0; i < CATEGORIES.length; i++) {
-            boolean active = CATEGORIES[i].equals(category);
-            TextView chip = categoryChips.get(i);
-            chip.setTextColor(active ? Ui.ACCENT_TEXT : Ui.MUTED);
-            chip.setBackground(Ui.round(activity, active ? Ui.PRIMARY : Ui.SURFACE_HIGH, 12, 0));
+    private void reviewTest(TestItemView item, String ecu, String explanation) {
+        if (testActionRunning || autoTestRunning) {
+            logInline(item, "Another vehicle test is already running.");
+            return;
         }
-
-
-        // Toggle each test item cleanly without leaving gaps
-        for (TestItemView t : testItemViews) {
-            boolean visible = category.equals("ALL") || t.category.equals(category);
-            t.card.setVisibility(visible ? View.VISIBLE : View.GONE);
+        Rpc target = conn.rpc();
+        String blocker = testBlocker(target);
+        if (!blocker.isEmpty()) {
+            logInline(item, blocker);
+            return;
         }
-
-        // Smoothly scroll back to the top of the container to eliminate blank scroll spaces
-        page.post(() -> page.smoothScrollTo(0, 0));
+        Ui.dialog(activity)
+                .setTitle(item.title)
+                .setMessage(ecu + "\n\n" + explanation)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(item.ecuReset ? "Continue"
+                                : "RESET".equals(item.actionText) ? "Run reset" : "Run test",
+                        (dialog, which) -> {
+                            if (item.ecuReset) {
+                                showResetSlider(item, target, ecu);
+                            } else {
+                                executeTest(item, target);
+                            }
+                        })
+                .show();
     }
 
-    // -------------------------------------------------------------------------
-    // Command Execution Engine
-    // -------------------------------------------------------------------------
-
-    private void executeTest(TestItemView item) {
-        String name = item.title;
-        String command = item.canCommand;
-
-        // 1. Motion Interlock
-        if (vehicleMoving) {
-            String msg = "BLOCKED: Vehicle motion detected (> 0.5 km/h).\nStationary interlock active. Scooter must be stopped.";
-            item.statusBadge.setText("BLOCKED");
-            item.statusBadge.setTextColor(Ui.WARNING);
-            item.statusBadge.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 8, 0));
-            logInline(item, msg);
-            logConsole("ABORTED: Cannot actuate " + name + " while vehicle is moving.");
+    private void showResetSlider(TestItemView item, Rpc target, String ecu) {
+        String blocker = testBlocker(target);
+        if (!blocker.isEmpty()) {
+            logInline(item, blocker);
             return;
         }
-
-        // 2. Connection Check
-        if (!conn.ready()) {
-            String msg = "ABORTED: Scooter not connected to Sola.\nTap [CONNECT] at top right to establish link to 192.168.1.96:50005.";
-            item.statusBadge.setText("OFFLINE");
-            item.statusBadge.setTextColor(Ui.ERROR);
-            item.statusBadge.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x22), 8, 0));
-            logInline(item, msg);
-            logConsole("ERROR: Connect to scooter first to execute " + name);
-            return;
-        }
-
-        item.statusBadge.setText("RUNNING");
-        item.statusBadge.setTextColor(Ui.WARNING);
-        item.statusBadge.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 8, 0));
-
-        logInline(item, "DISPATCHING TEST: " + name + "\nPRECHECK: Interlock verified (Vehicle stationary)\nTX -> " + command);
-        logConsole("TX -> " + command);
-
-        conn.run(rpc -> rpc.shell(command, 12000), (value, error) -> {
-            if (error != null) {
-                item.statusBadge.setText("ERROR");
-                item.statusBadge.setTextColor(Ui.ERROR);
-                item.statusBadge.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x22), 8, 0));
-                String failMsg = "RX [FAIL] " + error.getMessage();
-                logInline(item, failMsg);
-                logConsole("RX [FAIL] " + name + ": " + error.getMessage());
-            } else {
-                item.statusBadge.setText("PASS");
-                item.statusBadge.setTextColor(Ui.POSITIVE);
-                item.statusBadge.setBackground(Ui.round(activity, Ui.alpha(Ui.POSITIVE, 0x22), 8, 0));
-                String res = value != null ? value.trim() : "";
-                String passMsg = "RESULT: PASS\nFrame sequence dispatched to vehicle bus.\n" + (res.isEmpty() ? "Vehicle accepted commands (UDS Positive Response ACK)." : res);
-                logInline(item, passMsg);
-                logConsole("RX [PASS] " + name + " -> Completed successfully.");
+        if ("MCU Hard Reset".equals(item.title)) {
+            try {
+                resetKeyAlgorithm(SeedKey.Ecu.MCU);
+            } catch (IllegalStateException e) {
+                logInline(item, e.getMessage());
+                return;
             }
+        }
+
+        LinearLayout content = Ui.column(activity);
+        int horizontal = Ui.dp(activity, 20);
+        content.setPadding(horizontal, Ui.dp(activity, 4), horizontal, Ui.dp(activity, 8));
+        TextView warning = Ui.text(activity,
+                "Keep the scooter parked and the charger disconnected. A positive UDS reply only "
+                        + "confirms that the ECU accepted the reset request; it does not prove that "
+                        + "the reboot completed.", 13, Ui.MUTED);
+        warning.setLineSpacing(0, 1.2f);
+        content.addView(warning);
+
+        TextView instruction = Ui.text(activity, "Slide fully to reset " + ecu, 14, Ui.TEXT);
+        instruction.setTypeface(Typeface.DEFAULT_BOLD);
+        instruction.setGravity(Gravity.CENTER);
+        instruction.setPadding(0, Ui.dp(activity, 18), 0, Ui.dp(activity, 4));
+        content.addView(instruction);
+
+        SeekBar slider = new SeekBar(activity);
+        slider.setMax(100);
+        slider.setProgress(0);
+        slider.setSplitTrack(false);
+        slider.setMinimumHeight(Ui.dp(activity, 56));
+        slider.setProgressTintList(ColorStateList.valueOf(Ui.WARNING));
+        slider.setThumbTintList(ColorStateList.valueOf(Ui.WARNING));
+        content.addView(slider, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 56)));
+
+        AlertDialog dialog = Ui.dialog(activity)
+                .setTitle("Confirm " + item.title)
+                .setView(content)
+                .setNegativeButton("Cancel", null)
+                .create();
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private boolean dispatched;
+
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (progress >= 95) {
+                    instruction.setText("Release to send reset");
+                    instruction.setTextColor(Ui.WARNING);
+                } else {
+                    instruction.setText("Slide fully to reset " + ecu);
+                    instruction.setTextColor(Ui.TEXT);
+                }
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                if (dispatched) return;
+                if (seekBar.getProgress() >= 95) {
+                    String changedBlocker = testBlocker(target);
+                    if (!changedBlocker.isEmpty() || testActionRunning || autoTestRunning) {
+                        logInline(item, changedBlocker.isEmpty()
+                                ? "Another vehicle test is already running." : changedBlocker);
+                        dialog.dismiss();
+                        return;
+                    }
+                    dispatched = true;
+                    dialog.dismiss();
+                    executeTest(item, target);
+                } else {
+                    ObjectAnimator.ofInt(seekBar, "progress", seekBar.getProgress(), 0)
+                            .setDuration(180).start();
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    private void executeTest(TestItemView item, Rpc target) {
+        if (testActionRunning || autoTestRunning) return;
+        String blocker = testBlocker(target);
+        if (!blocker.isEmpty()) {
+            logInline(item, blocker);
+            return;
+        }
+        testActionRunning = true;
+        updateActionButtons(true);
+        item.statusBadge.setVisibility(View.VISIBLE);
+        item.statusBadge.setText(item.udsAction != null ? "UNLOCKING" : "SENDING");
+        item.statusBadge.setTextColor(Ui.WARNING);
+        logInline(item, item.udsAction != null
+                ? "Starting " + item.title + "…"
+                : "Sending " + item.title + "…");
+        conn.run(rpc -> {
+            if (rpc != target) throw new IllegalStateException("Scooter connection changed.");
+            requireStationary(target);
+            if (item.udsAction != null) {
+                return item.udsAction.run(rpc, msg -> ui.post(() -> {
+                    logInline(item, msg);
+                    logConsole(item.title + " · " + msg);
+                }));
+            }
+            return rpc.shell(item.canCommand, 12000);
+        }, (value, error) -> {
+            if (error != null) {
+                item.statusBadge.setText("FAILED");
+                item.statusBadge.setTextColor(Ui.ERROR);
+            } else {
+                item.statusBadge.setText(item.udsAction != null ? "ACCEPTED" : "SENT");
+                item.statusBadge.setTextColor(Ui.PRIMARY);
+            }
+            String result;
+            if (error != null) {
+                result = error.getMessage();
+            } else if (item.udsAction != null) {
+                result = (value == null || value.trim().isEmpty()) ? "Confirmed" : value.trim();
+            } else {
+                result = "Dispatched · ECU response unverified";
+                if (value != null && !value.trim().isEmpty()) result += "\n" + value.trim();
+            }
+            logInline(item, result);
+            logConsole(item.title + " · " + result);
+            testActionRunning = false;
+            updateActionButtons(testBlocker(conn.rpc()).isEmpty());
         });
     }
 
@@ -708,14 +843,24 @@ public final class TestingTab implements Tab, Bus.Listener {
     // Automated Self-Test Wizard
     // -------------------------------------------------------------------------
 
-    private void runAutomatedSelfTest() {
-        if (autoTestRunning) return;
-        if (!conn.ready()) {
-            logConsole("ERROR: Connect to scooter first before running Auto Self-Test.");
-            return;
-        }
+    private void confirmSequence() {
+        Rpc target = conn.rpc();
+        if (testActionRunning || autoTestRunning || !testBlocker(target).isEmpty()) return;
+        Ui.dialog(activity)
+                .setTitle("Run automated checks?")
+                .setMessage("The sequence sends checks to the VCU, BMS and MCU and briefly pulses the front running lamp.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Run checks", (dialog, which) -> runAutomatedSelfTest(target))
+                .show();
+    }
+
+    private void runAutomatedSelfTest(Rpc target) {
+        if (autoTestRunning || testActionRunning) return;
+        if (!testBlocker(target).isEmpty()) return;
 
         autoTestRunning = true;
+        testActionRunning = true;
+        updateActionButtons(true);
         btnAutoTest.setText("TESTING...");
         btnAutoTest.setTextColor(Ui.WARNING);
         logConsole("=== STARTING 6-STEP AUTOMATED VEHICLE HEALTH TEST ===");
@@ -724,51 +869,61 @@ public final class TestingTab implements Tab, Bus.Listener {
             try {
                 // Step 1: SOM System Info
                 ui.post(() -> logConsole("[1/6] Querying Smart Module Serial & Kernel..."));
-                String som = conn.rpc().getprop("ro.serialno", 4000);
-                ui.post(() -> logConsole("  SOM Serial: " + som + " -> PASS"));
+                requireStationary(target);
+                String som = target.getprop("ro.serialno", 4000);
+                ui.post(() -> logConsole("  SOM serial: " + (som.isEmpty() ? "Unavailable" : "Received")));
                 Thread.sleep(600);
 
                 // Step 2: VCU CAN Diagnostic Link
-                ui.post(() -> logConsole("[2/6] Verifying VCU Diagnostic Channel (0x786)..."));
-                conn.rpc().shell("cansend vcan0 786#023E000000000000", 4000);
-                ui.post(() -> logConsole("  VCU ISO-TP Channel Responsive -> PASS"));
+                ui.post(() -> logConsole("[2/6] Sending VCU check (0x786)..."));
+                requireStationary(target);
+                target.shell("cansend vcan0 786#023E000000000000", 4000);
+                ui.post(() -> logConsole("  VCU check sent · response unverified"));
                 Thread.sleep(600);
 
                 // Step 3: BMS Health & Balancing Status
-                ui.post(() -> logConsole("[3/6] Verifying BMS Traction Pack Channel (0x78E)..."));
-                conn.rpc().shell("cansend vcan0 78E#023E000000000000", 4000);
-                ui.post(() -> logConsole("  BMS Battery Manager Responsive -> PASS"));
+                ui.post(() -> logConsole("[3/6] Sending BMS check (0x78E)..."));
+                requireStationary(target);
+                target.shell("cansend vcan0 78E#023E000000000000", 4000);
+                ui.post(() -> logConsole("  BMS check sent · response unverified"));
                 Thread.sleep(600);
 
                 // Step 4: MCU Inverter Channel
                 ui.post(() -> logConsole("[4/6] Verifying Motor Inverter Channel (0x7A6)..."));
-                conn.rpc().shell("cansend vcan0 7A6#023E000000000000", 4000);
-                ui.post(() -> logConsole("  MCU Inverter Responsive -> PASS"));
+                requireStationary(target);
+                target.shell("cansend vcan0 7A6#023E000000000000", 4000);
+                ui.post(() -> logConsole("  MCU check sent · response unverified"));
                 Thread.sleep(600);
 
                 // Step 5: SOM Loopback Verification
-                ui.post(() -> logConsole("[5/6] Verifying VCU-to-SOM Bus Loopback..."));
-                conn.rpc().shell("cansend vcan0 786#043101BF02000000", 4000);
-                ui.post(() -> logConsole("  Bus Handshake Completed -> PASS"));
+                ui.post(() -> logConsole("[5/6] Sending smart-module check..."));
+                requireStationary(target);
+                target.shell("cansend vcan0 786#043101BF02000000", 4000);
+                ui.post(() -> logConsole("  Smart-module check sent · response unverified"));
                 Thread.sleep(600);
 
                 // Step 6: Locate & Audible Horn Pulse
-                ui.post(() -> logConsole("[6/6] Verifying Visual & Audible Actuation Circuits..."));
-                conn.rpc().shell("cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040503010000; sleep 1; cansend vcan0 786#042F040500000000", 4000);
-                ui.post(() -> logConsole("  DRL Pulse Dispatched -> PASS"));
+                ui.post(() -> logConsole("[6/6] Sending front running lamp pulse..."));
+                requireStationary(target);
+                target.shell("cansend vcan0 786#0210030000000000; cansend vcan0 786#052F040503010000; sleep 1; cansend vcan0 786#042F040500000000", 4000);
+                ui.post(() -> logConsole("  Lamp pulse sent · response unverified"));
 
                 ui.post(() -> {
-                    logConsole("=== AUTOMATED TEST COMPLETE: ALL SUBSYSTEMS PASSED ===");
-                    btnAutoTest.setText("AUTO SELF-TEST");
+                    logConsole("Sequence dispatched. ECU responses were unverified.");
+                    btnAutoTest.setText("Review automated test");
                     btnAutoTest.setTextColor(Ui.PRIMARY);
                     autoTestRunning = false;
+                    testActionRunning = false;
+                    updateActionButtons(testBlocker(conn.rpc()).isEmpty());
                 });
             } catch (Exception e) {
                 ui.post(() -> {
                     logConsole("AUTO TEST ABORTED: " + e.getMessage());
-                    btnAutoTest.setText("RETRY TEST");
+                    btnAutoTest.setText("Review automated test");
                     btnAutoTest.setTextColor(Ui.ERROR);
                     autoTestRunning = false;
+                    testActionRunning = false;
+                    updateActionButtons(testBlocker(conn.rpc()).isEmpty());
                 });
             }
         }).start();
@@ -777,43 +932,6 @@ public final class TestingTab implements Tab, Bus.Listener {
     // -------------------------------------------------------------------------
     // UI Helpers
     // -------------------------------------------------------------------------
-
-    private LinearLayout createSectionHeader(int iconResId, String title, String subtitle) {
-        LinearLayout card = Ui.column(activity);
-        card.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        card.setBackground(Ui.round(activity, Ui.SURFACE, 16, 0));
-
-        LinearLayout headerRow = Ui.row(activity);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-        headerRow.setPadding(0, 0, 0, Ui.dp(activity, 10));
-
-        if (iconResId != 0) {
-            LinearLayout iconBox = Ui.column(activity);
-            iconBox.setGravity(Gravity.CENTER);
-            iconBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 11, 0));
-            ImageView icon = new ImageView(activity);
-            icon.setImageResource(iconResId);
-            icon.setColorFilter(Ui.TEXT);
-            iconBox.addView(icon, new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
-
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 36));
-            ip.rightMargin = Ui.dp(activity, 12);
-            headerRow.addView(iconBox, ip);
-        }
-
-        LinearLayout titleCol = Ui.column(activity);
-        TextView tvTitle = Ui.text(activity, title, 15, Ui.TEXT);
-        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView tvSub = Ui.text(activity, subtitle, 11, Ui.MUTED);
-        tvSub.setPadding(0, Ui.dp(activity, 2), 0, 0);
-        titleCol.addView(tvTitle);
-        titleCol.addView(tvSub);
-
-        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        card.addView(headerRow);
-
-        return card;
-    }
 
     private TextView createStatusPill(Activity a, String text, int color) {
         TextView v = new TextView(a);
@@ -827,29 +945,9 @@ public final class TestingTab implements Tab, Bus.Listener {
         return v;
     }
 
-    private TextView createMetricCell(Activity a, String label, String value) {
-        TextView v = new TextView(a);
-        v.setText(label + "\n" + value);
-        v.setTextSize(11);
-        v.setGravity(Gravity.CENTER);
-        v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setTextColor(Ui.TEXT);
-        v.setBackground(Ui.round(a, Ui.SURFACE_HIGH, 10, 0));
-        v.setPadding(Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8), Ui.dp(a, 8));
-        return v;
-    }
-
-    private LinearLayout.LayoutParams weightParam() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = Ui.dp(activity, 4);
-        lp.rightMargin = Ui.dp(activity, 4);
-        return lp;
-    }
-
-    private void addSpace(LinearLayout parent, int dp) {
-        View v = new View(activity);
-        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, dp)));
-        parent.addView(v);
+    @FunctionalInterface
+    private interface UdsAction {
+        String run(Rpc rpc, Consumer<String> logger) throws Exception;
     }
 
     private static class TestItemView {
@@ -859,20 +957,29 @@ public final class TestingTab implements Tab, Bus.Listener {
         final LinearLayout detailsContainer;
         final ImageView chevron;
         final TextView tvInlineConsole;
+        final Button actionButton;
         final String title;
+        final String actionText;
         final String canCommand;
+        final UdsAction udsAction;
+        final boolean ecuReset;
 
         TestItemView(String category, LinearLayout card, TextView statusBadge,
                      LinearLayout detailsContainer, ImageView chevron,
-                     TextView tvInlineConsole, String title, String canCommand) {
+                     TextView tvInlineConsole, Button actionButton, String title, String actionText,
+                     String canCommand, UdsAction udsAction) {
             this.category = category;
             this.card = card;
             this.statusBadge = statusBadge;
             this.detailsContainer = detailsContainer;
             this.chevron = chevron;
             this.tvInlineConsole = tvInlineConsole;
+            this.actionButton = actionButton;
             this.title = title;
+            this.actionText = actionText;
             this.canCommand = canCommand;
+            this.udsAction = udsAction;
+            this.ecuReset = udsAction != null && "RESET".equals(actionText);
         }
     }
 }

@@ -181,13 +181,14 @@ public final class Rpc implements Closeable {
     }
 
     /**
-     * Runs a command through {@code sh -c}. Every space after the prefix becomes
-     * {@code ${IFS}} so the daemon's whitespace splitter leaves it alone; the
-     * shell then expands it back. This is how pipes and redirection work.
+     * Runs a command through {@code sh} via base64 decoding so quotes, pipes,
+     * redirections, and inline variable assignments like {@code CLASSPATH=...}
+     * are preserved intact despite the daemon's whitespace splitter.
      */
     public String shell(String command, long timeoutMs) {
-        String wrapped = "sh -c " + command.replace(" ", "${IFS}");
-        return exec(wrapped, timeoutMs).message;
+        String encoded = Codec.base64(command.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String wrapped = "echo -n '" + encoded + "'|base64 -d|sh";
+        return exec("sh -c " + wrapped.replace(" ", "${IFS}"), timeoutMs).message;
     }
 
     public String shell(String command) {
@@ -229,8 +230,12 @@ public final class Rpc implements Closeable {
     }
 
     public Msg.Response writeCanFrame(int canId, byte[] data8) {
+        return writeCanFrame(canId, data8, DEFAULT_TIMEOUT_MS);
+    }
+
+    public Msg.Response writeCanFrame(int canId, byte[] data8, long timeoutMs) {
         return Msg.response(call("WriteCanFrame",
-                Msg.canPacket(Can.frame(canId, data8)), DEFAULT_TIMEOUT_MS));
+                Msg.canPacket(Can.frame(canId, data8)), timeoutMs));
     }
 
     // -------------------------------------------------------------- streaming
@@ -340,16 +345,28 @@ public final class Rpc implements Closeable {
         return swVersion(DEFAULT_TIMEOUT_MS);
     }
 
-    /** Network mode: the {@code cust} / {@code serv} property. Reversible. */
+    /** Network mode: the {@code cust} / {@code serv} / {@code mfg} property. Reversible. */
     public String networkMode() {
         return getprop("persist.ola.security.scootermode", 10_000);
     }
 
     public Msg.Response setNetworkMode(String mode, long timeoutMs) {
-        if (!"cust".equals(mode) && !"serv".equals(mode)) {
-            throw new IllegalArgumentException("mode must be cust or serv");
+        if (!"cust".equals(mode) && !"serv".equals(mode) && !"mfg".equals(mode)) {
+            throw new IllegalArgumentException("mode must be cust, serv, or mfg");
         }
         return exec("setprop persist.ola.security.scootermode " + mode, timeoutMs);
+    }
+
+    /**
+     * Sets vehicle operation mode (1 = MFG, 2 = Customer, 3 = Service).
+     * Synchronizes lifecycle mode via gRPC.
+     */
+    public Msg.Response setVehicleOperationMode(int mode, String modifiedBy, long timeoutMs) {
+        return Msg.response(call("SetVehicleOperationMode", Msg.setVehicleOpMode(mode, modifiedBy), timeoutMs));
+    }
+
+    public Msg.Response setVehicleOperationMode(int mode) {
+        return setVehicleOperationMode(mode, "mfg", DEFAULT_TIMEOUT_MS);
     }
 
     /**

@@ -3,9 +3,7 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Google Material Symbols (Filled): Navigation Arrowhead (Estimated Range) -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M5,21L4,20L12,2l8,18l-1,1l-7-3L5,21Z" />
+        android:pathData="M9.852 3L3 9.828h11.172V21L21 14.172V3z" />
 </vector>
-

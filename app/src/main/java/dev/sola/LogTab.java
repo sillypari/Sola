@@ -1,5 +1,7 @@
 package dev.sola;
 
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -61,6 +63,8 @@ public final class LogTab implements Tab {
     private final TextView busiest;
 
     // Recording UI
+    private final ImageView recordIcon;
+    private ObjectAnimator recordPulseAnim;
     private final Button recordBtn;
     private final TextView recordPill;
     private final TextView recordStats;
@@ -85,23 +89,20 @@ public final class LogTab implements Tab {
         this.body = Ui.column(activity);
 
         // ---------------- Recording Card ----------------
-        LinearLayout recordCard = Ui.column(activity);
-        recordCard.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        recordCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+        LinearLayout recordCard = Ui.card(activity);
 
-        LinearLayout btnRow = Ui.row(activity);
-        recordBtn = Ui.accent(activity, "Start Recording", v -> toggleRecording());
-        recordPill = Ui.pill(activity, "IDLE", Ui.DIM);
-        btnRow.addView(recordBtn);
-        View spacer = new View(activity);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 10), 1));
-        btnRow.addView(spacer);
-        btnRow.addView(recordPill);
-        recordCard.addView(btnRow);
+        recordBtn = Ui.accent(activity, "Start recording", v -> toggleRecording());
+        recordPill = Ui.pill(activity, "Idle", Ui.MUTED);
+        recordIcon = Ui.sectionIcon(activity, R.drawable.ic_rec_pulse, Ui.SURFACE_HIGH);
+        recordCard.addView(Ui.cardHeader(activity, recordIcon, "Recording", recordPill));
+        recordCard.addView(recordBtn, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
 
-        recordStats = Ui.text(activity, "Output: candump format (.log). Replayable via canplayer or SavvyCAN.", 11, Ui.DIM);
-        recordStats.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
-        recordCard.addView(recordStats);
+        recordStats = Ui.text(activity, "Saves a candump (.log) file.", 11, Ui.DIM);
+        recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 9), Ui.dp(activity, 12), Ui.dp(activity, 9));
+        recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+        LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(-1, -2);
+        statsParams.topMargin = Ui.dp(activity, 8);
+        recordCard.addView(recordStats, statsParams);
 
         savedListContainer = Ui.column(activity);
         recordCard.addView(savedListContainer);
@@ -110,11 +111,9 @@ public final class LogTab implements Tab {
         body.addView(Ui.space(activity, 10));
 
         // ---------------- Live Bus Feed ----------------
-        LinearLayout busFeedCard = Ui.column(activity);
-        busFeedCard.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        busFeedCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+        LinearLayout busFeedCard = Ui.card(activity);
 
-        busFeedCard.addView(Ui.heading(activity, "Live Bus Throughput & Frames"));
+        busFeedCard.addView(Ui.cardHeader(activity, R.drawable.ic_live_signal, "Live CAN frames"));
 
         status = Ui.text(activity, "Waiting for frames ...", 12, Ui.DIM);
         status.setPadding(0, 0, 0, Ui.dp(activity, 4));
@@ -162,6 +161,7 @@ public final class LogTab implements Tab {
     public void onHide() {
         visible = false;
         bus.detach(listener);
+        setRecordingPulse(false);
     }
 
     // --------------------------------------------------------------- recording
@@ -177,13 +177,34 @@ public final class LogTab implements Tab {
         return dir;
     }
 
+    private void setRecordingPulse(boolean recording) {
+        if (recording) {
+            recordIcon.setColorFilter(Ui.ERROR);
+            if (visible && recordPulseAnim == null) {
+                recordPulseAnim = ObjectAnimator.ofFloat(recordIcon, View.ALPHA, 1f, 0.3f);
+                recordPulseAnim.setDuration(650);
+                recordPulseAnim.setRepeatMode(ValueAnimator.REVERSE);
+                recordPulseAnim.setRepeatCount(ValueAnimator.INFINITE);
+                recordPulseAnim.start();
+            }
+        } else {
+            if (recordPulseAnim != null) {
+                recordPulseAnim.cancel();
+                recordPulseAnim = null;
+            }
+            recordIcon.setAlpha(1f);
+            recordIcon.setColorFilter(Ui.TEXT);
+        }
+    }
+
     private void toggleRecording() {
         CanRecorder recorder = bus.recorder();
         if (recorder.isRecording()) {
             // Stop recording
             File saved = recorder.stop();
+            setRecordingPulse(false);
             lastSavedFile = saved;
-            recordBtn.setText("Start Recording");
+            recordBtn.setText("Start recording");
             recordBtn.setBackground(Ui.round(activity, Ui.ACCENT, 10, 0));
             recordBtn.setTextColor(0xFF06231C);
             Ui.pill(recordPill, "SAVED", Ui.ACCENT);
@@ -202,7 +223,8 @@ public final class LogTab implements Tab {
             File target = new File(getRecordingsDir(), filename);
             boolean ok = recorder.start(target);
             if (ok) {
-                recordBtn.setText("Stop Recording");
+                setRecordingPulse(true);
+                recordBtn.setText("Stop recording");
                 recordBtn.setBackground(Ui.round(activity, 0xFF3A1C1F, 10, 0xFF5A2A2E));
                 recordBtn.setTextColor(0xFFFFD9DA);
                 Ui.pill(recordPill, "REC ● LIVE", Ui.BAD);
@@ -216,7 +238,8 @@ public final class LogTab implements Tab {
     private void updateRecordingUi() {
         CanRecorder recorder = bus.recorder();
         if (recorder.isRecording()) {
-            recordBtn.setText("Stop Recording");
+            setRecordingPulse(true);
+            recordBtn.setText("Stop recording");
             recordBtn.setBackground(Ui.round(activity, 0xFF3A1C1F, 10, 0xFF5A2A2E));
             recordBtn.setTextColor(0xFFFFD9DA);
             Ui.pill(recordPill, "REC ● LIVE", Ui.BAD);
@@ -239,7 +262,8 @@ public final class LogTab implements Tab {
                     dropped > 0 ? " | Dropped: " + dropped : "");
             recordStats.setText(text);
         } else {
-            recordBtn.setText("Start Recording");
+            setRecordingPulse(false);
+            recordBtn.setText("Start recording");
             recordBtn.setBackground(Ui.round(activity, Ui.ACCENT, 10, 0));
             recordBtn.setTextColor(0xFF06231C);
             if (lastSavedFile != null && lastSavedFile.exists()) {
@@ -250,7 +274,7 @@ public final class LogTab implements Tab {
                         CanRecorder.formatBytes(lastSavedFile.length())));
             } else {
                 Ui.pill(recordPill, "IDLE", Ui.DIM);
-                recordStats.setText("Output: candump format (.log). Replayable via canplayer or SavvyCAN.");
+                recordStats.setText("Saves a candump (.log) file.");
             }
         }
     }
@@ -260,83 +284,87 @@ public final class LogTab implements Tab {
         File dir = getRecordingsDir();
         File[] files = dir.listFiles((d, name) -> name.endsWith(".log") || name.endsWith(".candump") || name.endsWith(".csv"));
         if (files == null || files.length == 0) {
+            TextView empty = Ui.note(activity, "No saved recordings");
+            empty.setPadding(0, Ui.dp(activity, 10), 0, 0);
+            savedListContainer.addView(empty);
             return;
         }
 
-        // Sort newest first
         Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
 
-        savedListContainer.addView(Ui.heading(activity, "Saved Sessions (" + files.length + ")"));
+        LinearLayout savedHeader = Ui.row(activity);
+        savedHeader.setGravity(Gravity.CENTER_VERTICAL);
+        savedHeader.setPadding(0, Ui.dp(activity, 12), 0, 0);
+        TextView savedTitle = Ui.text(activity, "Saved recordings", 14, Ui.TEXT);
+        savedTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        savedHeader.addView(savedTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        savedHeader.addView(Ui.pin(activity, String.valueOf(files.length), Ui.MUTED));
+        savedListContainer.addView(savedHeader);
 
         int limit = Math.min(files.length, 6);
         for (int i = 0; i < limit; i++) {
             File f = files[i];
             LinearLayout fileRow = Ui.column(activity);
-            fileRow.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 8));
+            fileRow.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+            fileRow.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
 
             LinearLayout infoRow = Ui.row(activity);
+            infoRow.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout nameCol = Ui.column(activity);
-            TextView nameView = Ui.text(activity, f.getName(), 12, Ui.TEXT);
-            nameView.setTypeface(android.graphics.Typeface.MONOSPACE);
+            TextView nameView = Ui.text(activity, f.getName(), 13, Ui.TEXT);
+            nameView.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            nameView.setSingleLine(true);
+            nameView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             TextView metaView = Ui.text(activity,
-                    CanRecorder.formatBytes(f.length()) + "  •  "
+                    CanRecorder.formatBytes(f.length()) + " · "
                             + new SimpleDateFormat("MMM dd, HH:mm", Locale.ROOT).format(new Date(f.lastModified())),
-                    11, Ui.DIM);
+                    11, Ui.MUTED);
             metaView.setPadding(0, Ui.dp(activity, 2), 0, 0);
             nameCol.addView(nameView);
             nameCol.addView(metaView);
             infoRow.addView(nameCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
 
-            // Top-right Red Delete Trash Button (Spacious 34x30dp, unmistakable, zero clipping)
             LinearLayout delBtn = Ui.row(activity);
             delBtn.setGravity(Gravity.CENTER);
-            delBtn.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x1A), 8, Ui.alpha(Ui.ERROR, 0x55)));
+            delBtn.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x20), 10, 0));
+            delBtn.setContentDescription("Delete " + f.getName());
             ImageView delIcon = new ImageView(activity);
             delIcon.setImageResource(R.drawable.ic_trash);
             delIcon.setColorFilter(Ui.ERROR);
-            delBtn.addView(delIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 16), Ui.dp(activity, 16)));
+            delBtn.addView(delIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)));
             delBtn.setOnClickListener(v -> {
                 f.delete();
                 refreshSavedRecordings();
             });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(activity, 34), Ui.dp(activity, 30));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40));
             dlp.leftMargin = Ui.dp(activity, 8);
             infoRow.addView(delBtn, dlp);
 
             fileRow.addView(infoRow);
 
-            // Action buttons row (Share, To Downloads, To CSV - ample room)
             LinearLayout actions = Ui.row(activity);
-            actions.setPadding(0, Ui.dp(activity, 6), 0, 0);
+            actions.setPadding(0, Ui.dp(activity, 10), 0, 0);
 
-            // 1. Share via Android Sheet
             Button shareBtn = Ui.button(activity, "Share", v -> shareFile(f));
-            shareBtn.setTextSize(11);
-            shareBtn.setMinHeight(Ui.dp(activity, 30));
-            shareBtn.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 4), Ui.dp(activity, 12), Ui.dp(activity, 4));
-            actions.addView(shareBtn);
+            shareBtn.setTextSize(12);
+            actions.addView(shareBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
             addMargin(actions);
 
-            // 2. Direct Export to public Downloads/SolaCAN/
-            Button dlBtn = Ui.button(activity, "To Downloads", v -> exportToDownloads(f));
-            dlBtn.setTextSize(11);
-            dlBtn.setMinHeight(Ui.dp(activity, 30));
-            dlBtn.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 4), Ui.dp(activity, 12), Ui.dp(activity, 4));
-            actions.addView(dlBtn);
-            addMargin(actions);
+            Button dlBtn = Ui.button(activity, "Downloads", v -> exportToDownloads(f));
+            dlBtn.setTextSize(12);
+            actions.addView(dlBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
 
-            // 3. Export as CSV (if not already CSV)
             if (!f.getName().endsWith(".csv")) {
-                Button csvBtn = Ui.button(activity, "To CSV", v -> exportAsCsv(f));
-                csvBtn.setTextSize(11);
-                csvBtn.setMinHeight(Ui.dp(activity, 30));
-                csvBtn.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 4), Ui.dp(activity, 12), Ui.dp(activity, 4));
-                actions.addView(csvBtn);
+                addMargin(actions);
+                Button csvBtn = Ui.button(activity, "CSV", v -> exportAsCsv(f));
+                csvBtn.setTextSize(12);
+                actions.addView(csvBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
             }
 
             fileRow.addView(actions);
-            fileRow.addView(Ui.divider(activity));
-            savedListContainer.addView(fileRow);
+            LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(-1, -2);
+            fileParams.topMargin = Ui.dp(activity, 8);
+            savedListContainer.addView(fileRow, fileParams);
         }
     }
 

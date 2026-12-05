@@ -93,7 +93,11 @@ public final class Live {
         public int hillState = -1;
         public String driveMode = "";
         public final double[] cells = new double[14];
+        public final long[] cellAt = new long[14];
         public final boolean[] balancing = new boolean[14];
+        public final long[] balancingAt = new long[14];
+        public double reportedCellSpreadV = Double.NaN;
+        public long reportedCellSpreadAt;
         public double balancingTemp = Double.NaN;
         public int frontBrake = -1;
         public int rearBrake = -1;
@@ -166,14 +170,80 @@ public final class Live {
         // ECU Hardware & Firmware Registry
         public String mbmsFw = "";
         public String mbmsBl = "";
+        public String mcuFw = "";
+        public String mcuHw = "";
         public String vcuFw = "";
         public String vcuBl = "";
         public String huFw = "";
         public String huBl = "";
+        public String bleFw = "";
         public String displaySw = "";
         public String tcuSw = "";
         public String wifiBtSw = "";
         public int esclStatus = -1;
+
+        // Charger Mode & Cell Balancing Intelligence
+        public int chargerModeReq = -1;
+        public boolean balCalLoaded;
+        public int balStartDeltaMv = -1;
+        public int balStopDeltaMv = -1;
+        public int balDebounceSec = -1;
+        public int balMinCellMv = -1;
+        public int balMaxCellMv = -1;
+        public int balStartTempC = Integer.MIN_VALUE;
+        public int balStopTempC = Integer.MIN_VALUE;
+        public int balCcEndMv = -1;
+        public int balChgEndMv = -1;
+        public double balRestartSoc = Double.NaN;
+        public double pduStatusE10CTempC = Double.NaN;
+        public int pduStatusE10CMask = -1;
+
+        // BMS 9-Rail PDU & Hardware Fault Status (0x6DA)
+        public boolean hasPdu6DA;
+        public int pdu12vEn = -1;
+        public int pdu9vDis = -1;
+        public int pdu5vEn = -1;
+        public int pduGateDriversEn = -1;
+        public int pduChgMosfetEn = -1;
+        public int pduDisMosfetEn = -1;
+        public int pduPrechargeEn = -1;
+        public int pduAfeReset = -1;
+        public int pduOverloadClr = -1;
+        public int pduSbcLimp = -1;
+        public int pduAfeFault = -1;
+        public int pduChgOverCurrent = -1;
+        public int pduDisOverCurrent = -1;
+        public int pduNvmFail = -1;
+
+        // Grade-3 Crash / Contact Lockout (0x6D0), 0x313 Dropout & BMS HardFault/Reset (0x7E2..0x7E6)
+        public int lastCommand6D0 = -1;
+        public boolean grade3ContactLatch;
+        public int mcuZeroDropouts;
+        public double afeMinTemp = Double.NaN;
+        public double afeMaxTemp = Double.NaN;
+        public int afeFault1 = -1;
+        public int afeFault2 = -1;
+        public int afeFault3 = -1;
+        public long bmsResetCounter = -1;
+        public String bmsResetFlags = "";
+        public long vcuResetCounter = -1;
+        public String vcuResetFlags = "";
+        public int vcuMemoryLeakage = -1;
+        public int vcuStackOverflow = -1;
+
+        // Requests observed on the shared diagnostic bus. These can belong to
+        // SOLA, the factory app, or another client, so no ownership is assumed.
+        public long vcuDiagnosticRequestAt;
+        public long bmsDiagnosticRequestAt;
+        public long mcuDiagnosticRequestAt;
+        public int vcuDiagnosticRequestSid = -1;
+        public int bmsDiagnosticRequestSid = -1;
+        public int mcuDiagnosticRequestSid = -1;
+
+        // Measured DC Internal Resistance
+        public double rDcMilliOhms = Double.NaN;
+        public double rDcRestingV = Double.NaN;
+        public int rDcSamples;
 
         // Pack Thermal Map & PDU
         public final double[] packTemps = new double[6];
@@ -209,10 +279,48 @@ public final class Live {
         }
 
         public double cellSpreadV() {
+            if (!Double.isNaN(imbalanceV)) {
+                return imbalanceV;
+            }
             if (Double.isNaN(cellMinV) || Double.isNaN(cellMaxV)) {
                 return Double.NaN;
             }
             return cellMaxV - cellMinV;
+        }
+
+        public int activeBalancingCount() {
+            int n = 0;
+            for (int i = 0; i < 14 && i < balancing.length; i++) {
+                if (balancing[i]) n++;
+            }
+            return n;
+        }
+
+        /** Estimated passive bleed heat dissipation across the 14.0 ohm resistor bank (W = sum(V^2 / 14.0)). */
+        public double bleedPowerW() {
+            double totalW = 0.0;
+            for (int i = 0; i < 14 && i < balancing.length; i++) {
+                if (balancing[i]) {
+                    double cv = (cells != null && i < cells.length && !Double.isNaN(cells[i]) && cells[i] > 2.0)
+                            ? cells[i] : 4.13;
+                    totalW += (cv * cv) / 14.0;
+                }
+            }
+            return totalW;
+        }
+
+        public String chargerModeName() {
+            switch (chargerModeReq) {
+                case 0: return "IDLE";
+                case 1: return "CC CHARGE";
+                case 2: return "CV CHARGE";
+                case 3: return "CHARGE COMPLETE";
+                case 4: return "PRECHARGE";
+                case 5: return "CV END";
+                case 6: return "BALANCING";
+                case 7: return "FAULT / STOP";
+                default: return chargerModeReq < 0 ? "—" : "MODE " + chargerModeReq;
+            }
         }
 
         public int cellCount() {
@@ -291,7 +399,7 @@ public final class Live {
                 case 1: return "PRECHARGE";
                 case 2: return "CLOSED";
                 case 3: return "WELDED FAULT";
-                default: return contactorState < 0 ? "--" : "STATE " + contactorState;
+                default: return contactorState < 0 ? "—" : "STATE " + contactorState;
             }
         }
 
@@ -301,7 +409,7 @@ public final class Live {
                 case 1: return "LOCKED";
                 case 2: return "MOVING";
                 case 3: return "FAULT";
-                default: return esclStatus < 0 ? "--" : "STATE " + esclStatus;
+                default: return esclStatus < 0 ? "—" : "STATE " + esclStatus;
             }
         }
     }
@@ -329,16 +437,18 @@ public final class Live {
     }
 
     private static final class IsoTpAssembler {
-        int expectedLen = 0;
-        int receivedLen = 0;
-        final byte[] buffer = new byte[4096];
+        final IsoTpReceiver receiver = new IsoTpReceiver();
+        long lastFragmentAt;
     }
 
     private final Dbc dbc;
     private final Faults faults;
+    private final LiveFaultMap faultMap;
+    private final Map<Integer, Long> faultFrameAt = new LinkedHashMap<>();
 
     private final Map<String, Double> values = new LinkedHashMap<>(256);
     private final Map<String, Long> valueAt = new LinkedHashMap<>(256);
+    private final Map<String, Long> handlebarPressedAt = new HashMap<>();
     private final long[] fastLastSeen = new long[0x800];
     private final int[] fastCounts = new int[0x800];
     private final Map<Integer, Long> extendedLastSeen = new HashMap<>();
@@ -347,6 +457,16 @@ public final class Live {
 
     private final Map<String, Faults.Fault> activeFaultsMap = new LinkedHashMap<>();
     private final Map<String, Faults.Fault> latched = new LinkedHashMap<>();
+
+    // Decoded dotted ECU versions & special CAN diagnostics
+    private final Map<String, String> ecuVersions = new HashMap<>();
+    private int lastCommand6D0 = -1;
+    private boolean grade3ContactLatch;
+    private int mcuZeroDropouts;
+    private double restingPackV = Double.NaN;
+    private double lastMeasuredRDcMilliOhms = Double.NaN;
+    private int rDcSampleCount;
+    private boolean balCalLoaded;
 
     private final RawLogEntry[] logRing = new RawLogEntry[LOG_MAX];
     private int logHead = 0;
@@ -367,6 +487,7 @@ public final class Live {
     public Live(Dbc dbc, Faults faults) {
         this.dbc = dbc;
         this.faults = faults;
+        this.faultMap = new LiveFaultMap(dbc, faults);
         for (int i = 0; i < LOG_MAX; i++) {
             logRing[i] = new RawLogEntry();
         }
@@ -382,35 +503,40 @@ public final class Live {
 
     /** Decodes one frame and merges it into the state. Optimized zero-allocation hot path. */
     public synchronized void onFrame(Can.Frame frame) {
-        if (frame == null) {
-            return;
-        }
+        if (frame == null) return;
+        int payloadLength = frame.payloadLength();
+        if (payloadLength == 0) return;
         long now = System.currentTimeMillis();
         Dbc.Message m = dbc.message(frame.id);
-        if (m != null && frame.data != null) {
+        Faults.Fault[] flags = faultMap.flags(frame.id);
+        if (m != null) {
             byte[] payload = frame.data;
             for (Dbc.Signal s : m.signals) {
+                if (!s.fits(payloadLength)) continue;
                 double val = s.value(payload);
                 values.put(s.name, val);
                 valueAt.put(s.name, now);
-                if (val >= 1.0) {
-                    Faults.Fault f = faults.forSignal(s.name);
-                    if (f != null) {
-                        activeFaultsMap.put(f.id, f);
-                        latched.put(f.id, f);
-                    }
-                } else {
-                    Faults.Fault f = faults.forSignal(s.name);
-                    if (f != null) {
-                        activeFaultsMap.remove(f.id);
-                    }
+                if (val >= 1 && (frame.id == 0x6AC || frame.id == 0x6AD
+                        || (frame.id == 0x153 && "SSB_Button_Status".equals(s.name)))) {
+                    handlebarPressedAt.put(s.name, now);
+                }
+                if (flags == null || !s.intel || s.bitLength != 1 || flags[s.startBit] == null) {
+                    updateFault(faults.forSignal(s.name), val >= 1.0);
                 }
             }
         }
+        if (flags != null) {
+            for (int bit = 0; bit < payloadLength * 8; bit++) {
+                updateFault(flags[bit], (frame.data[bit >> 3] & (1 << (bit & 7))) != 0);
+            }
+            if (payloadLength >= m.dlc) faultFrameAt.put(frame.id, now);
+        }
 
         if (frame.id == 0x7B0 || frame.id == 0x7B1 || frame.id == 0x7B4) {
-            parseUdsFrame(frame.id, frame.data, now);
+            parseUdsFrame(frame, now);
             vehicleAt = now;
+        } else if (payloadLength == 8) {
+            decodeSpecialCanFrame(frame.id, frame.data, now);
         }
 
         frames++;
@@ -467,14 +593,24 @@ public final class Live {
     public synchronized void reset() {
         values.clear();
         valueAt.clear();
+        handlebarPressedAt.clear();
         extendedLastSeen.clear();
         extendedCounts.clear();
         Arrays.fill(fastLastSeen, 0L);
         Arrays.fill(fastCounts, 0);
         uniqueMessagesSeen = 0;
         activeFaultsMap.clear();
+        faultFrameAt.clear();
         latched.clear();
         udsAssemblers.clear();
+        ecuVersions.clear();
+        lastCommand6D0 = -1;
+        grade3ContactLatch = false;
+        mcuZeroDropouts = 0;
+        restingPackV = Double.NaN;
+        lastMeasuredRDcMilliOhms = Double.NaN;
+        rDcSampleCount = 0;
+        balCalLoaded = false;
         logHead = 0;
         logCount = 0;
         frames = 0;
@@ -490,6 +626,10 @@ public final class Live {
 
     public synchronized boolean hasData() {
         return frames > 0;
+    }
+
+    public synchronized void resetTransport() {
+        udsAssemblers.clear();
     }
 
     /** All signal values, latest frame wins. */
@@ -530,6 +670,11 @@ public final class Live {
         return t == null ? 0 : t;
     }
 
+    public synchronized long handlebarPressedAtMs(String signal) {
+        Long at = handlebarPressedAt.get(signal);
+        return at == null ? 0 : at;
+    }
+
     /**
      * The five IDs the telematics unit keeps alive while the vehicle sleeps.
      * They carry GPS/LTE/Wi-Fi state, not battery or motor health.
@@ -547,60 +692,210 @@ public final class Live {
         }
     }
 
-    private void parseUdsFrame(int canId, byte[] data, long now) {
-        if (data == null || data.length < 2) return;
-        vehicleAt = now;
-
-        int pci = data[0] & 0xFF;
-        int pciType = (pci >> 4) & 0x0F;
-        byte[] payload = null;
-
-        if (pciType == 0) { // Single Frame
-            int len = pci & 0x0F;
-            if (len > 0 && data.length >= 1 + len) {
-                payload = Arrays.copyOfRange(data, 1, 1 + len);
-            }
-        } else if (pciType == 1) { // First Frame
-            int totalLen = ((pci & 0x0F) << 8) | (data[1] & 0xFF);
-            IsoTpAssembler as = udsAssemblers.get(canId);
-            if (as == null) {
-                as = new IsoTpAssembler();
-                udsAssemblers.put(canId, as);
-            }
-            as.expectedLen = totalLen;
-            as.receivedLen = 0;
-            int firstChunk = data.length - 2;
-            if (firstChunk > 0) {
-                System.arraycopy(data, 2, as.buffer, 0, Math.min(firstChunk, as.buffer.length));
-                as.receivedLen = firstChunk;
-            }
-            return;
-        } else if (pciType == 2) { // Consecutive Frame
-            IsoTpAssembler as = udsAssemblers.get(canId);
-            if (as != null && as.expectedLen > 0) {
-                int chunk = data.length - 1;
-                int remaining = as.expectedLen - as.receivedLen;
-                int toCopy = Math.min(chunk, remaining);
-                if (toCopy > 0 && as.receivedLen + toCopy <= as.buffer.length) {
-                    System.arraycopy(data, 1, as.buffer, as.receivedLen, toCopy);
-                    as.receivedLen += toCopy;
-                }
-                if (as.receivedLen >= as.expectedLen) {
-                    payload = Arrays.copyOf(as.buffer, as.expectedLen);
-                    as.expectedLen = 0;
-                    as.receivedLen = 0;
-                } else {
+    private void parseUdsFrame(Can.Frame frame, long now) {
+        int type = (frame.data[0] & 0xF0) >>> 4;
+        int canId = frame.id;
+        try {
+            if (type == 0) {
+                // Other UDS services can report while a multi-frame reply is in flight.
+                decodeUdsPayload(canId, new IsoTpReceiver().accept(frame), now);
+            } else if (type == 1) {
+                IsoTpAssembler transfer = new IsoTpAssembler();
+                transfer.receiver.accept(frame);
+                transfer.lastFragmentAt = now;
+                udsAssemblers.put(canId, transfer);
+            } else if (type == 2) {
+                IsoTpAssembler transfer = udsAssemblers.get(canId);
+                if (transfer == null) return;
+                if (now - transfer.lastFragmentAt > 1500) {
+                    udsAssemblers.remove(canId);
                     return;
                 }
-            } else {
-                return;
+                byte[] payload = transfer.receiver.accept(frame);
+                transfer.lastFragmentAt = now;
+                if (payload != null) {
+                    udsAssemblers.remove(canId);
+                    decodeUdsPayload(canId, payload, now);
+                }
             }
-        } else {
-            return;
+        } catch (IllegalArgumentException malformed) {
+            udsAssemblers.remove(canId);
         }
+    }
 
+    /** Feeds an already-assembled UDS payload (e.g. from {@link UdsClient#exchange}) into Live state. */
+    public synchronized void ingestUdsPayload(int canId, byte[] payload) {
         if (payload == null || payload.length < 1) return;
-        decodeUdsPayload(canId, payload, now);
+        decodeUdsPayload(canId, payload, System.currentTimeMillis());
+        dirty = true;
+    }
+
+    private void decodeSpecialCanFrame(int canId, byte[] d, long now) {
+        if (d.length < 8) return;
+        switch (canId) {
+            case 0x612:
+                ecuVersions.put("BMS_BL", formatDotted3(d, 0));
+                break;
+            case 0x620:
+                ecuVersions.put("BMS_FW", formatDotted3(d, 0));
+                break;
+            case 0x623:
+                ecuVersions.put("MCU_HW", formatDotted4(d, 0));
+                ecuVersions.put("MCU_FW", formatDotted4(d, 4));
+                break;
+            case 0x632:
+                ecuVersions.put("VCU_BL", formatDotted3(d, 0));
+                break;
+            case 0x634:
+                ecuVersions.put("HU_FW", formatDotted3(d, 0));
+                break;
+            case 0x635:
+                ecuVersions.put("HU_BL", ((d[1] & 0xFF) == 0xFF) ? formatDotted3(d, 3) : formatDotted3(d, 0));
+                break;
+            case 0x679:
+                ecuVersions.put("VCU_FW", formatDotted3(d, 0));
+                break;
+            case 0x697:
+                ecuVersions.put("BLE_FW", (d[0] & 0xFF) + "." + (d[1] & 0xFF) + "." + (d[2] & 0xFF));
+                break;
+            case 0x6D0: {
+                int cmd = d[0] & 0xFF;
+                lastCommand6D0 = cmd;
+                if (cmd == 0x4C) {
+                    grade3ContactLatch = true;
+                    Faults.Fault gf = new Faults.Fault(
+                            "mcuGrade3ContactCs",
+                            "Grade-3 Contactor / Critical Lockout (0x6D0=0x4C)",
+                            "Powertrain / BMS asserted MCU_GRADE3_CONTACT_CS on CAN 0x6D0. Vehicle enters restricted contact-safe state until fault clear / reset.",
+                            Faults.CRITICAL,
+                            "MCU / BMS",
+                            true,
+                            "Inspect 0x313 MCU dropouts, 0x6DA FET gates, and clear DTCs via UDS 0x14.");
+                    activeFaultsMap.put(gf.id, gf);
+                    latched.put(gf.id, gf);
+                } else if (cmd == 0x01) {
+                    grade3ContactLatch = false;
+                    activeFaultsMap.remove("mcuGrade3ContactCs");
+                }
+                break;
+            }
+            case 0x313: {
+                boolean allZero = true;
+                for (int i = 0; i < 8; i++) {
+                    if (d[i] != 0) {
+                        allZero = false;
+                        break;
+                    }
+                }
+                if (allZero && frames > 10) {
+                    mcuZeroDropouts++;
+                }
+                break;
+            }
+            case 0x140:
+            case 0x150: {
+                Double pv = values.get("Bus_Voltage_00");
+                Double pa = values.get("Battery_Current_00");
+                if (pa == null) pa = values.get("Overall_Battery_Current");
+                if (pv != null && pa != null && pv > 40.0 && pv < 65.0) {
+                    if (Math.abs(pa) < 1.5) {
+                        restingPackV = Double.isNaN(restingPackV) ? pv : (restingPackV * 0.8 + pv * 0.2);
+                    } else if (pa <= -8.0 && !Double.isNaN(restingPackV) && restingPackV > pv + 0.05) {
+                        double rMohm = ((restingPackV - pv) / Math.abs(pa)) * 1000.0;
+                        if (rMohm >= 8.0 && rMohm <= 300.0) {
+                            lastMeasuredRDcMilliOhms = Double.isNaN(lastMeasuredRDcMilliOhms)
+                                    ? rMohm
+                                    : (lastMeasuredRDcMilliOhms * 0.75 + rMohm * 0.25);
+                            rDcSampleCount++;
+                        }
+                    }
+                }
+                break;
+            }
+            case 0x7E3: {
+                int s1 = (d[0] & 0xFF) | ((d[1] & 0xFF) << 8);
+                int s2 = (d[2] & 0xFF) | ((d[3] & 0xFF) << 8);
+                int s3 = (d[4] & 0xFF) | ((d[5] & 0xFF) << 8);
+                values.put("AFE_Fault_Status1", (double) s1);
+                values.put("AFE_Fault_Status2", (double) s2);
+                values.put("AFE_Fault_Status3", (double) s3);
+                valueAt.put("AFE_Fault_Status1", now);
+                break;
+            }
+            case 0x7E6: {
+                int mask = (d[0] & 0xFF) | ((d[1] & 0xFF) << 8);
+                long cnt = (d[3] & 0xFFL) | ((d[4] & 0xFFL) << 8)
+                        | ((d[5] & 0xFFL) << 16) | ((d[6] & 0xFFL) << 24);
+                values.put("BMS_Reset_Cause_Mask", (double) mask);
+                values.put("BMS_System_Reset_Counter", (double) cnt);
+                valueAt.put("BMS_System_Reset_Counter", now);
+                break;
+            }
+            case 0x7D6: {
+                int mask = (d[0] & 0xFF) | ((d[1] & 0xFF) << 8);
+                long cnt = (d[3] & 0xFFL) | ((d[4] & 0xFFL) << 8)
+                        | ((d[5] & 0xFFL) << 16) | ((d[6] & 0xFFL) << 24);
+                values.put("VCU_Reset_Cause_Mask", (double) mask);
+                values.put("VCU_System_Reset_Counter", (double) cnt);
+                values.put("VCU_Memory_Leakage_Raw", (double) (d[7] & 0xFF));
+                valueAt.put("VCU_System_Reset_Counter", now);
+                break;
+            }
+            case 0x7D7: {
+                boolean any = false;
+                for (int i = 0; i < 8; i++) {
+                    if (d[i] != 0) {
+                        any = true;
+                        break;
+                    }
+                }
+                values.put("VCU_Stack_Overflow_Present", any ? 1.0 : 0.0);
+                valueAt.put("VCU_Stack_Overflow_Present", now);
+                break;
+            }
+            case 0x786:
+                recordDiagnosticRequest("VCU", d, now);
+                break;
+            case 0x78E:
+                recordDiagnosticRequest("BMS", d, now);
+                break;
+            case 0x7A6:
+                recordDiagnosticRequest("MCU", d, now);
+                break;
+        }
+    }
+
+    private void recordDiagnosticRequest(String ecu, byte[] d, long now) {
+        int frameType = (d[0] & 0xF0) >>> 4;
+        int sid = -1;
+        if (frameType == 0 && (d[0] & 0x0F) >= 1) {
+            sid = d[1] & 0xFF;
+        } else if (frameType == 1) {
+            sid = d[2] & 0xFF;
+        }
+        if (sid < 0) return;
+        String key = ecu + "_Diagnostic_Request_SID";
+        values.put(key, (double) sid);
+        valueAt.put(key, now);
+    }
+
+    private static String formatDotted3(byte[] d, int off) {
+        if (d == null || d.length < off + 3) return "";
+        int a = d[off] & 0xFF;
+        int b = d[off + 1] & 0xFF;
+        int c = d[off + 2] & 0xFF;
+        if (a == 0 && b == 0 && c == 0) return "";
+        return String.format(Locale.US, "%d.%02d.%02d", a, b, c);
+    }
+
+    private static String formatDotted4(byte[] d, int off) {
+        if (d == null || d.length < off + 4) return "";
+        int a = d[off] & 0xFF;
+        int b = d[off + 1] & 0xFF;
+        int c = d[off + 2] & 0xFF;
+        int e = d[off + 3] & 0xFF;
+        if (a == 0 && b == 0 && c == 0 && e == 0) return "";
+        return String.format(Locale.US, "%d.%02d.%02d.%02d", a, b, c, e);
     }
 
     private void decodeUdsPayload(int canId, byte[] payload, long now) {
@@ -645,7 +940,7 @@ public final class Live {
                             if (maxMv >= minMv) {
                                 double deltaMv = maxMv - minMv;
                                 values.put("Delta_Voltage_00", deltaMv / 1000.0);
-                                values.put("Cell_Voltage_Deviation", deltaMv);
+                                values.put("Cell_Voltage_Deviation", deltaMv / 1000.0);
                                 valueAt.put("Delta_Voltage_00", now);
                             }
                         }
@@ -667,6 +962,65 @@ public final class Live {
                                 values.put("SOH_Disp", sohVal);
                                 valueAt.put("Pack_SoH", now);
                             }
+                        }
+                        break;
+
+                    case 0xE10C: // PDU Balancing Temp & Status (10-byte schema on 65.08.27 vs short on 65.05.101)
+                        if (payload.length >= dataStart + 10) {
+                            int balTempRaw = (payload[dataStart + 6] & 0xFF) | ((payload[dataStart + 7] & 0xFF) << 8);
+                            int balMask = (payload[dataStart + 8] & 0xFF) | ((payload[dataStart + 9] & 0xFF) << 8);
+                            double bt = balTempRaw > 200 ? (balTempRaw * 0.1 - 40.0) : balTempRaw;
+                            values.put("BMS_E10C_BalTemp", bt);
+                            values.put("BMS_E10C_BalMask", (double) balMask);
+                            balCalLoaded = true;
+                        } else if (payload.length >= dataStart + 2) {
+                            int balMask = (payload[dataStart] & 0xFF) | ((payload[dataStart + 1] & 0xFF) << 8);
+                            values.put("BMS_E10C_BalMask", (double) balMask);
+                            balCalLoaded = true;
+                        }
+                        break;
+
+                    case 0xE417: // SLC_MV_DEVVTG_CELLBLNG (Start Delta mV)
+                    case 0xE427: // SLC_MV_VGDEV_STPCELLBAL (Stop Delta mV)
+                    case 0xE418: // SLC_SEC_DEBTIME_STRTSTPCELLBLNG (Debounce s)
+                    case 0xE425: // SLC_MV_MINVG_STRTCELLBAL (Min Voltage Floor mV)
+                    case 0xE424: // SLC_MV_THVG_STRTBALCELL (Max Voltage Ceiling mV)
+                    case 0xE4C4: // THDVTG_CCEND (mV)
+                    case 0xE4C5: // CHRGEND_CELL (mV)
+                        if (payload.length >= dataStart + 2) {
+                            int valU16 = (payload[dataStart] & 0xFF) | ((payload[dataStart + 1] & 0xFF) << 8);
+                            values.put(String.format(Locale.US, "UDS_BMS_%04X", did), (double) valU16);
+                            balCalLoaded = true;
+                        } else if (payload.length >= dataStart + 1) {
+                            int valU8 = payload[dataStart] & 0xFF;
+                            values.put(String.format(Locale.US, "UDS_BMS_%04X", did), (double) valU8);
+                            balCalLoaded = true;
+                        }
+                        break;
+
+                    case 0xE42E: // BALANCESTART_TEMP (offset -50 C)
+                    case 0xE430: // BALANCESTOP_TEMP (offset -50 C)
+                        if (payload.length >= dataStart + 1) {
+                            int rawT = payload[dataStart] & 0xFF;
+                            values.put(String.format(Locale.US, "UDS_BMS_%04X", did), (double) (rawT - 50));
+                            balCalLoaded = true;
+                        }
+                        break;
+
+                    case 0xE4C6: // SLC_PCT_SOC_RESTRTCHG
+                        if (payload.length >= dataStart + 4) {
+                            int bits = (payload[dataStart] & 0xFF)
+                                    | ((payload[dataStart + 1] & 0xFF) << 8)
+                                    | ((payload[dataStart + 2] & 0xFF) << 16)
+                                    | ((payload[dataStart + 3] & 0xFF) << 24);
+                            float f = Float.intBitsToFloat(bits);
+                            if (!Float.isNaN(f) && f >= 0f && f <= 100f) {
+                                values.put("UDS_BMS_E4C6", (double) f);
+                                balCalLoaded = true;
+                            }
+                        } else if (payload.length >= dataStart + 1) {
+                            values.put("UDS_BMS_E4C6", (double) (payload[dataStart] & 0xFF));
+                            balCalLoaded = true;
                         }
                         break;
 
@@ -705,6 +1059,28 @@ public final class Live {
     /** Faults whose signal is 1 or more in latest state. Incremental O(1) lookup. */
     public synchronized List<Faults.Fault> activeFaults() {
         return new ArrayList<>(activeFaultsMap.values());
+    }
+
+    private void updateFault(Faults.Fault fault, boolean asserted) {
+        if (fault == null) return;
+        if (asserted) {
+            activeFaultsMap.put(fault.id, fault);
+            latched.put(fault.id, fault);
+        } else {
+            activeFaultsMap.remove(fault.id);
+        }
+    }
+
+    public synchronized int freshFaultFrameCount(long now, long maxAgeMs) {
+        int count = 0;
+        for (long observedAt : faultFrameAt.values()) {
+            if (now - observedAt <= maxAgeMs) count++;
+        }
+        return count;
+    }
+
+    public int faultFrameCount() {
+        return faultMap.frameCount();
     }
 
     public Snapshot snapshot() {
@@ -793,20 +1169,51 @@ public final class Live {
         }
         s.packA = battA;
         s.mcuV = value("MCU_Voltage");
-        s.cellMinV = value("BMS0_Cell_Min_Voltage");
-        if (Double.isNaN(s.cellMinV)) {
-            s.cellMinV = value("Cell_Voltage_Min");
+        // Unify 14S cell min/max/delta from live individual cells (0x1A5..0x1AA) first so
+        // Overview, BatteryTab, and DiagnosticsTab always display identical cell spread.
+        double liveCellMin = Double.MAX_VALUE;
+        double liveCellMax = Double.MIN_VALUE;
+        int validCells = 0;
+        for (int i = 0; i < 14; i++) {
+            double cv = value(CELL_VOLTAGE_NAMES[i]);
+            s.cells[i] = cv;
+            s.cellAt[i] = valueAtMs(CELL_VOLTAGE_NAMES[i]);
+            if (!Double.isNaN(cv) && cv > 1.5 && cv < 5.0) {
+                if (cv < liveCellMin) liveCellMin = cv;
+                if (cv > liveCellMax) liveCellMax = cv;
+                validCells++;
+            }
+            double b = value(BALANCING_STATUS_NAMES[i]);
+            s.balancing[i] = !Double.isNaN(b) && b >= 1.0;
+            s.balancingAt[i] = valueAtMs(BALANCING_STATUS_NAMES[i]);
         }
-        s.cellMaxV = value("BMS0_Cell_Max_Voltage");
-        if (Double.isNaN(s.cellMaxV)) {
-            s.cellMaxV = value("Cell_Voltage_Max");
+        s.reportedCellSpreadV = value("Delta_Voltage_00");
+        s.reportedCellSpreadAt = valueAtMs("Delta_Voltage_00");
+        if (Double.isNaN(s.reportedCellSpreadV)) {
+            s.reportedCellSpreadV = value("Cell_Voltage_Deviation");
+            s.reportedCellSpreadAt = valueAtMs("Cell_Voltage_Deviation");
         }
-        s.imbalanceV = value("Delta_Voltage_00");
-        if (Double.isNaN(s.imbalanceV)) {
-            s.imbalanceV = value("Cell_Voltage_Deviation");
-        }
-        if (Double.isNaN(s.imbalanceV) && !Double.isNaN(s.cellMaxV) && !Double.isNaN(s.cellMinV)) {
-            s.imbalanceV = s.cellMaxV - s.cellMinV;
+        if (validCells >= 2) {
+            s.cellMinV = liveCellMin;
+            s.cellMaxV = liveCellMax;
+            s.imbalanceV = liveCellMax - liveCellMin;
+        } else {
+            s.cellMinV = value("BMS0_Cell_Min_Voltage");
+            if (Double.isNaN(s.cellMinV)) {
+                s.cellMinV = value("Cell_Voltage_Min");
+            }
+            s.cellMaxV = value("BMS0_Cell_Max_Voltage");
+            if (Double.isNaN(s.cellMaxV)) {
+                s.cellMaxV = value("Cell_Voltage_Max");
+            }
+            if (!Double.isNaN(s.cellMaxV) && !Double.isNaN(s.cellMinV)) {
+                s.imbalanceV = s.cellMaxV - s.cellMinV;
+            } else {
+                s.imbalanceV = value("Delta_Voltage_00");
+                if (Double.isNaN(s.imbalanceV)) {
+                    s.imbalanceV = value("Cell_Voltage_Deviation");
+                }
+            }
         }
         s.packC = value("Effective_Battery_Temperature_00");
         if (Double.isNaN(s.packC)) {
@@ -819,13 +1226,11 @@ public final class Live {
         s.chargeRate = value("Charging_Rate");
         s.cycles = value("Cycle_Number");
 
-        for (int i = 0; i < s.cells.length; i++) {
-            s.cells[i] = value(CELL_VOLTAGE_NAMES[i]);
-            double b = value(BALANCING_STATUS_NAMES[i]);
-            s.balancing[i] = !Double.isNaN(b) && b >= 1.0;
+        double balResTemp = value("BMS00_Cell_Balancing_Temperature");
+        if (Double.isNaN(balResTemp)) {
+            balResTemp = value("Balancing_Temperature");
         }
-
-        s.balancingTemp = value("Balancing_Temperature");
+        s.balancingTemp = balResTemp;
         s.frontBrake = oneIsTrue("Front_Brake_Press");
         s.rearBrake = oneIsTrue("Rear_Brake_Press");
         s.brakeRegen = value("Brake_Regen_Percentage");
@@ -862,11 +1267,11 @@ public final class Live {
 
         double disPwr = value("Overall_Discharge_Power_Limit");
         if (Double.isNaN(disPwr)) disPwr = value("Discharge_Power_Limit_00");
-        s.maxDischargePower = Double.isNaN(disPwr) ? Double.NaN : (disPwr > 50 ? disPwr / 1000.0 : disPwr);
+        s.maxDischargePower = disPwr / 1000.0;
 
         double regPwr = value("Overall_Regen_Power_Limit");
         if (Double.isNaN(regPwr)) regPwr = value("Regen_Power_Limit_00");
-        s.maxRegenPower = Double.isNaN(regPwr) ? Double.NaN : (regPwr > 50 ? regPwr / 1000.0 : regPwr);
+        s.maxRegenPower = regPwr / 1000.0;
 
         double chgVoltLim = value("Overall_Charge_Voltage_limit");
         if (Double.isNaN(chgVoltLim)) chgVoltLim = value("Charge_Voltage_limit_00");
@@ -910,17 +1315,86 @@ public final class Live {
         s.maxCellDevDischarge = value("Max_Cell_Deviation_Observed_during_Discharge");
         s.maxCellDevCharge = value("Max_Cell_Deviation_Observed_during_Charge");
 
-        // ECU Hardware & Firmware Registry
-        s.mbmsFw = formatVersion(value("MBMS_Firmware_Version"));
-        s.mbmsBl = formatVersion(value("BMS00_Bootloader_version"));
-        s.vcuFw = formatVersion(value("VCU_Firmware_Version"));
-        s.vcuBl = formatVersion(value("VCU_Bootloader_version"));
-        s.huFw = formatVersion(value("HU_Firmware_Version"));
-        s.huBl = formatVersion(value("HU_Bootloader_version"));
+        // ECU Hardware & Firmware Registry (prefer real byte-decoded dotted CAN frames over scalar floats)
+        s.mbmsFw = nonEmpty(ecuVersions.get("BMS_FW"), formatVersion(value("MBMS_Firmware_Version")));
+        s.mbmsBl = nonEmpty(ecuVersions.get("BMS_BL"), formatVersion(value("BMS00_Bootloader_version")));
+        s.mcuHw = nonEmpty(ecuVersions.get("MCU_HW"), formatVersion(value("MCU_HW_Version")));
+        s.mcuFw = nonEmpty(ecuVersions.get("MCU_FW"), formatVersion(value("MCU_Firmware_Version")));
+        s.vcuFw = nonEmpty(ecuVersions.get("VCU_FW"), formatVersion(value("VCU_Firmware_Version")));
+        s.vcuBl = nonEmpty(ecuVersions.get("VCU_BL"), formatVersion(value("VCU_Bootloader_version")));
+        s.huFw = nonEmpty(ecuVersions.get("HU_FW"), formatVersion(value("HU_Firmware_Version")));
+        s.huBl = nonEmpty(ecuVersions.get("HU_BL"), formatVersion(value("HU_Bootloader_version")));
+        s.bleFw = nonEmpty(ecuVersions.get("BLE_FW"), "");
         s.displaySw = formatVersion(value("Display_Sw_Version"));
         s.tcuSw = formatVersion(value("TCU_SW_version"));
         s.wifiBtSw = formatVersion(value("WIFI_BT_SW_version"));
         s.esclStatus = state("ESCL_Status");
+
+        // Charger Mode & UDS Balancing Calibration
+        s.chargerModeReq = state("Charger_Mode_Request");
+        s.balCalLoaded = balCalLoaded;
+        s.balStartDeltaMv = intOrMinus1(value("UDS_BMS_E417"));
+        s.balStopDeltaMv = intOrMinus1(value("UDS_BMS_E427"));
+        s.balDebounceSec = intOrMinus1(value("UDS_BMS_E418"));
+        s.balMinCellMv = intOrMinus1(value("UDS_BMS_E425"));
+        s.balMaxCellMv = intOrMinus1(value("UDS_BMS_E424"));
+        double btStart = value("UDS_BMS_E42E");
+        s.balStartTempC = Double.isNaN(btStart) ? Integer.MIN_VALUE : (int) Math.round(btStart);
+        double btStop = value("UDS_BMS_E430");
+        s.balStopTempC = Double.isNaN(btStop) ? Integer.MIN_VALUE : (int) Math.round(btStop);
+        s.balCcEndMv = intOrMinus1(value("UDS_BMS_E4C4"));
+        s.balChgEndMv = intOrMinus1(value("UDS_BMS_E4C5"));
+        s.balRestartSoc = value("UDS_BMS_E4C6");
+        s.pduStatusE10CTempC = value("BMS_E10C_BalTemp");
+        s.pduStatusE10CMask = intOrMinus1(value("BMS_E10C_BalMask"));
+
+        // BMS 9-Rail PDU & Hardware Fault Status (0x6DA)
+        s.hasPdu6DA = lastSeenMs(0x6DA) > 0;
+        if (s.hasPdu6DA) {
+            s.pdu12vEn = flag("Sig_12V_Enable");
+            s.pdu9vDis = flag("Sig_9V_Supply_Disable");
+            s.pdu5vEn = flag("Sig_5V_Peripheral_Enable");
+            s.pduGateDriversEn = flag("Gate_Drivers_Enable");
+            s.pduChgMosfetEn = flag("Charge_MOSFET_Enable");
+            s.pduDisMosfetEn = flag("Discharge_MOSFET_Enable");
+            s.pduPrechargeEn = flag("Pre_Charge_Enable");
+            s.pduAfeReset = flag("AFE_Reset_Command");
+            s.pduOverloadClr = flag("Overload_Clear");
+            s.pduSbcLimp = flag("SBC_Limp_Input");
+            s.pduAfeFault = flag("AFE_Fault_Input");
+            s.pduChgOverCurrent = flag("Charge_Over_Current");
+            s.pduDisOverCurrent = flag("Discharge_Over_current");
+            s.pduNvmFail = flag("BMS_NVM_Failure_Status");
+        }
+
+        // Grade-3 Contact Lockout, 0x313 Dropout, BMS Reset/AFE Telemetry & Rdc
+        s.lastCommand6D0 = lastCommand6D0;
+        s.grade3ContactLatch = grade3ContactLatch;
+        s.mcuZeroDropouts = mcuZeroDropouts;
+        s.afeMinTemp = value("AFE_Min_Temp");
+        s.afeMaxTemp = value("AFE_Max_Temp");
+        s.afeFault1 = intOrMinus1(value("AFE_Fault_Status1"));
+        s.afeFault2 = intOrMinus1(value("AFE_Fault_Status2"));
+        s.afeFault3 = intOrMinus1(value("AFE_Fault_Status3"));
+        double rstCnt = value("BMS_System_Reset_Counter");
+        s.bmsResetCounter = Double.isNaN(rstCnt) ? -1L : (long) rstCnt;
+        s.bmsResetFlags = formatResetFlags(intOrMinus1(value("BMS_Reset_Cause_Mask")));
+        double vcuRstCnt = value("VCU_System_Reset_Counter");
+        s.vcuResetCounter = Double.isNaN(vcuRstCnt) ? -1L : (long) vcuRstCnt;
+        s.vcuResetFlags = formatResetFlags(intOrMinus1(value("VCU_Reset_Cause_Mask")));
+        s.vcuMemoryLeakage = intOrMinus1(value("VCU_Memory_Leakage_Raw"));
+        s.vcuStackOverflow = intOrMinus1(value("VCU_Stack_Overflow_Present"));
+
+        s.vcuDiagnosticRequestAt = valueAtMs("VCU_Diagnostic_Request_SID");
+        s.bmsDiagnosticRequestAt = valueAtMs("BMS_Diagnostic_Request_SID");
+        s.mcuDiagnosticRequestAt = valueAtMs("MCU_Diagnostic_Request_SID");
+        s.vcuDiagnosticRequestSid = intOrMinus1(value("VCU_Diagnostic_Request_SID"));
+        s.bmsDiagnosticRequestSid = intOrMinus1(value("BMS_Diagnostic_Request_SID"));
+        s.mcuDiagnosticRequestSid = intOrMinus1(value("MCU_Diagnostic_Request_SID"));
+
+        s.rDcMilliOhms = lastMeasuredRDcMilliOhms;
+        s.rDcRestingV = restingPackV;
+        s.rDcSamples = rDcSampleCount;
 
         // Pack Thermal Map & PDU
         for (int i = 0; i < 4; i++) {
@@ -948,7 +1422,7 @@ public final class Live {
         s.plugged = pluggedIn();
         s.sideStandUp = zeroIsTrue("Side_Stand_Status");
         s.seatUnlocked = zeroIsTrue("Seat_Lock_Status");
-        s.unlocked = oneIsTrue("Vehicle_state_BCM_ULock");
+        s.unlocked = vehicleUnlocked();
         s.fallState = state("Fall_Detection_State");
         s.towState = state("Tow_Theft_Detection");
         s.regenState = state("Regen_Availability");
@@ -1016,6 +1490,14 @@ public final class Live {
         return Double.isNaN(v) ? -1 : (v == 0 ? 1 : 0);
     }
 
+    /** BCM enum: 1 unlocked, 2 unlock failed, 3 locked, 4 lock failed. */
+    private int vehicleUnlocked() {
+        int lockState = state("Vehicle_state_BCM_ULock");
+        if (lockState == 1) return 1;
+        if (lockState == 0 || lockState == 3) return 0;
+        return -1;
+    }
+
     private int flag(String signal) {
         double v = value(signal);
         if (Double.isNaN(v)) {
@@ -1079,6 +1561,35 @@ public final class Live {
     /** Clears the latched set without touching the live values. */
     public synchronized void clearLatched() {
         latched.clear();
+        mcuZeroDropouts = 0;
+        dirty = true;
+    }
+
+    private static int intOrMinus1(double v) {
+        return Double.isNaN(v) ? -1 : (int) Math.round(v);
+    }
+
+    private static String nonEmpty(String preferred, String fallback) {
+        return (preferred != null && !preferred.isEmpty()) ? preferred : (fallback != null ? fallback : "");
+    }
+
+    private static String formatResetFlags(int mask) {
+        if (mask < 0) return "";
+        if (mask == 0) return "None";
+        StringBuilder sb = new StringBuilder();
+        if ((mask & (1 << 1)) != 0) sb.append("LVD ");
+        if ((mask & (1 << 2)) != 0) sb.append("LOC ");
+        if ((mask & (1 << 3)) != 0) sb.append("LOL ");
+        if ((mask & (1 << 4)) != 0) sb.append("CMU ");
+        if ((mask & (1 << 5)) != 0) sb.append("WDOG ");
+        if ((mask & (1 << 6)) != 0) sb.append("PIN ");
+        if ((mask & (1 << 7)) != 0) sb.append("POR ");
+        if ((mask & (1 << 8)) != 0) sb.append("JTAG ");
+        if ((mask & (1 << 9)) != 0) sb.append("LOCKUP ");
+        if ((mask & (1 << 10)) != 0) sb.append("SW ");
+        if ((mask & (1 << 11)) != 0) sb.append("MDM ");
+        if ((mask & (1 << 13)) != 0) sb.append("STOP_ACK ");
+        return sb.length() == 0 ? String.format(Locale.US, "0x%04X", mask) : sb.toString().trim();
     }
 
     /** Busiest message ids first, useful for the scan view. */

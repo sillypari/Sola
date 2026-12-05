@@ -28,9 +28,16 @@ public final class Faults {
         public final String component;
         public final boolean fixable;
         public final String postFixMessage;
+        public final String source;
+        public final String mappedCode;
 
         Fault(String id, String title, String description, String severity,
               String component, boolean fixable, String postFixMessage) {
+            this(id, title, description, severity, component, fixable, postFixMessage, "", "");
+        }
+
+        Fault(String id, String title, String description, String severity, String component,
+              boolean fixable, String postFixMessage, String source, String mappedCode) {
             this.id = id;
             this.title = title;
             this.description = description;
@@ -38,6 +45,8 @@ public final class Faults {
             this.component = component == null ? "OTHER" : component;
             this.fixable = fixable;
             this.postFixMessage = postFixMessage;
+            this.source = source;
+            this.mappedCode = mappedCode;
         }
 
         public boolean critical() {

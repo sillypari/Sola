@@ -14,10 +14,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.security.KeyPair;
-import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.security.interfaces.RSAPublicKey;
 
+import dev.sola.core.Rpc;
 import dev.sola.core.Provision;
 
 /**
@@ -36,8 +35,6 @@ import dev.sola.core.Provision;
 public final class AdbTab implements Tab {
 
     private static final String PREFS = "ola";
-    private static final String KEY_PRIVATE = "adb_private_pem";
-    private static final String KEY_PUBLIC = "adb_public_pem";
     private static final String KEY_PREVIOUS = "adb_previous_mode";
 
     private final MainActivity activity;
@@ -188,7 +185,7 @@ public final class AdbTab implements Tab {
         btnUnlock.setTextSize(10.5f);
         btnUnlock.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
 
-        Button btnUndo = Ui.button(activity, "Undo", v -> undo());
+        Button btnUndo = Ui.button(activity, "Undo", v -> confirmUndo());
         btnUndo.setMinHeight(Ui.dp(activity, 34));
         btnUndo.setMinimumHeight(Ui.dp(activity, 34));
         btnUndo.setTextSize(10.5f);
@@ -222,20 +219,18 @@ public final class AdbTab implements Tab {
     }
 
     private void confirmProvision() {
-        new AlertDialog.Builder(activity)
-                .setTitle("Unlock wireless ADB?")
-                .setMessage("This writes a key you control to the scooter and opens "
-                        + "adbd on port 5555.\n\n"
-                        + "• the key is stored in this app only\n"
-                        + "• the mount is removed by Undo or a reboot\n"
-                        + "• the network mode is set to mfg and restored by Undo\n\n"
-                        + "Nothing is flashed. Do this on your own scooter.")
-                .setPositiveButton("Unlock", (d, w) -> provision())
-                .setNegativeButton("Cancel", null)
-                .show();
+        Ui.reviewVehicleChange(activity, conn, "Change ADB authorization",
+                "Authorize the SOLA key and enable wireless debugging on this scooter.",
+                "Authorize key", this::provision);
     }
 
-    private void provision() {
+    private void confirmUndo() {
+        Ui.reviewVehicleChange(activity, conn, "Revoke ADB authorization",
+                "Remove the SOLA key and restore the previous network mode.",
+                "Revoke key", this::undo);
+    }
+
+    private void provision(Rpc target) {
         if (!conn.ready()) {
             adbResult.setText("Connect to the scooter first.");
             adbResult.setTextColor(Ui.WARN);
@@ -244,6 +239,7 @@ public final class AdbTab implements Tab {
         adbResult.setText("Writing the key ...");
         adbResult.setTextColor(Ui.DIM);
         conn.run(rpc -> {
+            if (rpc != target) throw new IllegalStateException("Scooter connection changed.");
             String previous = rpc.networkMode();
             KeyPair pair = keyPair();
             String line = Provision.publicKeyLine((RSAPublicKey) pair.getPublic(), "olatool");
@@ -261,7 +257,7 @@ public final class AdbTab implements Tab {
         });
     }
 
-    private void undo() {
+    private void undo(Rpc target) {
         if (!conn.ready()) {
             adbResult.setText("Connect to the scooter first.");
             adbResult.setTextColor(Ui.WARN);
@@ -270,8 +266,10 @@ public final class AdbTab implements Tab {
         adbResult.setText("Undoing ...");
         adbResult.setTextColor(Ui.DIM);
         String previous = prefs().getString(KEY_PREVIOUS, "");
-        conn.run(rpc -> rpc.runScript("olatool-adb-undo.sh",
-                Provision.undoScript(previous), 30_000), (value, error) -> {
+        conn.run(rpc -> {
+            if (rpc != target) throw new IllegalStateException("Scooter connection changed.");
+            return rpc.runScript("olatool-adb-undo.sh", Provision.undoScript(previous), 30_000);
+        }, (value, error) -> {
             if (error != null) {
                 adbResult.setText("Failed: " + error.getMessage());
                 adbResult.setTextColor(Ui.BAD);
@@ -306,25 +304,8 @@ public final class AdbTab implements Tab {
      * Reuses the key in preferences, or makes one and stores it. The private
      * half is never printed, logged, or sent anywhere.
      */
-    private KeyPair keyPair() throws Exception {
-        SharedPreferences prefs = prefs();
-        String storedPrivate = prefs.getString(KEY_PRIVATE, null);
-        String storedPublic = prefs.getString(KEY_PUBLIC, null);
-        if (storedPrivate != null && storedPublic != null) {
-            try {
-                PrivateKey privateKey = Provision.parsePrivateKey(storedPrivate);
-                PublicKey publicKey = Provision.parsePublicKey(storedPublic);
-                return new KeyPair(publicKey, privateKey);
-            } catch (Exception ignored) {
-                // A broken saved key is replaced rather than blocking the feature.
-            }
-        }
-        KeyPair pair = Provision.newKeyPair();
-        prefs.edit()
-                .putString(KEY_PRIVATE, Provision.privateKeyPem(pair.getPrivate()))
-                .putString(KEY_PUBLIC, Provision.publicKeyPem(pair.getPublic()))
-                .apply();
-        return pair;
+    private KeyPair keyPair() {
+        return AdbBridge.getOrCreateKeyPair(activity);
     }
 
     private SharedPreferences prefs() {

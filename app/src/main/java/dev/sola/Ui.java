@@ -8,6 +8,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.PathInterpolator;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -21,9 +22,15 @@ import android.widget.TextView;
  */
 public final class Ui {
 
+    private static final long MOTION_SHORT_MS = 150L;
+    private static final long MOTION_PAGE_MS = 220L;
+    private static final PathInterpolator MOTION_STANDARD =
+            new PathInterpolator(0.20f, 0.0f, 0.0f, 1.0f);
+
     // Material You / Pixel Quick-Settings Teal & Electric Cyan Palette
     public static int BG = 0xFF0D1217;                 // Base Canvas
     public static int SURFACE = 0xFF151C22;            // Surface Container (Outer Card, solid)
+    public static int SURFACE_MID = 0xFF1A222A;        // Surface Container Mid (Option bars, grouped rows)
     public static int SURFACE_HIGH = 0xFF1E2730;       // Surface Container High (Inner Sub-card, solid)
     public static int LINE = 0xFF2A3642;               // Outline / Subtle Dividers
 
@@ -67,6 +74,7 @@ public final class Ui {
         if (dark) {
             BG = 0xFF0D1217;
             SURFACE = 0xFF151C22;
+            SURFACE_MID = 0xFF1A222A;
             SURFACE_HIGH = 0xFF1E2730;
             LINE = 0xFF2A3642;
             PRIMARY = 0xFF55D6F5;
@@ -81,6 +89,7 @@ public final class Ui {
         } else {
             BG = 0xFFF1F5F9;
             SURFACE = 0xFFFFFFFF;
+            SURFACE_MID = 0xFFF0F4F8;
             SURFACE_HIGH = 0xFFE2E8F0;
             LINE = 0xFFCBD5E1;
             PRIMARY = 0xFF0284C7;
@@ -170,9 +179,8 @@ public final class Ui {
     }
 
     public static TextView heading(Context c, String s) {
-        TextView v = text(c, s.toUpperCase(), 11, MUTED);
+        TextView v = text(c, s, 15, TEXT);
         v.setTypeface(Typeface.DEFAULT_BOLD);
-        v.setLetterSpacing(0.08f);
         v.setPadding(0, dp(c, 4), 0, dp(c, 8));
         return v;
     }
@@ -190,13 +198,24 @@ public final class Ui {
         b.setTextColor(TEXT);
         b.setStateListAnimator(null);
         b.setElevation(0);
-        b.setBackground(round(c, SURFACE_HIGH, 10, 0));
+        b.setBackground(round(c, SURFACE_MID, 10, 0));
         b.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
         b.setMinHeight(dp(c, 36));
         b.setMinimumHeight(dp(c, 36));
         b.setTransformationMethod(null);
         if (l != null) b.setOnClickListener(l);
         return b;
+    }
+
+    static void styleChoice(TextView choice, boolean selected) {
+        Context c = choice.getContext();
+        boolean changed = choice.isSelected() != selected;
+        choice.setSelected(selected);
+        choice.setTextColor(selected ? ACCENT_TEXT : MUTED);
+        int fill = selected ? PRIMARY : SURFACE_HIGH;
+        choice.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(alpha(PRIMARY, 0x22)), round(c, fill, 10, 0), null));
+        if (changed && selected) confirm(choice);
     }
 
     public static Button accent(Context c, String label, View.OnClickListener l) {
@@ -209,7 +228,7 @@ public final class Ui {
     public static Button danger(Context c, String label, View.OnClickListener l) {
         Button b = button(c, label, l);
         b.setTextColor(ERROR);
-        b.setBackground(round(c, alpha(ERROR, 0x1A), 10, alpha(ERROR, 0x44)));
+        b.setBackground(round(c, alpha(ERROR, 0x1E), 10, 0));
         return b;
     }
 
@@ -244,33 +263,76 @@ public final class Ui {
     public static LinearLayout elevatedCard(Context c, int padDp, int strokeColor) {
         LinearLayout l = column(c);
         l.setPadding(dp(c, padDp), dp(c, padDp), dp(c, padDp), dp(c, padDp));
-        l.setBackground(round(c, SURFACE_HIGH, 20, strokeColor));
+        l.setBackground(round(c, SURFACE_HIGH, 12, strokeColor));
         return l;
     }
 
-    /** Axiom Card Header with 32dp Circular Icon Box and Bold Title */
+    /** Shared visual treatment for a section or destination icon. */
+    static ImageView sectionIcon(Context c, int resource, int background) {
+        ImageView icon = new ImageView(c);
+        icon.setImageResource(resource);
+        icon.setColorFilter(TEXT);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int inset = dp(c, 7);
+        icon.setPadding(inset, inset, inset, inset);
+        icon.setBackground(round(c, background, 10, 0));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
+        size.setMarginEnd(dp(c, 12));
+        icon.setLayoutParams(size);
+        return icon;
+    }
+
+    /** Picks a stepped thermometer icon and tint based on temperature thresholds. */
+    static void applyTempIcon(ImageView view, double tempC, double warnC, double errC) {
+        if (view == null) return;
+        int res;
+        int tint;
+        if (!Double.isFinite(tempC) || tempC <= -45 || tempC >= 200) {
+            res = R.drawable.ic_temp_0;
+            tint = MUTED;
+        } else if (tempC >= errC) {
+            res = R.drawable.ic_temp_4;
+            tint = ERROR;
+        } else if (tempC >= warnC) {
+            res = R.drawable.ic_temp_3;
+            tint = WARNING;
+        } else if (tempC >= 35.0) {
+            res = R.drawable.ic_temp_2;
+            tint = PRIMARY;
+        } else if (tempC >= 25.0) {
+            res = R.drawable.ic_temp_1;
+            tint = POSITIVE;
+        } else {
+            res = R.drawable.ic_temp_0;
+            tint = POSITIVE;
+        }
+        String key = res + ":" + tint;
+        if (key.equals(view.getTag())) return;
+        view.setTag(key);
+        view.setImageResource(res);
+        view.setColorFilter(tint);
+    }
+
     public static LinearLayout cardHeader(Context c, int iconResId, String title) {
+        return cardHeader(c, iconResId, title, null);
+    }
+
+    static LinearLayout cardHeader(Context c, int iconResId, String title, View trailing) {
+        return cardHeader(c, iconResId == 0 ? null : sectionIcon(c, iconResId, SURFACE_HIGH), title, trailing);
+    }
+
+    static LinearLayout cardHeader(Context c, ImageView icon, String title, View trailing) {
         LinearLayout h = row(c);
         h.setPadding(0, 0, 0, dp(c, 14));
         h.setGravity(Gravity.CENTER_VERTICAL);
 
-        if (iconResId != 0) {
-            LinearLayout iconBox = column(c);
-            iconBox.setGravity(Gravity.CENTER);
-            iconBox.setBackground(round(c, SURFACE_HIGH, 11, 0));
-            ImageView icon = new ImageView(c);
-            icon.setImageResource(iconResId);
-            icon.setColorFilter(TEXT);
-            iconBox.addView(icon, new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20)));
-
-            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
-            ip.rightMargin = dp(c, 12);
-            h.addView(iconBox, ip);
-        }
-
-        TextView t = text(c, title, 16, TEXT);
+        if (icon != null) h.addView(icon);
+        TextView t = text(c, title, 17, TEXT);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        h.addView(t);
+        if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
+        h.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        if (trailing != null) h.addView(trailing);
         return h;
     }
 
@@ -280,17 +342,13 @@ public final class Ui {
         box.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
         box.setBackground(round(c, SURFACE_HIGH, 12, 0));
 
-        TextView lbl = text(c, label.toUpperCase(), 9, MUTED);
-        lbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lbl.setLetterSpacing(0.06f);
-        lbl.setSingleLine(true);
-        lbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView lbl = text(c, label, 11.5f, MUTED);
+        lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
 
         TextView val = text(c, value, 15, valColor != 0 ? valColor : TEXT);
         val.setTypeface(Typeface.DEFAULT_BOLD);
-        val.setSingleLine(true);
-        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
         val.setPadding(0, dp(c, 3), 0, 0);
+        val.setFontFeatureSettings("tnum");
 
         box.addView(lbl);
         box.addView(val);
@@ -359,6 +417,13 @@ public final class Ui {
      * smooth rounded container, and trailing clear button.
      */
     public static LinearLayout searchBar(Context c, String hint, SearchCallback callback) {
+        return searchBar(c, callback, hint);
+    }
+
+    /** Search field with a restrained rotating hint and debounced result updates. */
+    public static LinearLayout searchBar(Context c, SearchCallback callback, String... hints) {
+        String[] shownHints = hints == null || hints.length == 0
+                ? new String[]{"Search"} : hints;
         LinearLayout container = row(c);
         container.setPadding(dp(c, 14), dp(c, 4), dp(c, 12), dp(c, 4));
         container.setBackground(round(c, SURFACE_HIGH, 16, 0));
@@ -372,7 +437,7 @@ public final class Ui {
         container.addView(searchIcon, sip);
 
         android.widget.EditText input = new android.widget.EditText(c);
-        input.setHint(hint);
+        input.setHint(shownHints[0]);
         input.setHintTextColor(MUTED);
         input.setTextColor(TEXT);
         input.setTextSize(13);
@@ -387,13 +452,51 @@ public final class Ui {
         clearIcon.setImageResource(R.drawable.ic_close);
         clearIcon.setColorFilter(MUTED);
         clearIcon.setVisibility(View.GONE);
+        clearIcon.setContentDescription("Clear search");
+        clearIcon.setFocusable(true);
         LinearLayout.LayoutParams cip = new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20));
         container.addView(clearIcon, cip);
 
         clearIcon.setOnClickListener(v -> {
             input.setText("");
-            if (callback != null) callback.onQuery("");
         });
+
+        android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+        Runnable[] pendingSearch = new Runnable[1];
+        int[] hintIndex = {0};
+        Runnable[] cycleHint = new Runnable[1];
+        cycleHint[0] = () -> {
+            if (!container.isAttachedToWindow()) return;
+            boolean canCycle = shownHints.length > 1 && input.getText().length() == 0
+                    && motionEnabled() && !touchExplorationEnabled(c);
+            if (canCycle) {
+                input.animate().cancel();
+                input.animate()
+                        .alpha(0.35f)
+                        .translationY(-dp(c, 2))
+                        .setDuration(90L)
+                        .withEndAction(() -> {
+                            if (input.getText().length() != 0 || !input.isAttachedToWindow()) {
+                                input.setAlpha(1f);
+                                input.setTranslationY(0f);
+                                return;
+                            }
+                            hintIndex[0] = (hintIndex[0] + 1) % shownHints.length;
+                            input.setHint(shownHints[hintIndex[0]]);
+                            input.setTranslationY(dp(c, 2));
+                            input.animate()
+                                    .alpha(1f)
+                                    .translationY(0f)
+                                    .setDuration(MOTION_SHORT_MS)
+                                    .setInterpolator(MOTION_STANDARD)
+                                    .start();
+                        })
+                        .start();
+            }
+            if (input.getText().length() == 0) {
+                handler.postDelayed(cycleHint[0], 3000L);
+            }
+        };
 
         input.addTextChangedListener(new android.text.TextWatcher() {
             @Override
@@ -403,14 +506,52 @@ public final class Ui {
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 String q = s != null ? s.toString() : "";
                 clearIcon.setVisibility(q.isEmpty() ? View.GONE : View.VISIBLE);
-                if (callback != null) callback.onQuery(q);
+                input.animate().cancel();
+                input.setAlpha(1f);
+                input.setTranslationY(0f);
+                handler.removeCallbacks(cycleHint[0]);
+                if (q.isEmpty() && container.isAttachedToWindow() && shownHints.length > 1
+                        && motionEnabled() && !touchExplorationEnabled(c)) {
+                    handler.postDelayed(cycleHint[0], 2200L);
+                }
+                if (pendingSearch[0] != null) handler.removeCallbacks(pendingSearch[0]);
+                if (callback != null) {
+                    pendingSearch[0] = () -> callback.onQuery(q);
+                    handler.postDelayed(pendingSearch[0], 120L);
+                }
             }
 
             @Override
             public void afterTextChanged(android.text.Editable s) {}
         });
 
+        container.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View v) {
+                handler.removeCallbacks(cycleHint[0]);
+                if (shownHints.length > 1 && motionEnabled() && !touchExplorationEnabled(c)) {
+                    handler.postDelayed(cycleHint[0], 2200L);
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View v) {
+                handler.removeCallbacks(cycleHint[0]);
+                if (pendingSearch[0] != null) handler.removeCallbacks(pendingSearch[0]);
+                input.animate().cancel();
+                input.setAlpha(1f);
+                input.setTranslationY(0f);
+            }
+        });
+
         return container;
+    }
+
+    private static boolean touchExplorationEnabled(Context c) {
+        android.view.accessibility.AccessibilityManager manager =
+                (android.view.accessibility.AccessibilityManager) c.getSystemService(
+                        Context.ACCESSIBILITY_SERVICE);
+        return manager != null && manager.isTouchExplorationEnabled();
     }
 
     public static ScrollView page(Context c) {
@@ -418,7 +559,7 @@ public final class Ui {
         s.setFillViewport(true);
         s.setBackgroundColor(BG);
         LinearLayout body = column(c);
-        body.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 56));
+        body.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 24));
         s.addView(body, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return s;
@@ -428,10 +569,178 @@ public final class Ui {
         return (LinearLayout) page.getChildAt(0);
     }
 
+    /** A titled outer card with directly accessible destinations. */
+    static final class RouteGroup extends LinearLayout {
+        private final LinearLayout rows;
+
+        RouteGroup(Context c, String title) {
+            super(c);
+            setOrientation(VERTICAL);
+            int inset = dp(c, 12);
+            setPadding(inset, inset, inset, inset);
+            setBackground(round(c, SURFACE, 20, 0));
+            TextView heading = text(c, title, 16, TEXT);
+            heading.setTypeface(Typeface.DEFAULT_BOLD);
+            heading.setPadding(dp(c, 4), 0, 0, dp(c, 10));
+            if (android.os.Build.VERSION.SDK_INT >= 28) heading.setAccessibilityHeading(true);
+            addView(heading);
+            rows = column(c);
+            addView(rows);
+        }
+
+        void link(int icon, String title, String detail, Runnable open) {
+            Context c = getContext();
+            rows.addView(new RouteRow(c, icon, title, detail, open));
+        }
+    }
+
+    static android.app.AlertDialog.Builder dialog(Context c) {
+        return new android.app.AlertDialog.Builder(c, isDarkTheme() ? R.style.SolaDialogDark : R.style.SolaDialogLight);
+    }
+
+    static void reviewVehicleChange(Context c, Conn conn, String title, String impact, String action,
+                                    java.util.function.Consumer<dev.sola.core.Rpc> approved) {
+        dev.sola.core.Rpc target = conn.rpc();
+        if (target == null) return;
+        android.app.AlertDialog.Builder review = dialog(c)
+                .setTitle(title)
+                .setMessage(impact + "\n\nScooter · " + conn.target())
+                .setNegativeButton("Cancel", null);
+        review.setPositiveButton("Continue", (first, which) -> {
+            if (conn.rpc() != target) return;
+            dialog(c)
+                    .setTitle("Confirm " + title.toLowerCase(java.util.Locale.ROOT))
+                    .setMessage("Apply this change to the connected scooter?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(action, (second, accepted) -> {
+                        if (conn.rpc() == target) approved.accept(target);
+                        else android.widget.Toast.makeText(c, "Scooter connection changed.", android.widget.Toast.LENGTH_SHORT).show();
+                    })
+                    .show();
+        }).show();
+    }
+
+    private static final class RouteRow extends LinearLayout {
+        RouteRow(Context c, int icon, String title, String detail, Runnable open) {
+            super(c);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(c, detail.isEmpty() ? 52 : 60));
+            setPadding(dp(c, 4), dp(c, 6), dp(c, 4), dp(c, 6));
+            setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(alpha(PRIMARY, 0x24)),
+                    null, round(c, Color.WHITE, 0, 0)));
+            addView(sectionIcon(c, icon, SURFACE_HIGH));
+            LinearLayout labels = column(c);
+            TextView name = text(c, title, 15, TEXT);
+            name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            labels.addView(name);
+            if (!detail.isEmpty()) {
+                TextView subtitle = text(c, detail, 12, MUTED);
+                labels.addView(subtitle);
+            }
+            addView(labels, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            ImageView chevron = new ImageView(c);
+            chevron.setImageResource(R.drawable.expand_circle_right_24);
+            chevron.setColorFilter(MUTED);
+            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            addView(chevron, new LayoutParams(dp(c, 18), dp(c, 18)));
+            setFocusable(true);
+            setOnClickListener(v -> open.run());
+        }
+    }
+
     public static void set(TextView v, CharSequence s) {
-        if (!s.equals(v.getText())) {
+        if (!android.text.TextUtils.equals(s, v.getText())) {
             v.setText(s);
         }
+    }
+
+    /**
+     * Updates a changing metric without moving surrounding content. The short opacity/position
+     * settle makes a new reading perceptible while remaining quiet during continuous telemetry.
+     */
+    static void setAnimated(TextView view, CharSequence value) {
+        if (android.text.TextUtils.equals(value, view.getText())) return;
+        boolean canAnimate = motionEnabled() && view.isLaidOut()
+                && view.getText() != null && view.getText().length() > 0;
+        view.animate().cancel();
+        view.setText(value);
+        if (!canAnimate) {
+            view.setAlpha(1f);
+            view.setTranslationY(0f);
+            return;
+        }
+        view.setAlpha(0.72f);
+        view.setTranslationY(dp(view.getContext(), 1));
+        view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(MOTION_SHORT_MS)
+                .setInterpolator(MOTION_STANDARD)
+                .start();
+    }
+
+    /** Reveals newly created content with a small vertical settle and optional stagger. */
+    static void reveal(View view, long delayMs) {
+        view.animate().cancel();
+        if (!motionEnabled()) {
+            view.setAlpha(1f);
+            view.setTranslationY(0f);
+            return;
+        }
+        view.setAlpha(0.82f);
+        view.setTranslationY(dp(view.getContext(), 7));
+        view.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(Math.max(0L, delayMs))
+                .setDuration(MOTION_PAGE_MS)
+                .setInterpolator(MOTION_STANDARD)
+                .start();
+    }
+
+    /** One-level navigation transition: details arrive from the right, their parent from left. */
+    static void slideIn(View view, boolean forward) {
+        view.animate().cancel();
+        if (!motionEnabled()) {
+            view.setAlpha(1f);
+            view.setTranslationX(0f);
+            return;
+        }
+        view.setAlpha(0.88f);
+        view.setTranslationX(dp(view.getContext(), forward ? 12 : -12));
+        view.animate()
+                .alpha(1f)
+                .translationX(0f)
+                .setDuration(MOTION_PAGE_MS)
+                .setInterpolator(MOTION_STANDARD)
+                .start();
+    }
+
+    /** Restrained confirmation used for a selected destination or a newly verified connection. */
+    static void confirm(View view) {
+        view.animate().cancel();
+        if (!motionEnabled()) {
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setAlpha(1f);
+            return;
+        }
+        view.setScaleX(0.94f);
+        view.setScaleY(0.94f);
+        view.setAlpha(0.78f);
+        view.animate()
+                .scaleX(1f)
+                .scaleY(1f)
+                .alpha(1f)
+                .setDuration(MOTION_PAGE_MS)
+                .setInterpolator(MOTION_STANDARD)
+                .start();
+    }
+
+    static boolean motionEnabled() {
+        return android.animation.ValueAnimator.areAnimatorsEnabled();
     }
 
     /** Key-value row for tables */
@@ -444,11 +753,18 @@ public final class Ui {
             setGravity(Gravity.CENTER_VERTICAL);
             setPadding(0, dp(c, 8), 0, dp(c, 8));
             TextView key = text(c, label, 13, MUTED);
-            addView(key, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            addView(key, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.46f));
             value = text(c, DASH, 13, TEXT);
             value.setTypeface(Typeface.DEFAULT_BOLD);
             value.setGravity(Gravity.END);
-            addView(value, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            addView(value, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.54f));
+        }
+
+        /** Inset the row to align with the content padding of an adjacent sub-card grid. */
+        public Kv inset(int horizontalDp) {
+            int horizontal = Ui.dp(getContext(), horizontalDp);
+            setPadding(horizontal, getPaddingTop(), horizontal, getPaddingBottom());
+            return this;
         }
 
         public Kv set(String s) {

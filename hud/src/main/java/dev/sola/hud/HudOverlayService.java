@@ -19,12 +19,12 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.Button;
-import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import dev.sola.core.Live;
+import dev.sola.core.CellReadings;
 
 /**
  * Floating System HUD Overlay Service.
@@ -60,12 +60,15 @@ public final class HudOverlayService extends Service {
     private TextView tvDrawerCurrent;
     private TextView tvDrawerPower;
     private TextView tvDrawerDelta;
-    private TextView tvDrawerDeltaBadge;
     private TextView tvDrawerHighCell;
     private TextView tvDrawerLowCell;
     private TextView tvDrawerPackTemp;
     private TextView tvDrawerPduTemp;
-    private TextView[] tvCellVoltages = new TextView[14];
+    private TextView tvDemo;
+    private TextView tvDrawerSource;
+    private TextView tvDrawerMean;
+    private final TextView[] tvCellVoltages = new TextView[CellReadings.GROUPS];
+    private final TextView[] tvCellOffsets = new TextView[CellReadings.GROUPS];
     private Button btnChargeCapToggle;
 
     @Override
@@ -111,15 +114,19 @@ public final class HudOverlayService extends Service {
     }
 
     private void onSnapshotReceived(Live.Snapshot s, long pps) {
-        double deltaV_mV = Double.isNaN(s.imbalanceV) ? 0.0 : (s.imbalanceV * 1000.0);
-        double powerKw = (Double.isNaN(s.packV) || Double.isNaN(s.packA)) ? 0.0 : ((s.packV * s.packA) / 1000.0);
+        long now = System.currentTimeMillis();
+        CellReadings reading = new CellReadings(s, now);
+        int spread = reading.spreadMv();
+        double powerKw = s.powerW() / 1000.0;
+        boolean demo = canReader.isDemo();
+        if (tvDemo != null) tvDemo.setVisibility(demo ? View.VISIBLE : View.GONE);
 
         // 1. Update Capsule
         if (tvCapsuleSoc != null) {
             tvCapsuleSoc.setText(Double.isNaN(s.soc) ? "--%" : String.format(java.util.Locale.US, "%.0f%%", s.soc));
         }
         if (tvCapsuleDelta != null) {
-            tvCapsuleDelta.setText(String.format(java.util.Locale.US, "ΔV %.0f mV", deltaV_mV));
+            tvCapsuleDelta.setText(spread >= 0 ? spread + " mV" + (reading.count == 14 ? "" : "*") : "— mV");
         }
         if (tvCapsuleTemp != null) {
             tvCapsuleTemp.setText(Double.isNaN(s.packC) ? "--°C" : String.format(java.util.Locale.US, "%.1f°C", s.packC));
@@ -135,6 +142,8 @@ public final class HudOverlayService extends Service {
 
         // 3. Update Drawer if visible
         if (isDrawerOpen) {
+            reading = CellReadings.lastKnown(s, now);
+            spread = reading.spreadMv();
             if (tvDrawerSoc != null) {
                 tvDrawerSoc.setText(Double.isNaN(s.soc) ? "--%" : String.format(java.util.Locale.US, "%.0f%%", s.soc));
             }
@@ -142,19 +151,21 @@ public final class HudOverlayService extends Service {
                 tvDrawerVoltage.setText(Double.isNaN(s.packV) ? "-- V" : String.format(java.util.Locale.US, "%.1f V", s.packV));
             }
             if (tvDrawerCurrent != null) {
-                tvDrawerCurrent.setText(Double.isNaN(s.packA) ? "-- A" : String.format(java.util.Locale.US, "%.1f A", s.packA));
+                tvDrawerCurrent.setText(Double.isNaN(s.packA) ? "-- A" : String.format(java.util.Locale.US, "%.2f A", s.packA));
             }
             if (tvDrawerPower != null) {
-                tvDrawerPower.setText(String.format(java.util.Locale.US, "%.2f kW", powerKw));
+                tvDrawerPower.setText(Double.isFinite(powerKw) ? String.format(java.util.Locale.US, "%.2f kW", powerKw) : "—");
             }
             if (tvDrawerDelta != null) {
-                tvDrawerDelta.setText(String.format(java.util.Locale.US, "%.0f mV", deltaV_mV));
-            }
-            if (tvDrawerHighCell != null) {
-                tvDrawerHighCell.setText(Double.isNaN(s.cellMaxV) ? "High: -- V" : String.format(java.util.Locale.US, "High: %.3f V", s.cellMaxV));
-            }
-            if (tvDrawerLowCell != null) {
-                tvDrawerLowCell.setText(Double.isNaN(s.cellMinV) ? "Low: -- V" : String.format(java.util.Locale.US, "Low: %.3f V", s.cellMinV));
+                tvDrawerDelta.setText(spread >= 0 ? spread + " mV"
+                        : Double.isFinite(reading.reportedSpreadMv) ? Math.round(reading.reportedSpreadMv) + " mV" : "—");
+                tvDrawerSource.setText((demo ? "Demo · " : "")
+                        + (spread >= 0 ? (reading.count == 14 ? "Pack spread" : "Observed spread")
+                        : Double.isFinite(reading.reportedSpreadMv) ? "BMS-reported spread" : "Waiting for cell readings")
+                        + " · " + reading.count + "/14 cells"
+                        + (reading.spreadAt() > 0 && !CellReadings.fresh(reading.spreadAt(), now) ? " · Last seen" : ""));
+                tvDrawerHighCell.setText(endpoint("High", reading, reading.highMv));
+                tvDrawerLowCell.setText(endpoint("Low", reading, reading.lowMv));
             }
             if (tvDrawerPackTemp != null) {
                 tvDrawerPackTemp.setText(Double.isNaN(s.packC) ? "-- °C" : String.format(java.util.Locale.US, "%.1f °C", s.packC));
@@ -163,27 +174,31 @@ public final class HudOverlayService extends Service {
                 tvDrawerPduTemp.setText(Double.isNaN(s.mcuC) ? "-- °C" : String.format(java.util.Locale.US, "%.1f °C", s.mcuC));
             }
 
-            if (tvDrawerDeltaBadge != null) {
-                if (deltaV_mV < 20.0) {
-                    HudUi.pin(tvDrawerDeltaBadge, "OPTIMAL", HudUi.POSITIVE);
-                } else if (deltaV_mV < 50.0) {
-                    HudUi.pin(tvDrawerDeltaBadge, "IMBALANCE", HudUi.WARNING);
-                } else {
-                    HudUi.pin(tvDrawerDeltaBadge, "CRITICAL", HudUi.ERROR);
-                }
-            }
-
-            // Cell voltages
-            if (s.cells != null) {
-                for (int i = 0; i < Math.min(14, s.cells.length); i++) {
-                    if (tvCellVoltages[i] != null) {
-                        double v = s.cells[i];
-                        tvCellVoltages[i].setText(Double.isNaN(v) ? String.format(java.util.Locale.US, "C%02d: -- V", i + 1)
-                                : String.format(java.util.Locale.US, "C%02d: %.3fV", i + 1, v));
-                    }
-                }
+            tvDrawerMean.setText(Double.isFinite(reading.meanMv)
+                    ? String.format(java.util.Locale.US, "Mean %.3f V", reading.meanMv / 1000) : "");
+            for (int i = 0; i < tvCellVoltages.length; i++) {
+                int mv = reading.lastKnownMillivolts(i);
+                tvCellVoltages[i].setText(mv > 0
+                        ? String.format(java.util.Locale.US, "%.3f V", mv / 1000.0) : HudUi.DASH);
+                double offset = reading.offsetFromMeanMv(i);
+                long difference = Math.round(offset);
+                boolean balancing = CellReadings.fresh(s.balancingAt[i], now) && s.balancing[i];
+                int comparable = reading.millivolts(i);
+                boolean distinct = comparable > 0 && reading.lowMv != reading.highMv;
+                String role = balancing ? "BAL" : distinct && comparable == reading.lowMv ? "MIN"
+                        : distinct && comparable == reading.highMv ? "MAX" : "";
+                String delta = Double.isFinite(offset) ? (difference > 0 ? "+" : "") + difference + " mV"
+                        : mv > 0 && !CellReadings.fresh(s.cellAt[i], now) ? "Last seen" : "";
+                tvCellOffsets[i].setText(role.isEmpty() ? delta : role + "  " + delta);
+                tvCellOffsets[i].setTextColor(balancing ? HudUi.POSITIVE : role.equals("MAX") ? HudUi.WARNING
+                        : role.equals("MIN") ? HudUi.PRIMARY : HudUi.MUTED);
             }
         }
+    }
+
+    private static String endpoint(String label, CellReadings reading, int mv) {
+        return mv == 0 ? label + " · —" : String.format(java.util.Locale.US, "%s · %s · %.3f V",
+                label, reading.groupsAt(mv), mv / 1000.0);
     }
 
     private void initCapsuleWindow() {
@@ -222,7 +237,10 @@ public final class HudOverlayService extends Service {
         dotLp.rightMargin = HudUi.dp(this, 8);
         root.addView(dot, dotLp);
 
-        tvCapsuleSoc = HudUi.text(this, "80%", 13, HudUi.TEXT);
+        tvDemo = HudUi.pin(this, "DEMO", HudUi.WARNING);
+        tvDemo.setVisibility(View.GONE);
+        root.addView(tvDemo);
+        tvCapsuleSoc = HudUi.text(this, "—%", 13, HudUi.TEXT);
         tvCapsuleSoc.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(tvCapsuleSoc);
 
@@ -331,12 +349,10 @@ public final class HudOverlayService extends Service {
         titleCol.setOrientation(LinearLayout.VERTICAL);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView tvTitle = HudUi.text(this, "SOLA EV DASHBOARD", 15, HudUi.TEXT);
+        TextView tvTitle = HudUi.text(this, "SOLA HUD", 15, HudUi.TEXT);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
         titleCol.addView(tvTitle);
 
-        TextView tvSub = HudUi.text(this, "Real-Time MoveOS Telemetry & Quick Actions", 11, HudUi.MUTED);
-        titleCol.addView(tvSub);
         header.addView(titleCol);
 
         Button btnClose = HudUi.button(this, "CLOSE", v -> collapseDrawer());
@@ -347,75 +363,68 @@ public final class HudOverlayService extends Service {
         card.addView(HudUi.divider(this));
         card.addView(HudUi.space(this, 14));
 
-        card.addView(HudUi.heading(this, "Power & Battery Overview"));
+        card.addView(HudUi.heading(this, "Battery"));
         LinearLayout row1 = new LinearLayout(this);
         row1.setOrientation(LinearLayout.HORIZONTAL);
 
-        row1.addView(createStatCard("BATTERY SOC", tvDrawerSoc = HudUi.text(this, "80%", 18, HudUi.TEXT)));
-        row1.addView(HudUi.space(this, 8));
-        row1.addView(createStatCard("LIVE POWER", tvDrawerPower = HudUi.text(this, "0.42 kW", 18, HudUi.PRIMARY)));
+        row1.addView(createStatCard("BATTERY SOC", tvDrawerSoc = HudUi.text(this, "—%", 18, HudUi.TEXT)));
+        row1.addView(new View(this), new LinearLayout.LayoutParams(HudUi.dp(this, 8), 1));
+        row1.addView(createStatCard("LIVE POWER", tvDrawerPower = HudUi.text(this, "—", 18, HudUi.PRIMARY)));
         card.addView(row1);
 
         card.addView(HudUi.space(this, 8));
         LinearLayout row2 = new LinearLayout(this);
         row2.setOrientation(LinearLayout.HORIZONTAL);
-        row2.addView(createStatCard("PACK VOLTS", tvDrawerVoltage = HudUi.text(this, "54.8 V", 15, HudUi.TEXT)));
-        row2.addView(HudUi.space(this, 8));
-        row2.addView(createStatCard("PACK AMPS", tvDrawerCurrent = HudUi.text(this, "7.8 A", 15, HudUi.TEXT)));
+        row2.addView(createStatCard("PACK VOLTS", tvDrawerVoltage = HudUi.text(this, "—", 15, HudUi.TEXT)));
+        row2.addView(new View(this), new LinearLayout.LayoutParams(HudUi.dp(this, 8), 1));
+        row2.addView(createStatCard("PACK AMPS", tvDrawerCurrent = HudUi.text(this, "—", 15, HudUi.TEXT)));
         card.addView(row2);
 
         card.addView(HudUi.space(this, 14));
         card.addView(HudUi.divider(this));
         card.addView(HudUi.space(this, 14));
 
-        card.addView(HudUi.heading(this, "14-Series Cell Spread & Delta"));
-        LinearLayout deltaRow = new LinearLayout(this);
-        deltaRow.setOrientation(LinearLayout.HORIZONTAL);
-        deltaRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        tvDrawerDelta = HudUi.text(this, "11 mV", 22, HudUi.POSITIVE);
+        card.addView(HudUi.heading(this, "Cell voltages"));
+        tvDrawerDelta = HudUi.text(this, "—", 25, HudUi.TEXT);
         tvDrawerDelta.setTypeface(Typeface.DEFAULT_BOLD);
-        deltaRow.addView(tvDrawerDelta);
+        card.addView(tvDrawerDelta);
+        tvDrawerSource = HudUi.text(this, "Waiting for cell readings", 11, HudUi.MUTED);
+        card.addView(tvDrawerSource);
+        tvDrawerHighCell = HudUi.text(this, "High · —", 11, HudUi.MUTED);
+        tvDrawerLowCell = HudUi.text(this, "Low · —", 11, HudUi.MUTED);
+        card.addView(tvDrawerHighCell);
+        card.addView(tvDrawerLowCell);
+        card.addView(HudUi.space(this, 8));
 
-        deltaRow.addView(HudUi.space(this, 10));
-        tvDrawerDeltaBadge = HudUi.pin(this, "OPTIMAL", HudUi.POSITIVE);
-        deltaRow.addView(tvDrawerDeltaBadge);
-
-        View spring = new View(this);
-        deltaRow.addView(spring, new LinearLayout.LayoutParams(0, 1, 1f));
-
-        LinearLayout highLowCol = new LinearLayout(this);
-        highLowCol.setOrientation(LinearLayout.VERTICAL);
-        highLowCol.setGravity(Gravity.END);
-        tvDrawerHighCell = HudUi.text(this, "High: 3.931 V", 11, HudUi.MUTED);
-        tvDrawerLowCell = HudUi.text(this, "Low: 3.920 V", 11, HudUi.MUTED);
-        highLowCol.addView(tvDrawerHighCell);
-        highLowCol.addView(tvDrawerLowCell);
-        deltaRow.addView(highLowCol);
-        card.addView(deltaRow);
-
-        card.addView(HudUi.space(this, 10));
-
-        GridLayout cellGrid = new GridLayout(this);
-        cellGrid.setColumnCount(2);
-        for (int i = 0; i < 14; i++) {
-            tvCellVoltages[i] = HudUi.text(this, String.format(java.util.Locale.US, "C%02d: 3.925V", i + 1), 11, HudUi.MUTED);
-            tvCellVoltages[i].setBackground(HudUi.round(this, HudUi.SURFACE_HIGH, 6, 0));
-            int p = HudUi.dp(this, 6);
-            tvCellVoltages[i].setPadding(p, p / 2, p, p / 2);
-            GridLayout.LayoutParams glp = new GridLayout.LayoutParams();
-            glp.width = 0;
-            glp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
-            glp.setMargins(HudUi.dp(this, 2), HudUi.dp(this, 2), HudUi.dp(this, 2), HudUi.dp(this, 2));
-            cellGrid.addView(tvCellVoltages[i], glp);
+        tvDrawerMean = HudUi.text(this, "", 11, HudUi.MUTED);
+        card.addView(tvDrawerMean);
+        for (int first = 0; first < tvCellVoltages.length; first += 2) {
+            LinearLayout pair = new LinearLayout(this);
+            pair.setBaselineAligned(false);
+            for (int i = first; i < first + 2; i++) {
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setBackground(HudUi.round(this, HudUi.SURFACE_HIGH, 10, 0));
+                tile.setPadding(HudUi.dp(this, 10), HudUi.dp(this, 6), HudUi.dp(this, 10), HudUi.dp(this, 6));
+                tile.addView(HudUi.text(this, String.format(java.util.Locale.US, "CELL %02d", i + 1), 10, HudUi.MUTED));
+                tvCellVoltages[i] = HudUi.text(this, HudUi.DASH, 15, HudUi.TEXT);
+                tvCellVoltages[i].setTypeface(Typeface.DEFAULT_BOLD);
+                tile.addView(tvCellVoltages[i]);
+                tvCellOffsets[i] = HudUi.text(this, "", 11, HudUi.MUTED);
+                tile.addView(tvCellOffsets[i]);
+                LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1);
+                if (i != first) size.setMarginStart(HudUi.dp(this, 6));
+                pair.addView(tile, size);
+            }
+            card.addView(HudUi.space(this, 6));
+            card.addView(pair);
         }
-        card.addView(cellGrid);
 
         card.addView(HudUi.space(this, 14));
         card.addView(HudUi.divider(this));
         card.addView(HudUi.space(this, 14));
 
-        card.addView(HudUi.heading(this, "EV Smart Controls"));
+        card.addView(HudUi.heading(this, "Scooter controls"));
 
         btnChargeCapToggle = HudUi.button(this,
                 canReader.isChargeCapEnabled() ? "80% BATTERY SAVER: ON" : "80% BATTERY SAVER: OFF",
@@ -439,7 +448,7 @@ public final class HudOverlayService extends Service {
         btnTrunk.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         actionRow.addView(btnTrunk);
 
-        actionRow.addView(HudUi.space(this, 8));
+        actionRow.addView(new View(this), new LinearLayout.LayoutParams(HudUi.dp(this, 8), 1));
 
         Button btnHazard = HudUi.button(this, "HAZARDS", v -> canReader.toggleHazard());
         btnHazard.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

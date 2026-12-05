@@ -15,6 +15,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * Method 1: Mobile Hotspot and Subnet Auto-Discovery.
@@ -36,6 +37,10 @@ public final class HotspotScanner {
      * Attempts to find the scooter on known hotspot/LAN subnets asynchronously.
      */
     public static void discoverScooter(ScanCallback callback) {
+        discoverScooter(callback, () -> false);
+    }
+
+    public static void discoverScooter(ScanCallback callback, BooleanSupplier cancelled) {
         new Thread(() -> {
             List<String> candidates = getCandidateSubnets();
             AtomicBoolean found = new AtomicBoolean(false);
@@ -43,6 +48,7 @@ public final class HotspotScanner {
             // First check ARP table for known connected devices
             List<String> arpIps = readArpTableIps();
             for (String ip : arpIps) {
+                if (cancelled.getAsBoolean()) return;
                 if (testPort(ip, PORT, 300)) {
                     found.set(true);
                     if (callback != null) {
@@ -55,17 +61,18 @@ public final class HotspotScanner {
 
             // Next scan subnets
             for (String subnet : candidates) {
-                if (found.get()) break;
-                scanSubnet(subnet, found, callback);
+                if (found.get() || cancelled.getAsBoolean()) break;
+                scanSubnet(subnet, found, callback, cancelled);
             }
 
-            if (!found.get() && callback != null) {
+            if (!found.get() && !cancelled.getAsBoolean() && callback != null) {
                 callback.onComplete(false);
             }
         }, "HotspotScannerThread").start();
     }
 
-    private static void scanSubnet(String subnetPrefix, AtomicBoolean found, ScanCallback callback) {
+    private static void scanSubnet(String subnetPrefix, AtomicBoolean found, ScanCallback callback,
+                                   BooleanSupplier cancelled) {
         ExecutorService pool = Executors.newFixedThreadPool(32);
         int total = 254;
 
@@ -74,10 +81,10 @@ public final class HotspotScanner {
             final int index = i;
 
             pool.execute(() -> {
-                if (found.get()) return;
+                if (found.get() || cancelled.getAsBoolean()) return;
 
                 if (testPort(targetIp, PORT, TIMEOUT_MS)) {
-                    if (found.compareAndSet(false, true)) {
+                    if (!cancelled.getAsBoolean() && found.compareAndSet(false, true)) {
                         if (callback != null) {
                             callback.onFound(targetIp);
                             callback.onComplete(true);

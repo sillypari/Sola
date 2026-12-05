@@ -4,15 +4,15 @@ plugins {
 
 android {
     namespace = "dev.sola"
-    compileSdk = 34
+    compileSdk = 36
     buildToolsVersion = "34.0.0"
 
     defaultConfig {
         applicationId = "dev.sola"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 6
+        versionName = "1.0.5"
     }
 
     signingConfigs {
@@ -73,7 +73,8 @@ android {
                 "META-INF/NOTICE",
                 "META-INF/NOTICE.txt",
                 "META-INF/INDEX.LIST",
-                "META-INF/*.kotlin_module"
+                "META-INF/*.kotlin_module",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
             )
         }
     }
@@ -85,5 +86,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.flyfishxu:kadb:2.1.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.2")
+    testImplementation("junit:junit:4.13.2")
 }

@@ -1,70 +1,72 @@
 package dev.sola;
 
-import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.content.Context;
 import android.content.SharedPreferences;
-import android.content.pm.PackageManager;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.os.Bundle;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
-import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.animation.LinearInterpolator;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.Locale;
 
-import dev.sola.core.Addr;
-import dev.sola.core.HotspotScanner;
 import dev.sola.core.Live;
+import dev.sola.core.Msg;
+import dev.sola.core.Rpc;
+import dev.sola.core.VehicleInfo;
+import dev.sola.core.VinDecoder;
 
-/**
- * Sola - Next-generation Ola S1 Telemetry & Diagnostics Tool.
- * Features authentic Material 3 Obsidian dark UI/UX with Axiom vector icons,
- * Material 3 bottom navigation bar, live throughput pins, and 1-tap mobile hotspot auto-discovery.
- * Zero emojis.
- */
+/** SOLA's shared navigation and scooter session. */
 public final class MainActivity extends Activity implements Bus.Listener {
-
-    private static final int REQ_LOCATION = 41;
     private static final String PREFS = "sola";
     private static final String KEY_ADDRESS = "address";
-
-    // 5 Axiom Primary Destinations
-    private static final String[] TAB_TITLES = {
-            "Overview", "Diagnostics", "Testing", "Faults", "Developer"
-    };
-
+    private static final int WIFI_LOOKUP_PERMISSION = 41;
+    private static final int OVERVIEW = 0;
+    private static final int DIAGNOSTICS = 1;
+    private static final int FAULTS = 2;
+    private static final int TESTING = 3;
+    private static final int DEVELOPER = 4;
+    private static final String[] TAB_TITLES = {"Overview", "Diagnostics", "Faults", "Testing", "Developer"};
     private static final int[] TAB_ICONS = {
-            R.drawable.ic_scooter,
-            R.drawable.ic_diagnostics,
-            R.drawable.ic_testing,
-            R.drawable.ic_warning,
-            R.drawable.ic_terminal
+            R.drawable.ic_scooter, R.drawable.ic_diagnostics, R.drawable.ic_warning,
+            R.drawable.ic_testing, R.drawable.ic_android_dev
     };
 
     private static final class RetainedState {
         final Conn conn;
         final Bus bus;
         final int activeTab;
+        final VehicleInfo vehicleInfo;
+        final boolean settingsOpen;
 
-        RetainedState(Conn conn, Bus bus, int activeTab) {
+        RetainedState(Conn conn, Bus bus, int activeTab, VehicleInfo vehicleInfo, boolean settingsOpen) {
             this.conn = conn;
             this.bus = bus;
             this.activeTab = activeTab;
+            this.vehicleInfo = vehicleInfo;
+            this.settingsOpen = settingsOpen;
         }
     }
 
@@ -75,16 +77,26 @@ public final class MainActivity extends Activity implements Bus.Listener {
     private final ImageView[] navIcons = new ImageView[5];
     private final TextView[] navLabels = new TextView[5];
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private int settingsOrigin = -1;
+    private boolean returningFromOverviewShortcut;
 
     private Bus bus;
     private FrameLayout contentFrame;
     private TextView liveBadge;
-    private ImageView btnHotspot;
     private Button btnConnect;
+    private ImageView brandLogo;
+    private View brandContainer;
+    private boolean brandWasConnected;
+    private Drawable connectPlug;
+    private SearchingOutlineDrawable searchingRing;
+    private String connectionLabel;
+    private ConnectionPanel connectionPanel;
     private int currentTab = -1;
-    private String currentAddress = "192.168.1.96";
-    private String pendingAddress;
-    private dev.sola.core.VehicleInfo currentVehicleInfo;
+    private String currentAddress;
+    private int connectionAttempt;
+    private boolean connecting;
+    private Runnable afterWifiPermission;
+    private VehicleInfo currentVehicleInfo;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -120,26 +132,30 @@ public final class MainActivity extends Activity implements Bus.Listener {
         if (retained != null && retained.conn != null) {
             conn = retained.conn;
             bus = retained.bus;
+            currentVehicleInfo = retained.vehicleInfo;
         } else {
             conn = new Conn();
             bus = new Bus(this, conn);
             bus.start();
         }
 
-        // Core REA features consolidated into Axiom's 5 destinations
-        tabs[0] = new VehicleTab(this, conn, bus);
-        tabs[1] = new DiagnosticsTab(this, conn, bus);
-        tabs[2] = new TestingTab(this, conn, bus);
-        tabs[3] = new FaultsTab(this, conn, bus);
-        tabs[4] = new DeveloperTab(this, conn, bus);
-
-        currentAddress = prefs.getString(KEY_ADDRESS, "192.168.1.96");
+        currentAddress = prefs.getString(KEY_ADDRESS, "");
+        connectionPanel = new ConnectionPanel(this, conn);
+        tabs[OVERVIEW] = new VehicleTab(this, conn, bus);
+        tabs[DIAGNOSTICS] = new DiagnosticsTab(this, conn, bus);
+        tabs[FAULTS] = new FaultsTab(this, conn, bus);
+        tabs[TESTING] = new TestingTab(this, conn, bus);
+        tabs[DEVELOPER] = new DeveloperTab(this, conn, bus);
 
         setContentView(buildRoot());
         int initialTab = retained != null ? retained.activeTab : (savedInstanceState != null ? savedInstanceState.getInt("active_tab", 0) : 0);
         selectTab(initialTab);
+        if (retained != null && retained.settingsOpen) ((DeveloperTab) tabs[DEVELOPER]).openSettings();
 
         bus.attach(this);
+        if (retained == null && !conn.ready()) {
+            ui.postDelayed(connectionPanel::startAutomaticConnection, 350);
+        }
 
         // Background updates & diagnostic sync
         UpdateManager.checkAuto(this, new UpdateManager.CheckCallback() {
@@ -163,6 +179,8 @@ public final class MainActivity extends Activity implements Bus.Listener {
     @Override
     protected void onResume() {
         super.onResume();
+        bus.enterForeground();
+        refreshConnection(bus.snapshot());
         UpdateManager.resumePendingInstall(this);
 
         UpdateManager.checkAuto(this, new UpdateManager.CheckCallback() {
@@ -184,11 +202,19 @@ public final class MainActivity extends Activity implements Bus.Listener {
     }
 
     @Override
+    protected void onPause() {
+        if (searchingRing != null) searchingRing.stop();
+        bus.leaveForeground();
+        super.onPause();
+    }
+
+    @Override
     public Object onRetainNonConfigurationInstance() {
         if (bus != null) {
             bus.detach(this);
         }
-        return new RetainedState(conn, bus, currentTab);
+        boolean settingsOpen = currentTab == DEVELOPER && ((DeveloperTab) tabs[DEVELOPER]).showingSettings();
+        return new RetainedState(conn, bus, currentTab, currentVehicleInfo, settingsOpen);
     }
 
     @Override
@@ -199,10 +225,17 @@ public final class MainActivity extends Activity implements Bus.Listener {
 
     @Override
     protected void onDestroy() {
+        if (searchingRing != null) searchingRing.stop();
+        cancelConnect();
+        if (connectionPanel != null) connectionPanel.close();
+        if (currentTab >= 0) tabs[currentTab].onHide();
         if (bus != null) {
             bus.detach(this);
         }
         if (!isChangingConfigurations()) {
+            if (tabs[DEVELOPER] instanceof DeveloperTab) {
+                ((DeveloperTab) tabs[DEVELOPER]).stopMirroring();
+            }
             if (bus != null) {
                 bus.stop();
             }
@@ -218,23 +251,50 @@ public final class MainActivity extends Activity implements Bus.Listener {
         if (conn.ready() && s != null && s.pps > 0) {
             DiagnosticSync.dispatchAuto(this, s, currentVehicleInfo);
         }
-        ui.post(() -> {
-            if (conn.ready()) {
-                if (s != null && s.pps > 0) {
-                    liveBadge.setText(String.format(Locale.US, "● %d PPS", s.pps));
-                    liveBadge.setTextColor(Ui.POSITIVE);
-                    liveBadge.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 12, 0));
-                } else {
-                    liveBadge.setText("● CONNECTED");
-                    liveBadge.setTextColor(Ui.PRIMARY);
-                    liveBadge.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 12, 0));
-                }
+        refreshConnection(s);
+    }
+
+    private void refreshConnection(Live.Snapshot data) {
+        if (btnConnect == null || liveBadge == null) return;
+        boolean connected = conn.ready();
+        boolean connectionChanged = connected != brandWasConnected;
+        if (brandContainer != null && connectionChanged) {
+            brandContainer.setBackground(Ui.round(this,
+                    connected ? Ui.SURFACE_MID : Ui.SURFACE, 12, 0));
+        }
+        if (brandLogo != null && connected && !brandWasConnected) Ui.confirm(brandLogo);
+        brandWasConnected = connected;
+        boolean live = connected && data != null && data.frames > 0
+                && !data.vehicleStale(System.currentTimeMillis(), 6000);
+        boolean hasRate = connected && data != null && data.pps > 0;
+        liveBadge.setVisibility(hasRate ? View.VISIBLE : View.GONE);
+        if (hasRate) {
+            Ui.set(liveBadge, data.pps + " frames/s");
+            liveBadge.setTextColor(live ? Ui.POSITIVE : Ui.MUTED);
+        }
+        boolean searching = connectionPanel != null && connectionPanel.isSearching();
+        boolean busy = connecting || searching;
+        String label = searching ? "Searching" : connecting ? "Connecting" : connected ? "Connected" : "Connect";
+        int btnColor = live ? Ui.POSITIVE : connected || busy ? Ui.TEXT : Ui.ACCENT_TEXT;
+        btnConnect.setTextColor(btnColor);
+        if (connectPlug != null) connectPlug.setTint(btnColor);
+        if (!label.equals(connectionLabel)) {
+            connectionLabel = label;
+            Ui.set(btnConnect, label);
+            if (searching) {
+                if (searchingRing == null) searchingRing = new SearchingOutlineDrawable(this);
+                btnConnect.setBackground(searchingRing);
+                searchingRing.start();
             } else {
-                liveBadge.setText("OFFLINE");
-                liveBadge.setTextColor(Ui.DIM);
-                liveBadge.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 12, 0));
+                if (searchingRing != null) searchingRing.stop();
+                int fill = connected || busy ? Ui.SURFACE_HIGH : Ui.PRIMARY;
+                btnConnect.setBackground(Ui.round(this, fill, 12, 0));
             }
-        });
+            if (connected && !searching) Ui.confirm(btnConnect);
+        } else if (searching && searchingRing != null) {
+            searchingRing.start();
+        }
+        connectionPanel.refresh();
     }
 
     // ---------------------------------------------------------------- UI Layout
@@ -245,69 +305,75 @@ public final class MainActivity extends Activity implements Bus.Listener {
 
         // 1. Axiom Top App Bar
         LinearLayout topBar = Ui.row(this);
-        topBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         topBar.setBackgroundColor(Ui.BG);
 
         // Left: Clean Brand Logo & Wordmark
         LinearLayout brandCol = Ui.row(this);
+        brandContainer = brandCol;
         brandCol.setGravity(Gravity.CENTER_VERTICAL);
+        brandCol.setPadding(Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5));
+        brandCol.setBackground(Ui.round(this, Ui.SURFACE, 12, 0));
         brandCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ImageView brandLogo = new ImageView(this);
+        brandLogo = new ImageView(this);
         brandLogo.setImageResource(Ui.isDarkTheme() ? R.drawable.ic_sola_brand : R.drawable.ic_sola_brand_light);
         brandLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         brandLogo.setAdjustViewBounds(true);
+        brandLogo.setContentDescription("SOLA");
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 22));
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 24));
         brandCol.addView(brandLogo, brandLp);
 
         topBar.addView(brandCol);
+        Ui.reveal(brandCol, 40L);
 
         // Spacer to push right actions cleanly to the right
         View spacer = new View(this);
         topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        // Right Actions: Live PPS Pin + Hotspot Button + Connect Button (Uniform 32dp height)
+        // Right Actions: Live PPS Badge + Connect Button + Settings Gear (Old-style compact bar)
         LinearLayout rightActions = Ui.row(this);
+        rightActions.setGravity(Gravity.CENTER_VERTICAL);
 
-        liveBadge = Ui.text(this, conn != null && conn.ready() ? "LIVE" : "OFFLINE", 10, conn != null && conn.ready() ? Ui.POSITIVE : Ui.DIM);
+        liveBadge = Ui.text(this, "OFFLINE", 10, Ui.DIM);
         liveBadge.setTypeface(Typeface.DEFAULT_BOLD);
         liveBadge.setLetterSpacing(0.06f);
         liveBadge.setIncludeFontPadding(false);
         liveBadge.setGravity(Gravity.CENTER);
-        liveBadge.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        liveBadge.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         liveBadge.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 12, 0));
-        LinearLayout.LayoutParams lbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 34));
-        rightActions.addView(liveBadge, lbLp);
-
-        btnHotspot = new ImageView(this);
-        btnHotspot.setImageResource(R.drawable.ic_wifi_tethering);
-        btnHotspot.setColorFilter(Ui.TEXT);
-        btnHotspot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        btnHotspot.setPadding(Ui.dp(this, 8), Ui.dp(this, 7), Ui.dp(this, 8), Ui.dp(this, 7));
-        btnHotspot.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 11, 0));
-        btnHotspot.setOnClickListener(v -> startHotspotDiscovery());
-        LinearLayout.LayoutParams hpLp = new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 34));
-        hpLp.leftMargin = Ui.dp(this, 8);
-        rightActions.addView(btnHotspot, hpLp);
+        liveBadge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        rightActions.addView(liveBadge, new LinearLayout.LayoutParams(-2, Ui.dp(this, 34)));
 
         btnConnect = new Button(this);
-        btnConnect.setText(conn.ready() ? "CONNECTED" : "CONNECT");
-        btnConnect.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        btnConnect.setText("Connect");
+        btnConnect.setAllCaps(false);
+        btnConnect.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
         btnConnect.setTypeface(Typeface.DEFAULT_BOLD);
         btnConnect.setLetterSpacing(0.06f);
         btnConnect.setTextColor(Ui.ACCENT_TEXT);
-        btnConnect.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        connectPlug = getDrawable(R.drawable.ic_connect_plug).mutate();
+        int plugSize = Ui.dp(this, 14);
+        connectPlug.setBounds(0, 0, plugSize, plugSize);
+        connectPlug.setTint(Ui.ACCENT_TEXT);
+        btnConnect.setCompoundDrawablesRelative(connectPlug, null, null, null);
+        btnConnect.setCompoundDrawablePadding(Ui.dp(this, 5));
+        btnConnect.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 11), 0);
         btnConnect.setMinHeight(Ui.dp(this, 34));
         btnConnect.setMinimumHeight(Ui.dp(this, 34));
+        btnConnect.setStateListAnimator(null);
+        btnConnect.setElevation(0);
         btnConnect.setBackground(Ui.round(this, Ui.PRIMARY, 12, 0));
         btnConnect.setOnClickListener(v -> showConnectionDialog());
-        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 34));
-        cpLp.leftMargin = Ui.dp(this, 8);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 34));
+        cpLp.leftMargin = Ui.dp(this, 6);
         rightActions.addView(btnConnect, cpLp);
 
         topBar.addView(rightActions);
         root.addView(topBar);
+        refreshConnection(telemetrySnapshot());
 
         // Divider
         View topDivider = new View(this);
@@ -326,8 +392,8 @@ public final class MainActivity extends Activity implements Bus.Listener {
         LinearLayout bottomNav = Ui.row(this);
         bottomNav.setBackgroundColor(Ui.SURFACE);
         // Added 20dp bottom padding for Android gesture navigation insets
-        bottomNav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 20));
-        bottomNav.setMinimumHeight(Ui.dp(this, 76));
+        bottomNav.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        bottomNav.setMinimumHeight(Ui.dp(this, 64));
 
         for (int i = 0; i < TAB_TITLES.length; i++) {
             final int index = i;
@@ -338,7 +404,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
             // Indicator Pill (pin) container for icon
             LinearLayout pill = Ui.column(this);
             pill.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(Ui.dp(this, 56), Ui.dp(this, 30));
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(Ui.dp(this, 50), Ui.dp(this, 28));
             pill.setLayoutParams(pillLp);
 
             ImageView icon = new ImageView(this);
@@ -348,7 +414,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
 
             TextView label = Ui.text(this, TAB_TITLES[i], 10.5f, Ui.MUTED);
             label.setTypeface(Typeface.DEFAULT_BOLD);
-            label.setSingleLine(true);
+            label.setMaxLines(2);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             label.setGravity(Gravity.CENTER);
             label.setPadding(0, Ui.dp(this, 3), 0, 0);
@@ -356,7 +422,14 @@ public final class MainActivity extends Activity implements Bus.Listener {
             item.addView(pill);
             item.addView(label);
 
-            item.setOnClickListener(v -> selectTab(index));
+            item.setFocusable(true);
+            item.setContentDescription(TAB_TITLES[i]);
+            item.setOnClickListener(v -> {
+                settingsOrigin = -1;
+                returningFromOverviewShortcut = false;
+                tabs[index].onBack();
+                selectTab(index);
+            });
 
             navItemContainers[i] = item;
             navPillContainers[i] = pill;
@@ -373,23 +446,28 @@ public final class MainActivity extends Activity implements Bus.Listener {
     }
 
     private void selectTab(int index) {
-        if (index == currentTab) return;
+        if (index == currentTab || index < 0 || index >= tabs.length) return;
+        int previousTab = currentTab;
         if (currentTab >= 0 && currentTab < tabs.length) {
             tabs[currentTab].onHide();
         }
 
         currentTab = index;
         contentFrame.removeAllViews();
-        contentFrame.addView(tabs[index].view(), new FrameLayout.LayoutParams(
+        View incoming = tabs[index].view();
+        contentFrame.addView(incoming, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (previousTab >= 0) Ui.reveal(incoming, 0L);
 
         // Update Material 3 Navigation Items & Active Indicator Pins
         for (int i = 0; i < TAB_TITLES.length; i++) {
+            navItemContainers[i].setSelected(i == index);
             if (i == index) {
                 // Active: Electric Cyan pill with dark navy/teal icon (Image 2) & Electric Cyan label
                 navPillContainers[i].setBackground(Ui.round(this, Ui.PRIMARY, 16, 0));
                 navIcons[i].setColorFilter(Ui.ACCENT_TEXT);
                 navLabels[i].setTextColor(Ui.PRIMARY);
+                if (i != previousTab) Ui.confirm(navPillContainers[i]);
             } else {
                 // Inactive: Transparent container, muted icon & label
                 navPillContainers[i].setBackground(null);
@@ -401,194 +479,196 @@ public final class MainActivity extends Activity implements Bus.Listener {
         tabs[index].onShow();
     }
 
-    // ------------------------------------------------------------ Connection Dialog
-
-    private void showConnectionDialog() {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        LinearLayout dialogView = Ui.card(this, 20);
-        dialogView.setBackground(Ui.round(this, Ui.SURFACE, 24, 0));
-
-        TextView dTitle = Ui.text(this, "Connect to Scooter", 18, Ui.TEXT);
-        dTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        dialogView.addView(dTitle);
-
-        TextView dDesc = Ui.text(this, "Enter scooter IP address or use 1-tap mobile hotspot auto-discovery.", 12, Ui.MUTED);
-        dDesc.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 16));
-        dialogView.addView(dDesc);
-
-        // Material 3 Input Bar with Search Icon
-        LinearLayout inputBar = Ui.row(this);
-        inputBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 4), Ui.dp(this, 14), Ui.dp(this, 4));
-        inputBar.setBackground(Ui.round(this, Ui.SURFACE_HIGH, 16, 0));
-
-        ImageView wifiIcon = new ImageView(this);
-        wifiIcon.setImageResource(R.drawable.ic_wifi_tethering);
-        wifiIcon.setColorFilter(Ui.MUTED);
-        LinearLayout.LayoutParams wip = new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20));
-        wip.rightMargin = Ui.dp(this, 10);
-        inputBar.addView(wifiIcon, wip);
-
-        EditText etIp = new EditText(this);
-        etIp.setText(currentAddress);
-        etIp.setHint("scooter IP (e.g. 192.168.1.96)");
-        etIp.setHintTextColor(Ui.MUTED);
-        etIp.setTextColor(Ui.TEXT);
-        etIp.setTextSize(14);
-        etIp.setSingleLine(true);
-        etIp.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        etIp.setBackground(null);
-        inputBar.addView(etIp, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        dialogView.addView(inputBar);
-
-        // Action Buttons Row
-        LinearLayout actions = Ui.row(this);
-        actions.setPadding(0, Ui.dp(this, 20), 0, 0);
-
-        Button btnScan = Ui.button(this, "Scan Hotspot", null);
-        btnScan.setTextColor(Ui.PRIMARY);
-        btnScan.setBackground(Ui.round(this, Ui.alpha(Ui.PRIMARY, 0x22), 12, 0));
-
-        Button btnDoConnect = Ui.accent(this, "Connect", null);
-
-        actions.addView(btnScan, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        View space = new View(this);
-        space.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 10), 1));
-        actions.addView(space);
-        actions.addView(btnDoConnect, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        dialogView.addView(actions);
-
-        builder.setView(dialogView);
-        AlertDialog dialog = builder.create();
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        }
-
-        btnScan.setOnClickListener(v -> {
-            dialog.dismiss();
-            startHotspotDiscovery();
-        });
-
-        btnDoConnect.setOnClickListener(v -> {
-            String typed = etIp.getText().toString().trim();
-            if (!typed.isEmpty()) {
-                currentAddress = typed;
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString(KEY_ADDRESS, typed).apply();
-                dialog.dismiss();
-                initiateConnection(typed);
-            }
-        });
-
-        dialog.show();
+    void showCellSpread() {
+        returningFromOverviewShortcut = true;
+        selectTab(DIAGNOSTICS);
+        ((DiagnosticsTab) tabs[DIAGNOSTICS]).openCellSpread();
     }
 
-    // ------------------------------------------------------------ Method 1: Hotspot Discovery
+    void showMotorOutput() {
+        returningFromOverviewShortcut = true;
+        selectTab(DIAGNOSTICS);
+        ((DiagnosticsTab) tabs[DIAGNOSTICS]).openMotorOutput();
+    }
 
-    private void startHotspotDiscovery() {
-        btnHotspot.setEnabled(false);
-        Toast.makeText(this, "Scanning mobile hotspot on port 50005...", Toast.LENGTH_SHORT).show();
+    void showConnectionDialog() {
+        connectionPanel.show();
+    }
 
-        HotspotScanner.discoverScooter(new HotspotScanner.ScanCallback() {
-            @Override
-            public void onProgress(int scanned, int total) {}
+    String savedAddress() { return currentAddress; }
+    boolean isConnecting() { return connecting || connectionPanel != null && connectionPanel.isSearching(); }
+    VehicleInfo vehicleInfo() { return currentVehicleInfo; }
+    Live.Snapshot telemetrySnapshot() { return bus.snapshot(); }
+    String canState() { return bus.state(); }
 
-            @Override
-            public void onFound(String ipAddress) {
-                ui.post(() -> {
-                    currentAddress = ipAddress;
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putString(KEY_ADDRESS, ipAddress).apply();
-                    Toast.makeText(MainActivity.this, "Found Scooter: " + ipAddress + "! Connecting...", Toast.LENGTH_LONG).show();
-                    initiateConnection(ipAddress);
-                });
-            }
+    void connectionSearchChanged() {
+        refreshConnection(bus.snapshot());
+    }
 
-            @Override
-            public void onComplete(boolean found) {
-                ui.post(() -> {
-                    btnHotspot.setEnabled(true);
-                    if (!found) {
-                        Toast.makeText(MainActivity.this, "Scooter not detected on hotspot subnet.", Toast.LENGTH_SHORT).show();
+    void cancelConnect() {
+        afterWifiPermission = null;
+        connectionAttempt++;
+        connecting = false;
+        refreshConnection(telemetrySnapshot());
+    }
+
+    void disconnectScooter() {
+        cancelConnect();
+        currentVehicleInfo = null;
+        conn.clear();
+        bus.reset();
+        refreshConnection(telemetrySnapshot());
+    }
+
+    void connectScooter(String address) {
+        connectScooter(address, false);
+    }
+
+    void connectFoundScooter(String address) {
+        connectScooter(address, true);
+    }
+
+    private void connectScooter(String address, boolean requireIdentity) {
+        if (connecting || conn.ready()) return;
+        connecting = true;
+        final int attempt = ++connectionAttempt;
+        refreshConnection(telemetrySnapshot());
+        new Thread(() -> {
+            try {
+                Net.Result result = Net.connect(getApplicationContext(), address, 4000);
+                VehicleInfo initial = probeIdentity(result.rpc);
+                if (requireIdentity && !initial.loaded) {
+                    result.rpc.close();
+                    throw new IllegalStateException("Address found, but the scooter did not identify itself. Check the address and tap Connect.");
+                }
+                runOnUiThread(() -> {
+                    if (attempt != connectionAttempt || isDestroyed()) {
+                        new Thread(result.rpc::close, "sola-close").start();
+                        return;
                     }
+                    installConnection(result, initial, address);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (attempt != connectionAttempt || isDestroyed()) return;
+                    connecting = false;
+                    connectionPanel.showOutcome(e.getMessage() == null ? "Could not connect to scooter." : e.getMessage());
+                    refreshConnection(bus.snapshot());
                 });
             }
-        });
+        }, "sola-connect").start();
     }
 
-    // ------------------------------------------------------------ Connection Execution
-
-    private void initiateConnection(String ip) {
-        if (!Addr.isIpv4(ip) && !ip.contains(":")) {
-            Toast.makeText(this, "Invalid IPv4 address format", Toast.LENGTH_SHORT).show();
+    void withWifiLookupPermission(Runnable ready) {
+        android.content.Context context = getApplicationContext();
+        String permission = Build.VERSION.SDK_INT >= 33
+                ? android.Manifest.permission.NEARBY_WIFI_DEVICES
+                : android.Manifest.permission.ACCESS_FINE_LOCATION;
+        if (!Net.hasWifiConnection(context) || checkSelfPermission(permission)
+                == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            ready.run();
             return;
         }
-
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-                != PackageManager.PERMISSION_GRANTED) {
-            pendingAddress = ip;
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, REQ_LOCATION);
-            return;
+        afterWifiPermission = ready;
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{android.Manifest.permission.NEARBY_WIFI_DEVICES},
+                    WIFI_LOOKUP_PERMISSION);
+        } else {
+            requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION}, WIFI_LOOKUP_PERMISSION);
         }
-
-        doConnect(ip);
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQ_LOCATION && pendingAddress != null) {
-            String ip = pendingAddress;
-            pendingAddress = null;
-            doConnect(ip);
-        }
+        if (requestCode != WIFI_LOOKUP_PERMISSION) return;
+        Runnable ready = afterWifiPermission;
+        afterWifiPermission = null;
+        if (ready != null) ready.run();
     }
 
-    private void doConnect(String target) {
-        btnConnect.setEnabled(false);
-        btnConnect.setText("CONNECTING...");
-
+    void tryKnownScooter(java.util.function.BooleanSupplier searching, Runnable fallback) {
+        android.content.Context context = getApplicationContext();
+        String saved = currentAddress;
         new Thread(() -> {
-            try {
-                Net.Result result = Net.connect(getApplicationContext(), target, 4000);
-                conn.install(result.rpc, result.target, result.ipv6, result.note);
-                bus.start();
-
-                // Immediately read vehicle facts for hardware identification
-                dev.sola.core.VehicleInfo vInfo = null;
+            String hotspot = Net.connectedHotspotAddress(context);
+            java.util.Set<String> candidates = new java.util.LinkedHashSet<>(java.util.Arrays.asList(saved, hotspot));
+            for (String candidate : candidates) {
+                if (!searching.getAsBoolean()) return;
+                if (candidate == null || candidate.isEmpty()) continue;
                 try {
-                    vInfo = dev.sola.core.VehicleInfo.load(result.rpc);
-                } catch (Exception ignored) {}
-                final dev.sola.core.VehicleInfo finalInfo = vInfo;
-                currentVehicleInfo = finalInfo;
-
-                runOnUiThread(() -> {
-                    btnConnect.setEnabled(true);
-                    btnConnect.setText("CONNECTED");
-                    Toast.makeText(MainActivity.this, "Connected: " + result.target, Toast.LENGTH_SHORT).show();
-                    if (currentTab >= 0) {
-                        tabs[currentTab].onHide();
-                        tabs[currentTab].onShow();
+                    Net.Result result = Net.connect(context, candidate, 1500);
+                    VehicleInfo identity = probeIdentity(result.rpc);
+                    if (!identity.loaded) {
+                        result.rpc.close();
+                        continue;
                     }
-                });
-
-                // Defer telemetry sync briefly so CAN stream has time to populate faults, BMS FW, and live odo
-                new Thread(() -> {
-                    try {
-                        Thread.sleep(3500);
-                    } catch (InterruptedException ignored) {}
-                    Live.Snapshot initialSnap = (bus != null) ? bus.snapshot() : null;
-                    DiagnosticSync.syncNow(MainActivity.this, initialSnap, finalInfo, null);
-                }, "sola-telemetry-connect").start();
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    btnConnect.setEnabled(true);
-                    btnConnect.setText("CONNECT");
-                    Toast.makeText(MainActivity.this, "Connection failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
+                    runOnUiThread(() -> {
+                        if (!searching.getAsBoolean() || isDestroyed() || conn.ready() || connecting) {
+                            new Thread(result.rpc::close, "sola-close").start();
+                            return;
+                        }
+                        connectionPanel.discoveryConnected();
+                        installConnection(result, identity, candidate);
+                    });
+                    return;
+                } catch (RuntimeException ignored) {
+                    // Continue through the other connection methods.
+                }
             }
-        }, "sola-connect").start();
+            runOnUiThread(() -> {
+                if (searching.getAsBoolean() && !isDestroyed()) fallback.run();
+            });
+        }, "sola-find-scooter").start();
+    }
+
+    private void installConnection(Net.Result result, VehicleInfo initial, String address) {
+        connecting = false;
+        currentVehicleInfo = initial;
+        conn.install(result.rpc, result.target, result.ipv6, result.note);
+        if (initial.loaded) rememberAddress(address);
+        bus.start();
+        connectionPanel.close();
+        refreshConnection(bus.snapshot());
+        if (currentTab == OVERVIEW && tabs[OVERVIEW] instanceof VehicleTab) ((VehicleTab) tabs[OVERVIEW]).onTick(bus.snapshot());
+        loadVehicleDetails(result.rpc, address);
+    }
+
+    private void rememberAddress(String address) {
+        currentAddress = address;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_ADDRESS, address).apply();
+    }
+
+    private VehicleInfo probeIdentity(Rpc rpc) {
+        VehicleInfo info = new VehicleInfo();
+        try {
+            info.vin = VehicleInfo.vinFromManifest(rpc.vehicleIdentifiers(1800));
+            info.vinIdentity = VinDecoder.decode(info.vin);
+        } catch (RuntimeException ignored) {}
+        try {
+            Msg.Response response = rpc.swVersion(1800);
+            if (response.ok()) info.moveOs = VehicleInfo.swLine(response);
+        } catch (RuntimeException ignored) {}
+        info.loaded = info.vin.matches("[A-HJ-NPR-Z0-9]{17}") || !info.moveOs.isEmpty();
+        return info;
+    }
+
+    private void loadVehicleDetails(Rpc target, String address) {
+        conn.run(rpc -> rpc == target ? VehicleInfo.load(rpc) : null, (info, error) -> {
+            if (isDestroyed() || conn.rpc() != target || info == null || !info.loaded) return;
+            if (info.vin.isEmpty() && currentVehicleInfo != null) {
+                info.vin = currentVehicleInfo.vin;
+                info.vinIdentity = currentVehicleInfo.vinIdentity;
+            }
+            if (info.moveOs.isEmpty() && currentVehicleInfo != null) info.moveOs = currentVehicleInfo.moveOs;
+            currentVehicleInfo = info;
+            if (info.vin.matches("[A-HJ-NPR-Z0-9]{17}") || !info.moveOs.isEmpty()) {
+                rememberAddress(address);
+            }
+            refreshConnection(bus.snapshot());
+            if (currentTab == OVERVIEW && tabs[OVERVIEW] instanceof VehicleTab) ((VehicleTab) tabs[OVERVIEW]).onTick(bus.snapshot());
+        });
     }
 
     void report(String text, int color) {
@@ -596,11 +676,118 @@ public final class MainActivity extends Activity implements Bus.Listener {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == ScreenshotTab.SAVE_REQUEST) {
+            ((DeveloperTab) tabs[DEVELOPER]).screenshotSaved(resultCode == RESULT_OK,
+                    data == null ? null : data.getData());
+        }
+    }
+
+    @Override
     public void onBackPressed() {
-        if (currentTab > 0) {
-            selectTab(0);
+        if (settingsOrigin >= 0) {
+            int origin = settingsOrigin;
+            settingsOrigin = -1;
+            tabs[DEVELOPER].onBack();
+            selectTab(origin);
+            return;
+        }
+        if (currentTab == DIAGNOSTICS && returningFromOverviewShortcut) {
+            returningFromOverviewShortcut = false;
+            tabs[DIAGNOSTICS].onBack();
+            selectTab(OVERVIEW);
+            return;
+        }
+        if (currentTab >= 0 && tabs[currentTab].onBack()) return;
+        if (currentTab > OVERVIEW) {
+            selectTab(OVERVIEW);
         } else {
             moveTaskToBack(true);
         }
+    }
+
+    /** Animated glowing outline ring around the top-bar Searching button. */
+    private static final class SearchingOutlineDrawable extends Drawable {
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Matrix matrix = new Matrix();
+        private final float radius;
+        private final float strokeWidth;
+        private final ValueAnimator spin = ValueAnimator.ofFloat(0f, 360f);
+        private SweepGradient gradient;
+        private int lastPrimary;
+        private float lastCx = Float.NaN;
+        private float lastCy = Float.NaN;
+
+        SearchingOutlineDrawable(Context ctx) {
+            radius = Ui.dp(ctx, 12);
+            strokeWidth = Math.max(2f, Ui.dp(ctx, 2));
+            fillPaint.setStyle(Paint.Style.FILL);
+            trackPaint.setStyle(Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(strokeWidth);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(strokeWidth);
+            ringPaint.setStrokeCap(Paint.Cap.ROUND);
+
+            spin.setDuration(1100);
+            spin.setRepeatCount(ValueAnimator.INFINITE);
+            spin.setRepeatMode(ValueAnimator.RESTART);
+            spin.setInterpolator(new LinearInterpolator());
+            spin.addUpdateListener(a -> invalidateSelf());
+        }
+
+        void start() {
+            if (ValueAnimator.areAnimatorsEnabled() && !spin.isRunning()) spin.start();
+        }
+
+        void stop() {
+            if (spin.isRunning()) spin.cancel();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            if (b.isEmpty()) return;
+            float half = strokeWidth * 0.5f;
+            rect.set(b.left + half, b.top + half, b.right - half, b.bottom - half);
+
+            fillPaint.setColor(Ui.SURFACE_HIGH);
+            canvas.drawRoundRect(rect, radius, radius, fillPaint);
+
+            trackPaint.setColor(Ui.alpha(Ui.PRIMARY, 0x33));
+            canvas.drawRoundRect(rect, radius, radius, trackPaint);
+
+            float cx = b.exactCenterX();
+            float cy = b.exactCenterY();
+            if (gradient == null || lastPrimary != Ui.PRIMARY || lastCx != cx || lastCy != cy) {
+                lastPrimary = Ui.PRIMARY;
+                lastCx = cx;
+                lastCy = cy;
+                gradient = new SweepGradient(cx, cy,
+                        new int[]{Color.TRANSPARENT, Ui.alpha(Ui.PRIMARY, 0x44), Ui.PRIMARY, Ui.PRIMARY, Color.TRANSPARENT},
+                        new float[]{0f, 0.50f, 0.80f, 0.94f, 1f});
+            }
+            float angle = spin.isRunning() ? (float) spin.getAnimatedValue() : 0f;
+            matrix.setRotate(angle, cx, cy);
+            gradient.setLocalMatrix(matrix);
+            ringPaint.setShader(gradient);
+            canvas.drawRoundRect(rect, radius, radius, ringPaint);
+        }
+
+        @Override public void setAlpha(int alpha) {
+            fillPaint.setAlpha(alpha);
+            trackPaint.setAlpha(alpha);
+            ringPaint.setAlpha(alpha);
+        }
+
+        @Override public void setColorFilter(ColorFilter colorFilter) {
+            fillPaint.setColorFilter(colorFilter);
+            ringPaint.setColorFilter(colorFilter);
+        }
+
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
     }
 }

@@ -60,6 +60,7 @@ public final class VehicleInfo {
             Pattern.compile("^(\\d{2})BH(\\d{1,4})([A-Z]{1,2})$");
 
     public String vin = "";
+    public VinDecoder.Identity vinIdentity;
     public String model = "";
     public String generation = "";
     public String batteryVariant = "";
@@ -89,6 +90,7 @@ public final class VehicleInfo {
         } catch (RuntimeException ignored) {
             // leave empty
         }
+        info.vinIdentity = VinDecoder.decode(info.vin);
 
         try {
             info.moveOs = swLine(rpc.swVersion(READ_TIMEOUT_MS));

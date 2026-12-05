@@ -1,20 +1,10 @@
 package dev.sola;
 
-import android.app.AlertDialog;
-import android.graphics.Typeface;
-import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/**
- * Axiom-styled MoveOS System Settings & Dash Intent Launcher.
- * Features clean sub-cards, uniform 34dp buttons with 10dp radius,
- * zero button shadows, and hierarchical typography.
- * Zero emojis.
- */
+/** Shortcuts for the scooter display. */
 public final class SettingsTab implements Tab {
 
     private static final String[][] INTENTS = {
@@ -45,115 +35,48 @@ public final class SettingsTab implements Tab {
         this.conn = conn;
         this.body = Ui.column(activity);
 
-        // 1. Dash Lifecycle Sub-card
-        LinearLayout dashCard = Ui.column(activity);
-        dashCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        dashCard.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-
-        TextView tvDashTitle = Ui.text(activity, "Dash Display & Diagnostics", 13.5f, Ui.TEXT);
-        tvDashTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        dashCard.addView(tvDashTitle);
-
-        TextView tvDashSub = Ui.text(activity,
-                "Send HOME keyevent, force-restart HMI client, or launch native service APK.", 11.5f, Ui.MUTED);
-        tvDashSub.setLineSpacing(0, 1.25f);
-        tvDashSub.setPadding(0, Ui.dp(activity, 2), 0, Ui.dp(activity, 10));
-        dashCard.addView(tvDashSub);
-
-        // Row 1: Back to Dash + Restart Dash
-        LinearLayout r1 = Ui.row(activity);
-        Button btnHome = Ui.button(activity, "Back to Dash", v -> run(
-                "input keyevent 3", "HOME sent. Dash is active."));
-        btnHome.setMinHeight(Ui.dp(activity, 34));
-        btnHome.setMinimumHeight(Ui.dp(activity, 34));
-        btnHome.setTextSize(10.5f);
-        btnHome.setTypeface(Typeface.DEFAULT_BOLD);
-
-        Button btnRestart = Ui.button(activity, "Restart Dash", v -> confirmRestart());
-        btnRestart.setMinHeight(Ui.dp(activity, 34));
-        btnRestart.setMinimumHeight(Ui.dp(activity, 34));
-        btnRestart.setTextSize(10.5f);
-        btnRestart.setTypeface(Typeface.DEFAULT_BOLD);
-
-        r1.addView(btnHome, new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f));
-        LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f);
-        g1.leftMargin = Ui.dp(activity, 8);
-        r1.addView(btnRestart, g1);
-        dashCard.addView(r1);
-
-        // Row 2: Launch Diagnostic App
-        Button btnDiag = Ui.accent(activity, "Launch Factory Diagnostic App", v -> run(
-                "am start -n " + DIAG, "Opened MoveOS service app."));
-        btnDiag.setMinHeight(Ui.dp(activity, 34));
-        btnDiag.setMinimumHeight(Ui.dp(activity, 34));
-        btnDiag.setTextSize(11);
-        btnDiag.setTypeface(Typeface.DEFAULT_BOLD);
-
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 34));
-        dLp.topMargin = Ui.dp(activity, 8);
-        dashCard.addView(btnDiag, dLp);
-
-        body.addView(dashCard);
-
-        addSpace(body, 10);
-
-        // 2. Android Settings Sub-card
-        LinearLayout setCard = Ui.column(activity);
-        setCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        setCard.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-
-        TextView tvSetTitle = Ui.text(activity, "MoveOS Android Intent Launcher", 13.5f, Ui.TEXT);
-        tvSetTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        setCard.addView(tvSetTitle);
-
-        TextView tvSetSub = Ui.text(activity,
-                "Launches system settings activities directly on the scooter dash display.", 11.5f, Ui.MUTED);
-        tvSetSub.setLineSpacing(0, 1.25f);
-        tvSetSub.setPadding(0, Ui.dp(activity, 2), 0, Ui.dp(activity, 10));
-        setCard.addView(tvSetSub);
-
-        for (int i = 0; i < INTENTS.length; i += 2) {
-            LinearLayout row = Ui.row(activity);
-            row.addView(intentButton(INTENTS[i][0], INTENTS[i][1]), new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f));
-            if (i + 1 < INTENTS.length) {
-                LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f);
-                gap2.leftMargin = Ui.dp(activity, 8);
-                row.addView(intentButton(INTENTS[i + 1][0], INTENTS[i + 1][1]), gap2);
-            } else {
-                row.addView(new View(activity), new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f));
-            }
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 34));
-            if (i > 0) rLp.topMargin = Ui.dp(activity, 8);
-            setCard.addView(row, rLp);
-        }
-
-        body.addView(setCard);
-
-        // Feedback / Result Console
-        result = Ui.text(activity, "", 11, Ui.DIM);
-        result.setTypeface(Typeface.MONOSPACE);
-        result.setPadding(Ui.dp(activity, 2), Ui.dp(activity, 8), Ui.dp(activity, 2), 0);
+        Ui.RouteGroup dash = group("Dashboard");
+        dash.link(R.drawable.ic_dashboard_grid, "Back to dashboard", "", () -> run("input keyevent 3", "Dashboard opened."));
+        dash.link(R.drawable.ic_restart_alt, "Restart dashboard", "", this::confirmRestart);
+        dash.link(R.drawable.ic_factory_wrench, "Open factory diagnostics", "",
+                () -> run("am start -n " + DIAG, "Diagnostics opened."));
+        result = Ui.note(activity, "");
+        result.setVisibility(View.GONE);
         body.addView(result);
+
+        Ui.RouteGroup connectivity = group("Connectivity");
+        setting(connectivity, 1, R.drawable.ic_wifi);
+        setting(connectivity, 2, R.drawable.ic_khola_bluetooth);
+        Ui.RouteGroup display = group("Display & sound");
+        setting(display, 4, R.drawable.ic_brightness_6);
+        setting(display, 5, R.drawable.ic_media_volume_up);
+        Ui.RouteGroup system = group("Apps & system");
+        setting(system, 3, R.drawable.ic_dashboard_grid);
+        setting(system, 6, R.drawable.battery_android_full_24);
+        setting(system, 7, R.drawable.ic_storage);
+        setting(system, 8, R.drawable.ic_info);
+        setting(system, 11, R.drawable.ic_schedule);
+        system.link(R.drawable.ic_khola_settings, "Open all scooter settings", "",
+                () -> run("am start -a " + INTENTS[0][1], "Settings opened."));
+        Ui.RouteGroup privacy = group("Privacy & notifications");
+        setting(privacy, 10, R.drawable.ic_location_on);
+        setting(privacy, 9, R.drawable.ic_notifications);
     }
 
-    private void addSpace(LinearLayout parent, int dp) {
-        View spacer = new View(activity);
-        parent.addView(spacer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, dp)));
+    private Ui.RouteGroup group(String name) {
+        if (body.getChildCount() > 0) body.addView(Ui.space(activity, 8));
+        Ui.RouteGroup group = new Ui.RouteGroup(activity, name);
+        body.addView(group);
+        return group;
     }
 
-    private Button intentButton(String label, String action) {
-        Button b = Ui.button(activity, label, v -> run("am start -a " + action, "Opened " + label + "."));
-        b.setMinHeight(Ui.dp(activity, 34));
-        b.setMinimumHeight(Ui.dp(activity, 34));
-        b.setTextSize(10.5f);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        return b;
+    private void setting(Ui.RouteGroup group, int index, int icon) {
+        String label = INTENTS[index][0];
+        group.link(icon, label, "", () -> run("am start -a " + INTENTS[index][1], label + " opened."));
     }
 
     private void confirmRestart() {
-        new AlertDialog.Builder(activity)
+        Ui.dialog(activity)
                 .setTitle("Restart Dash Client?")
                 .setMessage("This force-stops com.olaelectric.hmiclient and relaunches it. "
                         + "The screen goes blank for a few seconds. Do not execute while riding.")
@@ -163,6 +86,7 @@ public final class SettingsTab implements Tab {
     }
 
     private void restartDash() {
+        result.setVisibility(View.VISIBLE);
         result.setText("Restarting the dash ...");
         result.setTextColor(Ui.DIM);
         conn.run(rpc -> {
@@ -184,10 +108,12 @@ public final class SettingsTab implements Tab {
     }
 
     private void run(String command, String successMessage) {
-        result.setText("Executing: " + command);
+        result.setVisibility(View.VISIBLE);
+        result.setText("Sending request…");
         result.setTextColor(Ui.DIM);
         conn.run(rpc -> {
-            rpc.exec(command, 10_000);
+            dev.sola.core.Msg.Response response = rpc.exec(command, 10_000);
+            if (!response.ok()) throw new IllegalStateException(response.message);
             return successMessage;
         }, (value, error) -> {
             if (error != null) {

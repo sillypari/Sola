@@ -26,6 +26,10 @@ import dev.sola.core.Live;
  */
 public final class CanReader {
 
+    private volatile boolean demo;
+
+    boolean isDemo() { return demo; }
+
     private static final String TAG = "SolaHud:CanReader";
 
     public interface Listener {
@@ -86,6 +90,7 @@ public final class CanReader {
         if (socketCanAvailable) {
             readCandumpStream();
         } else {
+            demo = true;
             Log.i(TAG, "SocketCAN vcan0 not reachable; starting mock telemetry stream for demonstration.");
             runSimulationLoop();
         }
@@ -243,10 +248,11 @@ public final class CanReader {
             s.imbalanceV = deltaV / 1000.0;
             s.cellMinV = cellBase;
             s.cellMaxV = cellBase + s.imbalanceV;
+            s.lastFrameMs = System.currentTimeMillis();
             for (int i = 0; i < 14; i++) {
                 s.cells[i] = cellBase + (i * s.imbalanceV / 13.0);
+                s.cellAt[i] = s.lastFrameMs;
             }
-            s.lastFrameMs = System.currentTimeMillis();
 
             if (chargeCapEnabled && s.charging == 1 && s.soc >= 80.0) {
                 Log.i(TAG, "SIM: 80% Charge Cap reached, simulated charge stop.");

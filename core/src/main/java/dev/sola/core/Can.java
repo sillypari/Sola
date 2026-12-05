@@ -25,7 +25,7 @@ public final class Can {
     public static final int ID_PACK_TEMPS_5_6 = 0x1A7;
     public static final int ID_AUX = 0x1A8;
     public static final int ID_CELLS_9_12 = 0x1A9;
-    public static final int ID_CELLS_13_16 = 0x1AA;
+    public static final int ID_CELLS_13_14 = 0x1AA;
 
     // Motor and controller
     public static final int ID_MOTOR = 0x313;
@@ -39,7 +39,7 @@ public final class Can {
     public static final int[] BATTERY_IDS = {
             ID_SOC, ID_CURRENT, ID_VOLTAGE, ID_TEMP, ID_CELL_LIMITS,
             ID_PACK_TEMPS, ID_CELLS_1_4, ID_CELLS_5_8, ID_PACK_TEMPS_5_6,
-            ID_AUX, ID_CELLS_9_12, ID_CELLS_13_16,
+            ID_AUX, ID_CELLS_9_12, ID_CELLS_13_14,
             ID_MOTOR, ID_DISPLAY, ID_ODOMETER, ID_SAFETY
     };
 
@@ -59,6 +59,10 @@ public final class Can {
             this.data = data;
         }
 
+        public int payloadLength() {
+            return data == null || dlc < 0 || dlc > 8 ? 0 : Math.min(dlc, data.length);
+        }
+
         public static Frame parse(byte[] raw) {
             if (raw == null || raw.length < 16) {
                 return null;
@@ -69,9 +73,7 @@ public final class Can {
                     | ((raw[1] & 0xFF) << 8) | (raw[0] & 0xFF);
             int id = (be >= 0 && be <= 0x1FFFFFFF) ? be : le;
             int dlc = raw[4] & 0xFF;
-            if (dlc < 0 || dlc > 8) {
-                dlc = 8;
-            }
+            if (dlc > 8) return null;
             byte[] data = new byte[8];
             System.arraycopy(raw, 8, data, 0, Math.min(8, Math.max(0, raw.length - 8)));
             return new Frame(id, dlc, data);
@@ -158,7 +160,7 @@ public final class Can {
         public double motorTemp = Double.NaN;
         public double odoMeters = Double.NaN;
         public final double[] packTemps = new double[6];
-        public final double[] cells = new double[16];
+        public final double[] cells = new double[14];
         public int fallDetection = -1;
         public int towTheft = -1;
         public int regen = -1;
@@ -224,8 +226,10 @@ public final class Can {
                 case ID_CELLS_9_12:
                     cellsInto(d, 8);
                     break;
-                case ID_CELLS_13_16:
-                    cellsInto(d, 12);
+                case ID_CELLS_13_14:
+                    // 0x1AA contains cell 13, cell 14, then Cell_Voltage_Avg_1_4.
+                    // The third word is not a fifteenth cell.
+                    cellsInto(d, 12, 2);
                     break;
                 case ID_MOTOR:
                     rpm = le16(d, 0);
@@ -251,7 +255,11 @@ public final class Can {
         }
 
         private void cellsInto(byte[] d, int base) {
-            for (int i = 0; i < 4; i++) {
+            cellsInto(d, base, 4);
+        }
+
+        private void cellsInto(byte[] d, int base, int count) {
+            for (int i = 0; i < count && base + i < cells.length; i++) {
                 cells[base + i] = le16(d, i * 2);
             }
         }

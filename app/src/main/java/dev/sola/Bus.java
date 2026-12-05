@@ -13,13 +13,17 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 import dev.sola.core.Can;
 import dev.sola.core.CanRecorder;
 import dev.sola.core.Dbc;
+import dev.sola.core.DtcReport;
 import dev.sola.core.Faults;
 import dev.sola.core.Live;
+import dev.sola.core.Msg;
 import dev.sola.core.Rpc;
+import dev.sola.core.UdsClient;
 
 /**
  * One CAN stream for the whole app.
@@ -46,6 +50,11 @@ public final class Bus {
         void onTick(Live.Snapshot snapshot);
     }
 
+    /** Called synchronously on the gRPC receiver thread for every raw CAN frame. */
+    public interface FrameObserver {
+        void onFrame(Can.Frame frame);
+    }
+
     private static final long TICK_MS = 100;
 
     /** Wait this long before opening a new stream after the old one ended. */
@@ -57,18 +66,23 @@ public final class Bus {
      * it to end is not enough.
      */
     private static final long SILENCE_MS = 15000;
+    private static final long RESUME_GRACE_MS = 1600;
+    private static final long STALE_ON_RESUME_MS = 5000;
 
     private final Context context;
     private final Conn conn;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final List<FrameObserver> frameObservers = new CopyOnWriteArrayList<>();
     private final CanRecorder recorder = new CanRecorder();
 
     private volatile Live live;
     private volatile Rpc.Cancel cancel;
     private volatile Rpc streamedOn;
+    private Rpc telemetryOwner;
     private volatile String state = "idle";
     private volatile boolean running;
+    private volatile boolean foreground;
     private volatile boolean loading;
 
     /**
@@ -78,66 +92,49 @@ public final class Bus {
     private volatile long retryAt;
 
     /** Bumped every time a stream is opened or closed, so old callbacks are ignored. */
-    private int generation;
+    private volatile int generation;
 
     /** When the current stream was opened; used to retry if no frame ever arrives. */
     private volatile long openedAt;
 
     private final Set<String> simulated = new LinkedHashSet<>();
-    private final java.util.concurrent.ExecutorService diagExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
-    private final AtomicBoolean diagInFlight = new AtomicBoolean(false);
-    private volatile boolean extendedUdsMode = false;
+    private final java.util.concurrent.ExecutorService wakeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final AtomicBoolean wakeInFlight = new AtomicBoolean(false);
+    private final Object diagnosticTraffic = new Object();
+    private volatile boolean wakeAssistEnabled;
+    private volatile boolean udsPaused = false;
 
-    private final Runnable udsWakeAndKeepAlive = new Runnable() {
+    private final Runnable wakeAssist = new Runnable() {
         @Override
         public void run() {
-            if (!running) return;
+            if (!running || !foreground) return;
             final Rpc rpc = conn.rpc();
-            if (rpc != null && conn.ready()) {
+            if (wakeAssistEnabled && rpc != null && conn.ready() && !udsPaused) {
                 long now = System.currentTimeMillis();
                 Live l = live;
                 Live.Snapshot snap = l == null ? null : l.snapshot();
                 final boolean isQuiet = snap == null || snap.pps <= 5 || (snap.lastFrameMs > 0 && now - snap.lastFrameMs > 3000);
 
-                if (diagInFlight.compareAndSet(false, true)) {
-                    diagExecutor.submit(() -> {
+                if (isQuiet && wakeInFlight.compareAndSet(false, true)) {
+                    wakeExecutor.submit(() -> {
                         try {
-                            if (extendedUdsMode) {
-                                if (isQuiet) {
-                                    // Full UDS Diagnostic Session & Battery Polling (Earlier proven implementation)
-                                    // 1. CAN NM Wakeup Frame (0x003)
-                                    // 2. VCU (0x786) & BMS (0x78E) Extended Diagnostic Session (10 03)
-                                    // 3. Tester Present Keep-Alive (3E 80)
-                                    // 4. Poll Battery Information 1 (22 E1 00), Battery Status (22 E1 03), Contactor Voltage (22 E3 01)
-                                    rpc.shell("cansend vcan0 003#0100000000000000; "
-                                            + "cansend vcan0 786#0210030000000000; "
-                                            + "cansend vcan0 78E#0210030000000000; "
-                                            + "cansend vcan0 78E#023E800000000000; "
-                                            + "cansend vcan0 786#023E800000000000; "
-                                            + "cansend vcan0 78E#0322E10000000000; "
-                                            + "cansend vcan0 78E#0322E10300000000; "
-                                            + "cansend vcan0 78E#0322E30100000000", 3000);
-                                } else {
-                                    // Scooter is awake and broadcasting: send lightweight Tester Present keep-alive
-                                    rpc.shell("cansend vcan0 786#023E800000000000; cansend vcan0 78E#023E800000000000", 2000);
-                                }
-                            } else {
-                                // In Normal (Passive) Mode: Non-intrusive CAN Network Management (NM) wakeup only.
-                                // Wakes up physical bus transceivers without issuing UDS 0x10 0x03 to BMS,
-                                // allowing high-voltage charging to proceed completely uninterrupted.
-                                if (isQuiet) {
-                                    rpc.shell("cansend vcan0 003#0100000000000000", 2000);
-                                }
+                            synchronized (diagnosticTraffic) {
+                                if (!running || !foreground || conn.rpc() != rpc || udsPaused) return;
+                                // Wake assist is deliberately limited to CAN network management.
+                                // UDS sessions, Tester Present, DID polling and ECU commands are
+                                // owned only by the explicit action that requested them.
+                                rpc.writeCanFrame(0x003,
+                                        new byte[]{1, 0, 0, 0, 0, 0, 0, 0}, 1500);
                             }
                         } catch (Exception ignored) {
                         } finally {
-                            diagInFlight.set(false);
+                            wakeInFlight.set(false);
                         }
                     });
                 }
             }
-            if (running) {
-                ui.postDelayed(this, 3000);
+            if (running && foreground) {
+                ui.postDelayed(this, 5000);
             }
         }
     };
@@ -146,15 +143,96 @@ public final class Bus {
         this.context = context.getApplicationContext();
         this.conn = conn;
         android.content.SharedPreferences prefs = context.getSharedPreferences("sola_can_mode", Context.MODE_PRIVATE);
-        this.extendedUdsMode = "uds".equalsIgnoreCase(prefs.getString("can_diagnostic_mode", "normal"));
+        String mode = prefs.getString("can_diagnostic_mode", "normal");
+        this.wakeAssistEnabled = "wake".equalsIgnoreCase(mode) || "uds".equalsIgnoreCase(mode);
     }
 
-    public void setExtendedUdsMode(boolean enabled) {
-        this.extendedUdsMode = enabled;
+    public void setWakeAssistEnabled(boolean enabled) {
+        this.wakeAssistEnabled = enabled;
     }
 
-    public boolean isExtendedUdsMode() {
-        return extendedUdsMode;
+    public boolean isWakeAssistEnabled() {
+        return wakeAssistEnabled;
+    }
+
+    public void setUdsPaused(boolean paused) {
+        this.udsPaused = paused;
+    }
+
+    public boolean isStreaming() {
+        return streamedOn != null;
+    }
+
+    public UdsClient.FrameSource frameSource() {
+        return consumer -> {
+            FrameObserver obs = consumer::accept;
+            frameObservers.add(obs);
+            return () -> frameObservers.remove(obs);
+        };
+    }
+
+    public boolean canScan() {
+        Rpc rpc = conn.rpc();
+        Live local = live;
+        return rpc != null && running && streamedOn == rpc && local != null
+                && local.snapshot().lastFrameMs >= openedAt;
+    }
+
+    interface DtcResultListener {
+        void result(DtcReport.Ecu ecu, DtcReport report, Exception error);
+    }
+
+    void scanStoredFaults(Rpc rpc, DtcResultListener listener) {
+        synchronized (diagnosticTraffic) {
+            int streamGeneration = generation;
+            BooleanSupplier connected = () -> running && rpc == conn.rpc()
+                    && rpc == streamedOn && streamGeneration == generation;
+            UdsClient.FrameSource source = consumer -> frameSource().subscribe(frame -> {
+                if (connected.getAsBoolean()) consumer.accept(frame);
+            });
+            UdsClient.FrameSender sender = (id, data) -> {
+                if (!connected.getAsBoolean()) throw new IllegalStateException("CAN stream ended");
+                Msg.Response result = rpc.writeCanFrame(id, data, 1500);
+                if (!result.ok()) throw new IllegalStateException("Scooter rejected the CAN send");
+            };
+            for (DtcReport.Ecu ecu : DtcReport.Ecu.values()) {
+                try {
+                    DtcReport report = readStoredFaultsWithRetry(ecu, sender, source, connected);
+                    listener.result(ecu, report, null);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    listener.result(ecu, null, e);
+                    return;
+                } catch (Exception e) {
+                    listener.result(ecu, null, e);
+                }
+            }
+        }
+    }
+
+    private static DtcReport readStoredFaultsWithRetry(DtcReport.Ecu ecu,
+                                                        UdsClient.FrameSender sender,
+                                                        UdsClient.FrameSource source,
+                                                        BooleanSupplier connected) throws Exception {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return DtcReport.read(ecu, sender, source, connected);
+            } catch (InterruptedException e) {
+                throw e;
+            } catch (Exception e) {
+                if (attempt > 0 || !isRetryableDtcRead(e) || !connected.getAsBoolean()) throw e;
+                Thread.sleep(120);
+            }
+        }
+    }
+
+    private static boolean isRetryableDtcRead(Exception error) {
+        if (error instanceof IllegalArgumentException) return true;
+        if (!(error instanceof UdsClient.UdsException)) return false;
+        UdsClient.UdsException.Reason reason = ((UdsClient.UdsException) error).reason;
+        return reason == UdsClient.UdsException.Reason.NO_RESPONSE
+                || reason == UdsClient.UdsException.Reason.INCOMPLETE
+                || reason == UdsClient.UdsException.Reason.INVALID_RESPONSE;
     }
 
     // --------------------------------------------------------------- control
@@ -167,20 +245,49 @@ public final class Bus {
                 loading = true;
                 new Thread(this::loadTables, "ola-bus-load").start();
             }
-        } else {
+        } else if (streamedOn != conn.rpc()) {
             open();
         }
         ui.removeCallbacks(tick);
         ui.post(tick);
-        ui.removeCallbacks(udsWakeAndKeepAlive);
-        ui.post(udsWakeAndKeepAlive);
+        ui.removeCallbacks(wakeAssist);
+        if (foreground) ui.post(wakeAssist);
+    }
+
+    void enterForeground() {
+        foreground = true;
+        if (!running || live == null) start();
+        if (streamedOn == null) retryAt = 0;
+        ui.removeCallbacks(tick);
+        ui.post(tick);
+        ui.removeCallbacks(wakeAssist);
+        ui.post(wakeAssist);
+        ui.removeCallbacks(checkResumedStream);
+        ui.postDelayed(checkResumedStream, RESUME_GRACE_MS);
+    }
+
+    void leaveForeground() {
+        foreground = false;
+        ui.removeCallbacks(checkResumedStream);
+        ui.removeCallbacks(wakeAssist);
+    }
+
+    private final Runnable checkResumedStream = this::recoverResumedStream;
+
+    private void recoverResumedStream() {
+        Live local = live;
+        Rpc rpc = conn.rpc();
+        if (!foreground || !running || rpc == null || streamedOn != rpc || local == null) return;
+        long last = Math.max(local.snapshot().lastFrameMs, openedAt);
+        if (System.currentTimeMillis() - last >= STALE_ON_RESUME_MS) open();
     }
 
     /** Stops the stream and the ticker. The tables stay loaded. */
     public void stop() {
         running = false;
+        leaveForeground();
         ui.removeCallbacks(tick);
-        ui.removeCallbacks(udsWakeAndKeepAlive);
+        ui.removeCallbacks(wakeAssist);
         closeStream();
         if (recorder.isRecording()) {
             recorder.stop();
@@ -296,6 +403,7 @@ public final class Bus {
     private synchronized void open() {
         Rpc rpc = conn.rpc();
         Live l = live;
+        if (!running) return;
         if (rpc == null) {
             state = "not connected";
             return;
@@ -304,27 +412,41 @@ public final class Bus {
             return;
         }
         closeStream();
-        l.reset();
+        if (telemetryOwner == rpc) {
+            l.resetTransport();
+        } else {
+            l.reset();
+            telemetryOwner = rpc;
+        }
         final int gen = generation;
         streamedOn = rpc;
         retryAt = 0;
         openedAt = System.currentTimeMillis();
         state = "streaming";
-        ui.removeCallbacks(udsWakeAndKeepAlive);
-        ui.post(udsWakeAndKeepAlive);
+        ui.removeCallbacks(wakeAssist);
+        if (foreground) ui.post(wakeAssist);
         cancel = rpc.dumpCanFrames(new Rpc.FrameSink() {
             @Override
             public void frame(Can.Frame frame) {
+                if (gen != generation || conn.rpc() != rpc || streamedOn != rpc) return;
                 recorder.record(frame);
+                for (FrameObserver obs : frameObservers) {
+                    try {
+                        obs.onFrame(frame);
+                    } catch (RuntimeException ignored) {
+                    }
+                }
                 Live target = live;
                 if (target == null) {
                     return;
                 }
-                try {
-                    target.onFrame(frame);
-                } catch (RuntimeException e) {
-                    // One frame the decoder cannot handle must not kill the
-                    // whole stream and leave every panel frozen.
+                synchronized (Bus.this) {
+                    if (gen != generation || conn.rpc() != rpc) return;
+                    try {
+                        target.onFrame(frame);
+                    } catch (RuntimeException e) {
+                        // One malformed frame must not stop the stream.
+                    }
                 }
             }
 
@@ -371,24 +493,18 @@ public final class Bus {
                 }
             } else if (conn.rpc() != streamedOn && now >= retryAt) {
                 open();
-            } else if (streamedOn != null && snapshot != null
-                    && (snapshot.lastFrameMs > 0
-                            ? now - snapshot.lastFrameMs > SILENCE_MS
-                            : now - openedAt > SILENCE_MS)) {
-                long quietMs = now - (snapshot.lastFrameMs > 0 ? snapshot.lastFrameMs : openedAt);
-                if (quietMs > 45000) {
-                    state = "no frames for " + (quietMs / 1000) + " s, reopening";
-                    closeStream();
-                    retryAt = now + RETRY_MS;
-                } else {
-                    state = "diagnostic wake active (vehicle in sleep standby)";
-                    ui.removeCallbacks(udsWakeAndKeepAlive);
-                    ui.post(udsWakeAndKeepAlive);
-                }
+                snapshot = l == null ? null : l.snapshot();
+            } else if (foreground && streamedOn != null && snapshot != null
+                    && now - Math.max(snapshot.lastFrameMs, openedAt) > SILENCE_MS) {
+                state = "CAN stream silent (retrying)";
+                closeStream();
+                retryAt = now + RETRY_MS;
             } else if (streamedOn != null && snapshot != null) {
                 if (snapshot.pps <= 5 && "streaming".equals(state)) {
-                    state = "diagnostic wake active (vehicle in sleep standby)";
-                } else if (snapshot.pps > 5 && "diagnostic wake active (vehicle in sleep standby)".equals(state)) {
+                    state = wakeAssistEnabled ? "wake assist active (vehicle in sleep standby)"
+                            : "vehicle in sleep standby";
+                } else if (snapshot.pps > 5 && ("wake assist active (vehicle in sleep standby)".equals(state)
+                        || "vehicle in sleep standby".equals(state))) {
                     state = "streaming";
                 }
             }

@@ -11,4 +11,7 @@ public interface Tab {
 
     /** Called when the tab is replaced. Stop timers here. */
     void onHide();
+
+    /** Returns true when a detail page handled Back. */
+    default boolean onBack() { return false; }
 }

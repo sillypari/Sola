@@ -45,6 +45,22 @@ public final class Msg {
     }
 
     /**
+     * {@code SetVehicleOperationMode{int32 mode = 1; int64 modified_ts = 2;
+     * string modified_ts_str = 3; string modified_by = 4}}
+     */
+    public static byte[] setVehicleOpMode(int mode, String modifiedBy) {
+        long ts = System.currentTimeMillis() / 1000L;
+        String tsStr = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                .format(new java.util.Date(ts * 1000L));
+        return new Proto.Writer()
+                .uint(1, mode)
+                .uint(2, ts)
+                .string(3, tsStr)
+                .string(4, modifiedBy == null ? "mfg" : modifiedBy)
+                .toByteArray();
+    }
+
+    /**
      * {@code VehicleIdentifiers{string manifest_json = 1}}.
      *
      * <p>The daemon answers with one JSON blob. It is returned as text rather
