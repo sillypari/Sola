@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The fault table: 194 known faults, matched to CAN signal names.
+ * The reviewed live-fault table, matched to CAN signal names.
  *
  * <p>A signal name like {@code BMS_Precharge_Fail} is turned into
  * {@code bmsPrechargeFail}, which is the id the table uses. A signal that is 1

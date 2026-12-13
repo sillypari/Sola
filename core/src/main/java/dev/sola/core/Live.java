@@ -58,8 +58,14 @@ public final class Live {
         public double soc = Double.NaN;
         public double displaySoc = Double.NaN;
         public double soh = Double.NaN;
+        /** Reserved for a future validated capacity-test result; never inferred from odometer or one ride. */
         public double sohCalculated = Double.NaN;
         public double cycleSoh = Double.NaN;
+        public double learnedUsableCellAh = Double.NaN;
+        public final double[] sohHistory = new double[5];
+        public int sohHistoryIndex = -1;
+        /** BMS-broadcast cell DCIR converted from micro-ohms to milliohms. */
+        public final double[] cellDcirMilliOhm = new double[14];
         public double totalAvailableEnergyWh = Double.NaN;
         public double nominalPackKwh = 2.98;
         public double speedKph = Double.NaN;
@@ -268,6 +274,12 @@ public final class Live {
             }
             for (int i = 0; i < packTemps.length; i++) {
                 packTemps[i] = Double.NaN;
+            }
+            for (int i = 0; i < sohHistory.length; i++) {
+                sohHistory[i] = Double.NaN;
+            }
+            for (int i = 0; i < cellDcirMilliOhm.length; i++) {
+                cellDcirMilliOhm[i] = Double.NaN;
             }
         }
 
@@ -519,9 +531,6 @@ public final class Live {
                 if (val >= 1 && (frame.id == 0x6AC || frame.id == 0x6AD
                         || (frame.id == 0x153 && "SSB_Button_Status".equals(s.name)))) {
                     handlebarPressedAt.put(s.name, now);
-                }
-                if (flags == null || !s.intel || s.bitLength != 1 || flags[s.startBit] == null) {
-                    updateFault(faults.forSignal(s.name), val >= 1.0);
                 }
             }
         }
@@ -1146,13 +1155,10 @@ public final class Live {
         s.rangeNormalKm = value("Vehicle_Range_Normal");
         s.rangeSportKm = value("Vehicle_Range_Sport");
         s.rangeHyperKm = value("Vehicle_Range_Hyper");
-        double odoVal = value("Odometer");
-        if (Double.isNaN(odoVal)) {
-            double odoMtrs = value("Odometer_Value_in_mtrs");
-            if (!Double.isNaN(odoMtrs)) {
-                odoVal = odoMtrs / 1000.0;
-            }
-        }
+        // 0x143 Odometer is whole kilometres. Prefer the 0x356 metre counter so
+        // short ride reports do not round a 4.9 km trip to 5 km.
+        double odoMtrs = value("Odometer_Value_in_mtrs");
+        double odoVal = !Double.isNaN(odoMtrs) ? odoMtrs / 1000.0 : value("Odometer");
         s.odoKm = odoVal;
         s.packV = value("Bus_Voltage_00");
         if (Double.isNaN(s.packV)) {
@@ -1431,11 +1437,20 @@ public final class Live {
         s.activeFaults = new ArrayList<>(activeFaultsMap.values());
 
         // -------------------------------------------------------------
-        // Dynamic Pack Capacity & Multi-Factor Real SOH Calculation
+        // BMS-reported health and available-energy indicators
         // -------------------------------------------------------------
         double cSoh = value("Cycle_SOH");
         if (!Double.isNaN(cSoh) && cSoh > 0.0 && cSoh <= 100.0) {
             s.cycleSoh = cSoh;
+        }
+        s.learnedUsableCellAh = value("SOC_AH_USECAP_CELL");
+        for (int i = 0; i < s.sohHistory.length; i++) {
+            s.sohHistory[i] = value("SOH_Array" + (i + 1));
+        }
+        s.sohHistoryIndex = intOrMinus1(value("SOH_update_index"));
+        for (int i = 0; i < s.cellDcirMilliOhm.length; i++) {
+            double microOhm = value("Cell_DCIR_" + (i + 1));
+            s.cellDcirMilliOhm[i] = Double.isNaN(microOhm) ? Double.NaN : microOhm / 1000.0;
         }
 
         double totalWh = value("Total_Available_Energy");
@@ -1455,25 +1470,13 @@ public final class Live {
             }
         }
 
-        // Multi-factor real SOH (SAE J3356 / ISO 12405 / LeafSpy Hx model)
-        double calculatedSoh;
-        if (!Double.isNaN(s.cycleSoh) && s.cycleSoh > 0) {
-            calculatedSoh = s.cycleSoh;
-        } else if (!Double.isNaN(s.cycles) && s.cycles > 0) {
-            calculatedSoh = Math.max(70.0, Math.min(100.0, 100.0 - (s.cycles * 0.025)));
-        } else if (!Double.isNaN(s.odoKm) && s.odoKm > 0) {
-            double equivCycles = s.odoKm / 85.0;
-            calculatedSoh = Math.max(70.0, Math.min(100.0, 100.0 - (equivCycles * 0.025)));
-        } else {
-            calculatedSoh = (!Double.isNaN(s.soh) && s.soh > 0) ? s.soh : 100.0;
-        }
-
-        if (!Double.isNaN(s.imbalanceV) && s.imbalanceV > 0.025) {
-            double excessSpreadMv = (s.imbalanceV - 0.025) * 1000.0;
-            double spreadPenalty = (excessSpreadMv / 10.0) * 0.5;
-            calculatedSoh = Math.max(60.0, calculatedSoh - spreadPenalty);
-        }
-        s.sohCalculated = Math.round(calculatedSoh * 10.0) / 10.0;
+        // Do not synthesize SOH from cycle count, odometer or instantaneous
+        // cell spread. A defensible independent SOH requires a controlled
+        // capacity/energy test, a validated resistance test, or a calibrated
+        // longitudinal model. Keep Cycle_SOH and Pack_SoH as separate BMS
+        // observations and leave this field unavailable until such a method
+        // exists.
+        s.sohCalculated = Double.NaN;
 
         return s;
     }

@@ -3,17 +3,24 @@ package dev.sola;
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,558 +36,2471 @@ import java.io.OutputStream;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
+import dev.sola.core.Can;
+import dev.sola.core.CanDumpAnalyzer;
 import dev.sola.core.CanRecorder;
+import dev.sola.core.Dbc;
 import dev.sola.core.Live;
 
-/**
- * The raw frame log and CAN session recorder.
- *
- * <p>Newest frame first, with the id, the message name from the table, and the
- * payload bytes. Includes a non-blocking session recorder with multiple export
- * options:
- * <ul>
- *   <li>Native Android Share (Google Drive, WhatsApp, Email, AirDrop)</li>
- *   <li>1-click direct export to public Downloads folder ({@code Downloads/SolaCAN/})</li>
- *   <li>CSV tabular export ({@code timestamp,can_id,name,dlc,data_hex}) for Excel/Pandas</li>
- *   <li>Direct ADB pull from PC</li>
- * </ul>
- */
+/** Efficient CAN capture, live ride context, import, and offline reports. */
 public final class LogTab implements Tab {
 
-    private static final int MAX_LINES = 200;
-    private static final int TOP_IDS = 10;
-    private static final long RENDER_MS = 300;
+    static final int IMPORT_REQUEST = 4317;
+    private static final String PREFS = "sola";
+    private static final String PREF_PROFILE = "can_recording_profile";
+    private static final int PAGE_CAPTURE = 0;
+    private static final int PAGE_SESSIONS = 1;
+    private static final int PAGE_ANALYZE = 2;
+    private static final int MAX_LOG_LINES = 8;
+    private static final int TOP_LIVE_IDS = 6;
+    private static final long RENDER_MS = 300L;
 
     private final MainActivity activity;
+    private final Conn conn;
     private final Bus bus;
-    private final LinearLayout body;
-    private final TextView status;
-    private final TextView log;
-    private final TextView busiest;
+    private final SharedPreferences prefs;
+    private final LinearLayout root;
+    private final LinearLayout capturePage;
+    private final LinearLayout sessionsPage;
+    private final LinearLayout analyzePage;
+    private final TextView tabCapture;
+    private final TextView tabSessions;
+    private final TextView tabAnalyze;
 
-    // Recording UI
     private final ImageView recordIcon;
-    private ObjectAnimator recordPulseAnim;
-    private final Button recordBtn;
     private final TextView recordPill;
+    private final TextView rideProfile;
+    private final TextView rawProfile;
+    private final TextView profileDescription;
+    private final Button recordButton;
     private final TextView recordStats;
-    private final LinearLayout savedListContainer;
+    private ObjectAnimator recordPulse;
+    private CanRecorder.Profile selectedProfile;
+
+    private final Metric liveSpeed;
+    private final Metric liveSoc;
+    private final Metric livePower;
+    private final Metric liveRpm;
+    private final Metric liveSpread;
+    private final Metric liveTemp;
+    private final TextView busStatus;
+    private final TextView busiest;
+    private final TextView rawLog;
+    private final Button rawToggle;
+
+    private final TextView sessionsSummary;
+    private final LinearLayout savedList;
+
+    private final TextView analysisBadge;
+    private final TextView analysisTitle;
+    private final TextView analysisState;
+    private final LinearLayout analysisStatsStrip;
+    private final TextView analysisSizeVal;
+    private final TextView analysisFramesVal;
+    private final TextView analysisDecodedVal;
+    private final TextView analysisProgress;
+    private final TextView analysisPercent;
+    private final LinearLayout analysisProgressRow;
+    private final LinearLayout analysisProgressTrack;
+    private final View analysisProgressFill;
+    private final View analysisProgressRemain;
+    private final LinearLayout analysisContent;
+    private final Metric reportDuration;
+    private final Metric reportDistance;
+    private final Metric reportSoc;
+    private final Metric reportEnergy;
+    private final Metric reportSpeed;
+    private final Metric reportEfficiency;
+    private final TextView chartRide;
+    private final TextView chartPower;
+    private final TextView chartThermal;
+    private final TextView chartCells;
+    private final CanSessionBreakdownView breakdown;
+    private final CanSessionTimelineView timeline;
+    private final SeekBar scrubber;
+    private final ScrubStrip scrubStrip;
+    private final CanCellReplayView cellReplay;
+    private final CanCellGraphView cellGraph;
+    private final TextView cellViewGrid;
+    private final TextView cellViewGraph;
+    private final LinearLayout cellFilterPanel;
+    private final TextView[] cellFilterChips = new TextView[14];
+    private final TextView cellMeanToggle;
+    private boolean cellGraphMode;
+    private final SeekBar cellScrubber;
+    private final TextView cellReplayTime;
+    private final TextView cellReplayLoad;
+    private final LinearLayout batteryFindingsHost;
+    private final LinearLayout rideFindingsHost;
+    private final TextView faultSummary;
+    private final LinearLayout busCoverageHost;
+    private final ChipStrip efficiencyCardSummary;
+    private final ChipStrip timelineCardSummary;
+    private final ChipStrip cellsCardSummary;
+    private final ChipStrip batteryFindingsSummary;
+    private final ChipStrip rideFindingsSummary;
+    private final TextView faultsCardSummary;
+    private final ChipStrip coverageCardSummary;
+
+    private static final android.graphics.Typeface MONO_FONT = loadMonoFont();
+
+    private static android.graphics.Typeface loadMonoFont() {
+        for (String path : new String[]{"/system/fonts/RobotoMono-Regular.ttf", "/system/fonts/DroidSansMono.ttf"}) {
+            try {
+                File f = new File(path);
+                if (f.isFile()) return android.graphics.Typeface.createFromFile(f);
+            } catch (Exception ignored) {}
+        }
+        return android.graphics.Typeface.MONOSPACE;
+    }
 
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
     private final SimpleDateFormat fileDate = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT);
+    private final SimpleDateFormat sessionDate = new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.ROOT);
 
     private boolean visible;
+    private boolean rawVisible;
     private long lastRender;
     private File lastSavedFile;
+    private File analyzedFile;
+    private CanDumpAnalyzer.Session analyzedSession;
+    private int analysisGeneration;
 
     private final Bus.Listener listener = snapshot -> {
-        if (visible) {
-            render(snapshot);
-        }
+        if (visible) render(snapshot);
     };
 
     public LogTab(MainActivity activity, Conn conn, Bus bus) {
         this.activity = activity;
+        this.conn = conn;
         this.bus = bus;
-        this.body = Ui.column(activity);
+        this.prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.selectedProfile = "raw".equals(prefs.getString(PREF_PROFILE, "ride"))
+                ? CanRecorder.Profile.RAW : CanRecorder.Profile.RIDE_REPORT;
+        this.root = Ui.column(activity);
 
-        // ---------------- Recording Card ----------------
+        LinearLayout tabs = Ui.row(activity);
+        tabs.setPadding(Ui.dp(activity, 4), Ui.dp(activity, 4), Ui.dp(activity, 4), Ui.dp(activity, 4));
+        tabs.setBackground(Ui.round(activity, Ui.SURFACE, 14, 0));
+        tabCapture = workspaceTab("Capture", PAGE_CAPTURE);
+        tabSessions = workspaceTab("Logs", PAGE_SESSIONS);
+        tabAnalyze = workspaceTab("Report", PAGE_ANALYZE);
+        tabs.addView(tabCapture, equalTabParams());
+        addGap(tabs, 6);
+        tabs.addView(tabSessions, equalTabParams());
+        addGap(tabs, 6);
+        tabs.addView(tabAnalyze, equalTabParams());
+        root.addView(tabs);
+        root.addView(Ui.space(activity, 10));
+
+        capturePage = Ui.column(activity);
+        sessionsPage = Ui.column(activity);
+        analyzePage = Ui.column(activity);
+
         LinearLayout recordCard = Ui.card(activity);
-
-        recordBtn = Ui.accent(activity, "Start recording", v -> toggleRecording());
-        recordPill = Ui.pill(activity, "Idle", Ui.MUTED);
+        recordPill = Ui.pill(activity, "IDLE", Ui.MUTED);
         recordIcon = Ui.sectionIcon(activity, R.drawable.ic_rec_pulse, Ui.SURFACE_HIGH);
-        recordCard.addView(Ui.cardHeader(activity, recordIcon, "Recording", recordPill));
-        recordCard.addView(recordBtn, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
+        recordCard.addView(Ui.cardHeader(activity, recordIcon, "CAN logger", recordPill));
+        TextView modeLabel = Ui.text(activity, "Recording profile", 11, Ui.MUTED);
+        modeLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        recordCard.addView(modeLabel);
 
-        recordStats = Ui.text(activity, "Saves a candump (.log) file.", 11, Ui.DIM);
-        recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 9), Ui.dp(activity, 12), Ui.dp(activity, 9));
-        recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+        LinearLayout profileRow = choiceRow();
+        rideProfile = choice("Ride log", v -> chooseProfile(CanRecorder.Profile.RIDE_REPORT));
+        rawProfile = choice("Raw CAN", v -> chooseProfile(CanRecorder.Profile.RAW));
+        profileRow.addView(rideProfile, equalChoiceParams());
+        addGap(profileRow, 6);
+        profileRow.addView(rawProfile, equalChoiceParams());
+        LinearLayout.LayoutParams profileParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46));
+        profileParams.topMargin = Ui.dp(activity, 7);
+        recordCard.addView(profileRow, profileParams);
+
+        profileDescription = Ui.note(activity, "");
+        profileDescription.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 10));
+        recordCard.addView(profileDescription);
+        recordButton = Ui.accent(activity, "Start ride log", v -> toggleRecording());
+        recordCard.addView(recordButton, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46)));
+
+        recordStats = Ui.text(activity, "Ready", 11, Ui.MUTED);
+        recordStats.setFontFeatureSettings("tnum");
+        recordStats.setMinHeight(Ui.dp(activity, 54));
+        recordStats.setGravity(Gravity.CENTER_VERTICAL);
+        recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
+        recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
         LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(-1, -2);
         statsParams.topMargin = Ui.dp(activity, 8);
         recordCard.addView(recordStats, statsParams);
+        capturePage.addView(recordCard);
+        capturePage.addView(Ui.space(activity, 10));
 
-        savedListContainer = Ui.column(activity);
-        recordCard.addView(savedListContainer);
+        LinearLayout snapshotCard = Ui.card(activity);
+        snapshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_signal_trace, "Live ride snapshot"));
+        liveSpeed = new Metric("Speed", "-", Ui.PRIMARY);
+        liveSoc = new Metric("Battery", "-", Ui.POSITIVE);
+        livePower = new Metric("Pack power", "-", Ui.PRIMARY);
+        liveRpm = new Metric("Motor", "-", Ui.TEXT);
+        liveSpread = new Metric("Cell spread", "-", Ui.WARNING);
+        liveTemp = new Metric("Hottest", "-", Ui.TEXT);
+        snapshotCard.addView(metricRow(liveSpeed, liveSoc));
+        snapshotCard.addView(metricRow(livePower, liveRpm), spacedRowParams());
+        snapshotCard.addView(metricRow(liveSpread, liveTemp), spacedRowParams());
+        capturePage.addView(snapshotCard);
+        capturePage.addView(Ui.space(activity, 10));
 
-        body.addView(recordCard);
-        body.addView(Ui.space(activity, 10));
+        LinearLayout activityCard = Ui.card(activity);
+        activityCard.addView(Ui.cardHeader(activity, R.drawable.ic_can_router, "CAN activity"));
+        busStatus = Ui.text(activity, "Waiting for frames", 12, Ui.MUTED);
+        busStatus.setFontFeatureSettings("tnum");
+        activityCard.addView(busStatus);
+        busiest = Ui.text(activity, "", 11, Ui.PRIMARY);
+        busiest.setTypeface(MONO_FONT);
+        busiest.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        activityCard.addView(busiest);
+        rawToggle = Ui.button(activity, "Show recent frames", v -> toggleRawFeed());
+        LinearLayout.LayoutParams rawButtonParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 40));
+        rawButtonParams.topMargin = Ui.dp(activity, 8);
+        activityCard.addView(rawToggle, rawButtonParams);
+        rawLog = Ui.text(activity, "", 10, Ui.TEXT);
+        rawLog.setTypeface(MONO_FONT);
+        rawLog.setTextIsSelectable(true);
+        rawLog.setMaxLines(MAX_LOG_LINES);
+        rawLog.setEllipsize(TextUtils.TruncateAt.END);
+        rawLog.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        rawLog.setVisibility(View.GONE);
+        activityCard.addView(rawLog);
+        capturePage.addView(activityCard);
 
-        // ---------------- Live Bus Feed ----------------
-        LinearLayout busFeedCard = Ui.card(activity);
+        LinearLayout sessionActions = Ui.card(activity);
+        sessionActions.addView(Ui.cardHeader(activity, R.drawable.ic_storage, "Recorded logs"));
+        sessionsSummary = Ui.note(activity, "No recordings saved yet");
+        sessionActions.addView(sessionsSummary);
+        LinearLayout importRow = Ui.row(activity);
+        Button importButton = Ui.accent(activity, "Import CAN dump", v -> requestImport());
+        Button refreshButton = Ui.button(activity, "Refresh", v -> refreshSavedRecordings());
+        importRow.addView(importButton, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1.4f));
+        addGap(importRow, 8);
+        importRow.addView(refreshButton, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
+        actionParams.topMargin = Ui.dp(activity, 12);
+        sessionActions.addView(importRow, actionParams);
+        sessionsPage.addView(sessionActions);
+        sessionsPage.addView(Ui.space(activity, 10));
+        savedList = Ui.column(activity);
+        sessionsPage.addView(savedList);
 
-        busFeedCard.addView(Ui.cardHeader(activity, R.drawable.ic_live_signal, "Live CAN frames"));
+        LinearLayout analysisHeader = Ui.card(activity);
+        analysisBadge = Ui.pill(activity, "OFFLINE", Ui.PRIMARY);
+        analysisHeader.addView(Ui.cardHeader(activity, R.drawable.ic_pulse, "Ride report", analysisBadge));
+        analysisTitle = Ui.text(activity, "Choose or import a recording", 15, Ui.TEXT);
+        analysisTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        analysisState = Ui.note(activity, "Saved logs can be analyzed without connecting to the scooter.");
+        analysisState.setPadding(0, Ui.dp(activity, 4), 0, 0);
 
-        status = Ui.text(activity, "Waiting for frames ...", 12, Ui.DIM);
-        status.setPadding(0, 0, 0, Ui.dp(activity, 4));
-        busFeedCard.addView(status);
+        analysisStatsStrip = Ui.row(activity);
+        analysisStatsStrip.setBackground(clickableSurfaceBg());
+        analysisStatsStrip.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+        analysisStatsStrip.setVisibility(View.GONE);
+        analysisSizeVal = addStripCol(analysisStatsStrip, "Size", "-");
+        analysisStatsStrip.addView(verticalDivider());
+        analysisFramesVal = addStripCol(analysisStatsStrip, "Frames", "-");
+        analysisStatsStrip.addView(verticalDivider());
+        analysisDecodedVal = addStripCol(analysisStatsStrip, "Decoded", "-");
+        analysisStatsStrip.setClickable(true);
+        analysisStatsStrip.setFocusable(true);
+        analysisStatsStrip.setOnClickListener(v -> {
+            if (analyzedSession == null || analyzedFile == null) return;
+            showFindingDialog(analyzedSession.profile, "Log file & bus summary",
+                    String.format(Locale.ROOT, "%.1f%%", analyzedSession.knownPercent()), Ui.PRIMARY,
+                    "Tap any finding card below for detailed methodology and decoded sub-metrics.",
+                    "File", analyzedFile.getName(),
+                    "Size", CanRecorder.formatBytes(analyzedSession.sourceBytes),
+                    "Total frames", String.format(Locale.ROOT, "%,d", analyzedSession.frames),
+                    "Unique IDs", String.valueOf(analyzedSession.uniqueIds),
+                    "Stream quality", streamQuality(analyzedSession));
+        });
+        LinearLayout.LayoutParams statsStripParams = new LinearLayout.LayoutParams(-1, -2);
+        statsStripParams.topMargin = Ui.dp(activity, 10);
 
-        busiest = Ui.text(activity, "-", 11, Ui.PRIMARY);
-        busiest.setTypeface(android.graphics.Typeface.MONOSPACE);
-        busFeedCard.addView(busiest);
+        analysisProgressRow = Ui.row(activity);
+        analysisProgressRow.setGravity(Gravity.CENTER_VERTICAL);
+        analysisProgressRow.setPadding(0, Ui.dp(activity, 10), 0, 0);
+        analysisProgressRow.setVisibility(View.GONE);
+        analysisProgress = Ui.text(activity, "", 12f, Ui.PRIMARY);
+        analysisProgress.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        analysisPercent = Ui.text(activity, "", 12f, Ui.PRIMARY);
+        analysisPercent.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        analysisPercent.setFontFeatureSettings("tnum");
+        analysisProgressRow.addView(analysisProgress, new LinearLayout.LayoutParams(0, -2, 1f));
+        analysisProgressRow.addView(analysisPercent);
 
-        log = Ui.text(activity, "", 11, Ui.TEXT);
-        log.setTypeface(android.graphics.Typeface.MONOSPACE);
-        log.setMaxLines(8);
-        log.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        log.setTextIsSelectable(true);
-        log.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
-        busFeedCard.addView(log);
+        analysisProgressTrack = Ui.row(activity);
+        analysisProgressTrack.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 4, 0));
+        analysisProgressTrack.setVisibility(View.GONE);
+        analysisProgressFill = new View(activity);
+        analysisProgressFill.setBackground(Ui.round(activity, Ui.PRIMARY, 4, 0));
+        analysisProgressRemain = new View(activity);
+        analysisProgressTrack.addView(analysisProgressFill, new LinearLayout.LayoutParams(0, Ui.dp(activity, 6), 0f));
+        analysisProgressTrack.addView(analysisProgressRemain, new LinearLayout.LayoutParams(0, Ui.dp(activity, 6), 1f));
+        LinearLayout.LayoutParams trackParams = new LinearLayout.LayoutParams(-1, -2);
+        trackParams.topMargin = Ui.dp(activity, 6);
 
-        TextView footer = Ui.note(activity,
-                "Pull recordings to PC:\nadb pull /sdcard/Android/data/dev.sola/files/can_recordings/ .");
-        footer.setTypeface(android.graphics.Typeface.MONOSPACE);
-        footer.setPadding(0, Ui.dp(activity, 4), 0, 0);
-        busFeedCard.addView(footer);
+        analysisHeader.addView(analysisTitle);
+        analysisHeader.addView(analysisState);
+        analysisHeader.addView(analysisStatsStrip, statsStripParams);
+        analysisHeader.addView(analysisProgressRow);
+        analysisHeader.addView(analysisProgressTrack, trackParams);
+        analyzePage.addView(analysisHeader);
+        analyzePage.addView(Ui.space(activity, 10));
 
-        body.addView(busFeedCard);
+        analysisContent = Ui.column(activity);
+        analysisContent.setVisibility(View.GONE);
+        LinearLayout summaryCard = Ui.card(activity);
+        summaryCard.addView(Ui.cardHeader(activity, R.drawable.ic_dashboard_grid, "Ride summary"));
+        reportDuration = new Metric("Duration", "-", Ui.TEXT);
+        reportDistance = new Metric("Distance", "-", Ui.PRIMARY);
+        reportSoc = new Metric("SoC change", "-", Ui.POSITIVE);
+        reportEnergy = new Metric("Energy used", "-", Ui.WARNING);
+        reportSpeed = new Metric("Peak speed", "-", Ui.PRIMARY);
+        reportEfficiency = new Metric("Efficiency", "-", Ui.TEXT);
+        summaryCard.addView(metricRow(reportDuration, reportDistance));
+        summaryCard.addView(metricRow(reportSoc, reportEnergy), spacedRowParams());
+        summaryCard.addView(metricRow(reportSpeed, reportEfficiency), spacedRowParams());
+        analysisContent.addView(summaryCard);
+        analysisContent.addView(Ui.space(activity, 10));
 
+        LinearLayout breakdownDetails = Ui.column(activity);
+        breakdown = new CanSessionBreakdownView(activity);
+        breakdownDetails.addView(breakdown, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 236)));
+        efficiencyCardSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_electric_meter, "Efficiency breakdown",
+                efficiencyCardSummary, breakdownDetails));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        LinearLayout trendDetails = Ui.column(activity);
+        LinearLayout chartModes = choiceRow();
+        chartRide = choice("Ride", v -> setChartMode(CanSessionTimelineView.RIDE));
+        chartPower = choice("Power", v -> setChartMode(CanSessionTimelineView.POWER));
+        chartThermal = choice("Heat", v -> setChartMode(CanSessionTimelineView.THERMAL));
+        chartCells = choice("Cells", v -> setChartMode(CanSessionTimelineView.CELLS));
+        chartModes.addView(chartRide, equalChoiceParams());
+        chartModes.addView(chartPower, equalChoiceParams());
+        chartModes.addView(chartThermal, equalChoiceParams());
+        chartModes.addView(chartCells, equalChoiceParams());
+        trendDetails.addView(chartModes, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
+        scrubStrip = new ScrubStrip();
+        LinearLayout.LayoutParams scrubParams = new LinearLayout.LayoutParams(-1, -2);
+        scrubParams.topMargin = Ui.dp(activity, 10);
+        scrubParams.bottomMargin = Ui.dp(activity, 10);
+        trendDetails.addView(scrubStrip.root, scrubParams);
+        scrubber = new SeekBar(activity);
+        cellScrubber = new SeekBar(activity);
+        timeline = new CanSessionTimelineView(activity);
+        timeline.setSelectionListener(index -> updateSelectedPoint(index, null));
+        LinearLayout.LayoutParams timelineParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 272));
+        timelineParams.topMargin = Ui.dp(activity, 2);
+        trendDetails.addView(timeline, timelineParams);
+        styleScrubber(scrubber);
+        scrubber.setMax(1000);
+        scrubber.setProgress(1000);
+        scrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    int idx = timeline.selectByFraction(progress / 1000f);
+                    updateSelectedPoint(idx, scrubber);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        LinearLayout.LayoutParams scrubberParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 36));
+        scrubberParams.topMargin = Ui.dp(activity, 4);
+        trendDetails.addView(scrubber, scrubberParams);
+        timelineCardSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_signal_trace, "Ride timeline",
+                timelineCardSummary, trendDetails));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        cellReplay = new CanCellReplayView(activity);
+        cellGraph = new CanCellGraphView(activity);
+        cellGraph.setSelectionListener(index -> {
+            timeline.setSelectedIndex(index);
+            updateSelectedPoint(index, null);
+        });
+        LinearLayout cellDetails = Ui.column(activity);
+        LinearLayout cellViewModes = choiceRow();
+        cellViewGrid = choice("Grid", v -> setCellViewMode(false));
+        cellViewGraph = choice("Graph", v -> setCellViewMode(true));
+        cellViewModes.addView(cellViewGrid, equalChoiceParams());
+        cellViewModes.addView(cellViewGraph, equalChoiceParams());
+        LinearLayout.LayoutParams cellModeParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
+        cellModeParams.bottomMargin = Ui.dp(activity, 10);
+        cellDetails.addView(cellViewModes, cellModeParams);
+
+        cellDetails.addView(cellReplay, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 196)));
+        LinearLayout.LayoutParams cellGraphParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 260));
+        cellDetails.addView(cellGraph, cellGraphParams);
+
+        LinearLayout cellMetaRow = Ui.row(activity);
+        cellMetaRow.setGravity(Gravity.CENTER_VERTICAL);
+        cellMetaRow.setPadding(Ui.dp(activity, 4), Ui.dp(activity, 8), Ui.dp(activity, 4), 0);
+        cellReplayTime = Ui.text(activity, "-", 11.5f, Ui.TEXT);
+        cellReplayTime.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        cellReplayTime.setFontFeatureSettings("tnum");
+        cellReplayLoad = Ui.text(activity, "-", 11.5f, Ui.MUTED);
+        cellReplayLoad.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        cellReplayLoad.setFontFeatureSettings("tnum");
+        cellReplayLoad.setGravity(Gravity.END);
+        cellMetaRow.addView(cellReplayTime, new LinearLayout.LayoutParams(0, -2, 1f));
+        cellMetaRow.addView(cellReplayLoad);
+        cellDetails.addView(cellMetaRow);
+
+        styleScrubber(cellScrubber);
+        cellScrubber.setPadding(Ui.dp(activity, 4), 0, Ui.dp(activity, 4), 0);
+        cellScrubber.setMax(1000);
+        cellScrubber.setProgress(1000);
+        cellScrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser) {
+                    int idx = timeline.selectByFraction(progress / 1000f);
+                    updateSelectedPoint(idx, cellScrubber);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        cellDetails.addView(cellScrubber, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 36)));
+
+        cellFilterPanel = Ui.column(activity);
+        LinearLayout.LayoutParams filterPanelParams = new LinearLayout.LayoutParams(-1, -2);
+        filterPanelParams.topMargin = Ui.dp(activity, 6);
+        LinearLayout filterActions = Ui.row(activity);
+        filterActions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView filterAll = filterActionChip("All", v -> {
+            Ui.haptic(v);
+            cellGraph.setAllCellsVisible(true);
+            refreshCellFilterUi();
+        });
+        TextView filterOutliers = filterActionChip("Outliers", v -> {
+            Ui.haptic(v);
+            selectOutlierCells();
+        });
+        TextView filterNone = filterActionChip("Clear", v -> {
+            Ui.haptic(v);
+            cellGraph.setAllCellsVisible(false);
+            refreshCellFilterUi();
+        });
+        filterActions.addView(filterAll);
+        addGap(filterActions, 6);
+        filterActions.addView(filterOutliers);
+        addGap(filterActions, 6);
+        filterActions.addView(filterNone);
+        filterActions.addView(new View(activity), new LinearLayout.LayoutParams(0, 0, 1f));
+        cellMeanToggle = filterActionChip("Mean line", v -> {
+            Ui.haptic(v);
+            cellGraph.setShowMean(!cellGraph.isShowMean());
+            styleMeanToggle();
+        });
+        filterActions.addView(cellMeanToggle);
+        cellFilterPanel.addView(filterActions);
+
+        for (int rowIdx = 0; rowIdx < 2; rowIdx++) {
+            LinearLayout chipRow = Ui.row(activity);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 32));
+            rowParams.topMargin = Ui.dp(activity, rowIdx == 0 ? 8 : 5);
+            for (int colIdx = 0; colIdx < 7; colIdx++) {
+                final int cellIdx = rowIdx * 7 + colIdx;
+                TextView chip = Ui.text(activity, String.format(Locale.ROOT, "C%02d", cellIdx + 1), 10.5f, Ui.TEXT);
+                chip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                chip.setFontFeatureSettings("tnum");
+                chip.setGravity(Gravity.CENTER);
+                chip.setOnClickListener(v -> {
+                    Ui.haptic(v);
+                    cellGraph.setCellVisible(cellIdx, !cellGraph.isCellVisible(cellIdx));
+                    styleCellFilterChip(cellIdx);
+                });
+                cellFilterChips[cellIdx] = chip;
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, 1f);
+                if (colIdx > 0) cp.setMarginStart(Ui.dp(activity, 4));
+                chipRow.addView(chip, cp);
+            }
+            cellFilterPanel.addView(chipRow, rowParams);
+        }
+        cellDetails.addView(cellFilterPanel, filterPanelParams);
+        setCellViewMode(false);
+        refreshCellFilterUi();
+
+        cellsCardSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_cell_grid, "14S cell replay",
+                cellsCardSummary, cellDetails));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        batteryFindingsHost = Ui.column(activity);
+        batteryFindingsSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_battery_health, "Battery findings",
+                batteryFindingsSummary, batteryFindingsHost));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        LinearLayout rideDetails = Ui.column(activity);
+        rideFindingsHost = Ui.column(activity);
+        rideDetails.addView(rideFindingsHost);
+        Button shareReport = Ui.button(activity, "Share ride report", v -> shareAnalysisReport());
+        LinearLayout.LayoutParams reportButtonParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 42));
+        reportButtonParams.topMargin = Ui.dp(activity, 8);
+        rideDetails.addView(shareReport, reportButtonParams);
+        rideFindingsSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_ride_mode, "Ride findings",
+                rideFindingsSummary, rideDetails));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        faultSummary = Ui.text(activity, "", 12, Ui.TEXT);
+        faultSummary.setLineSpacing(0, 1.18f);
+        LinearLayout faultDetails = Ui.column(activity);
+        faultDetails.addView(faultSummary);
+        faultsCardSummary = disclosureSummary("No decoded fault evidence yet");
+        analysisContent.addView(disclosureCard(R.drawable.ic_khola_warning, "Fault correlation",
+                faultsCardSummary, faultDetails));
+        analysisContent.addView(Ui.space(activity, 10));
+
+        busCoverageHost = Ui.column(activity);
+        coverageCardSummary = new ChipStrip(activity);
+        analysisContent.addView(disclosureCard(R.drawable.ic_can_router, "Bus coverage",
+                coverageCardSummary, busCoverageHost));
+        analyzePage.addView(analysisContent);
+
+        root.addView(capturePage);
+        root.addView(sessionsPage);
+        root.addView(analyzePage);
+        chooseProfile(selectedProfile);
+        setChartMode(CanSessionTimelineView.RIDE);
+        showWorkspace(PAGE_CAPTURE);
         refreshSavedRecordings();
     }
 
-    @Override
-    public View view() {
-        return body;
+    private TextView disclosureSummary(String text) {
+        TextView summary = Ui.text(activity, text, 12, Ui.MUTED);
+        summary.setMaxLines(2);
+        summary.setEllipsize(TextUtils.TruncateAt.END);
+        summary.setLineSpacing(0, 1.08f);
+        return summary;
     }
 
-    @Override
-    public void onShow() {
+    /** SOLA summary-first card: one concise line until the user opens the detail. */
+    private LinearLayout disclosureCard(int icon, String title, View summary, View details) {
+        LinearLayout card = Ui.card(activity);
+        LinearLayout trigger = Ui.column(activity);
+        trigger.setClickable(true);
+        trigger.setFocusable(true);
+
+        ImageView disclosure = new ImageView(activity);
+        disclosure.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        disclosure.setColorFilter(Ui.MUTED);
+        disclosure.setContentDescription("Show " + title.toLowerCase(Locale.ROOT));
+        LinearLayout.LayoutParams arrowParams = new LinearLayout.LayoutParams(
+                Ui.dp(activity, 24), Ui.dp(activity, 24));
+        disclosure.setLayoutParams(arrowParams);
+        trigger.addView(Ui.cardHeader(activity, icon, title, disclosure));
+        trigger.addView(summary);
+        card.addView(trigger);
+
+        details.setVisibility(View.GONE);
+        LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        card.addView(details, detailParams);
+
+        trigger.setOnClickListener(v -> {
+            Ui.haptic(trigger);
+            boolean expand = details.getVisibility() != View.VISIBLE;
+            summary.setVisibility(expand ? View.GONE : View.VISIBLE);
+            details.setVisibility(expand ? View.VISIBLE : View.GONE);
+            if (expand) Ui.reveal(details, 0L);
+            disclosure.animate().rotation(expand ? 180f : 0f).setDuration(180L).start();
+            disclosure.setContentDescription((expand ? "Hide " : "Show ")
+                    + title.toLowerCase(Locale.ROOT));
+        });
+        return card;
+    }
+
+    @Override public View view() { return root; }
+
+    @Override public void onShow() {
         visible = true;
         bus.attach(listener);
-        lastRender = 0;
+        lastRender = 0L;
         updateRecordingUi();
         refreshSavedRecordings();
         render(bus.snapshot());
     }
 
-    @Override
-    public void onHide() {
+    @Override public void onHide() {
         visible = false;
         bus.detach(listener);
         setRecordingPulse(false);
     }
 
-    // --------------------------------------------------------------- recording
+    void importResult(boolean accepted, Uri uri) {
+        if (!accepted || uri == null) return;
+        showWorkspace(PAGE_SESSIONS);
+        sessionsSummary.setText("Importing recording...");
+        final int generation = ++analysisGeneration;
+        new Thread(() -> {
+            try {
+                String name = displayName(uri);
+                if (name.isEmpty()) name = "imported_" + fileDate.format(new Date()) + ".log";
+                name = sanitizeName(name);
+                if (!supportedRecordingName(name)) name += ".log";
+                File destination = uniqueFile(getRecordingsDir(), name);
+                try (InputStream in = activity.getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(destination)) {
+                    copy(in, out);
+                }
+                activity.runOnUiThread(() -> {
+                    if (generation != analysisGeneration || activity.isDestroyed()) return;
+                    refreshSavedRecordings();
+                    analyze(destination);
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> {
+                    sessionsSummary.setText("Import failed");
+                    Toast.makeText(activity, "Import failed: " + safeMessage(e), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "can-import").start();
+    }
+
+    private void showWorkspace(int page) {
+        capturePage.setVisibility(page == PAGE_CAPTURE ? View.VISIBLE : View.GONE);
+        sessionsPage.setVisibility(page == PAGE_SESSIONS ? View.VISIBLE : View.GONE);
+        analyzePage.setVisibility(page == PAGE_ANALYZE ? View.VISIBLE : View.GONE);
+        Ui.styleChoice(tabCapture, page == PAGE_CAPTURE);
+        Ui.styleChoice(tabSessions, page == PAGE_SESSIONS);
+        Ui.styleChoice(tabAnalyze, page == PAGE_ANALYZE);
+    }
+
+    private TextView workspaceTab(String label, int page) {
+        TextView tab = Ui.text(activity, label, 13, Ui.MUTED);
+        tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tab.setGravity(Gravity.CENTER);
+        tab.setMinHeight(Ui.dp(activity, 44));
+        tab.setOnClickListener(v -> showWorkspace(page));
+        return tab;
+    }
+
+    private LinearLayout.LayoutParams equalTabParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
+        params.setMarginEnd(Ui.dp(activity, 2));
+        return params;
+    }
+
+    private LinearLayout choiceRow() {
+        LinearLayout row = Ui.row(activity);
+        row.setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3));
+        row.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+        return row;
+    }
+
+    private TextView choice(String label, View.OnClickListener listener) {
+        TextView view = Ui.text(activity, label, 12, Ui.MUTED);
+        view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        view.setGravity(Gravity.CENTER);
+        view.setMinHeight(Ui.dp(activity, 38));
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private LinearLayout.LayoutParams equalChoiceParams() { return new LinearLayout.LayoutParams(0, -1, 1f); }
+
+    private void chooseProfile(CanRecorder.Profile profile) {
+        if (bus.recorder().isRecording()) return;
+        selectedProfile = profile;
+        prefs.edit().putString(PREF_PROFILE, profile == CanRecorder.Profile.RAW ? "raw" : "ride").apply();
+        styleProfileChoice(rideProfile, Ui.POSITIVE, profile == CanRecorder.Profile.RIDE_REPORT);
+        styleProfileChoice(rawProfile, Ui.WARNING, profile == CanRecorder.Profile.RAW);
+        if (profile == CanRecorder.Profile.RIDE_REPORT) {
+            profileDescription.setText("Keeps ride, battery, cell, thermal, interlock and fault frames. Best for reports and routine rides.");
+            recordButton.setText("Start ride log");
+        } else {
+            profileDescription.setText("Keeps every bus frame for engineering and replay. Typical storage is about 45 MB per 10 minutes.");
+            recordButton.setText("Start raw log");
+        }
+    }
+
+    private void styleProfileChoice(TextView choice, int accent, boolean selected) {
+        boolean changed = choice.isSelected() != selected;
+        choice.setSelected(selected);
+        choice.setTextColor(selected ? Ui.ACCENT_TEXT : Ui.MUTED);
+        int fill = selected ? accent : Ui.SURFACE_HIGH;
+        choice.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ui.alpha(accent, 0x26)),
+                Ui.round(activity, fill, 10, 0), null));
+        if (changed && selected) Ui.haptic(choice);
+    }
 
     private File getRecordingsDir() {
-        File dir = activity.getExternalFilesDir("can_recordings");
-        if (dir == null) {
-            dir = new File(activity.getFilesDir(), "can_recordings");
+        File directory = activity.getExternalFilesDir("can_recordings");
+        if (directory == null) directory = new File(activity.getFilesDir(), "can_recordings");
+        if (!directory.exists()) directory.mkdirs();
+        return directory;
+    }
+
+    private void toggleRecording() {
+        CanRecorder recorder = bus.recorder();
+        if (recorder.isRecording()) {
+            lastSavedFile = recorder.stop();
+            CanRecordingService.stop(activity);
+            setRecordingPulse(false);
+            if (lastSavedFile != null) Toast.makeText(activity, "CAN log saved", Toast.LENGTH_SHORT).show();
+            updateRecordingUi();
+            refreshSavedRecordings();
+            return;
         }
-        if (!dir.exists()) {
-            dir.mkdirs();
+        String prefix = selectedProfile == CanRecorder.Profile.RAW ? "candump_" : "ride_";
+        File target = new File(getRecordingsDir(), prefix + fileDate.format(new Date()) + ".log");
+        int[] important = selectedProfile == CanRecorder.Profile.RIDE_REPORT ? rideReportIds() : null;
+        if (!recorder.start(target, selectedProfile, important)) {
+            Toast.makeText(activity, "Could not start CAN capture", Toast.LENGTH_SHORT).show();
+            return;
         }
-        return dir;
+        if (Build.VERSION.SDK_INT >= 33 && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 4318);
+        }
+        CanRecordingService.start(activity, bus, conn);
+        setRecordingPulse(true);
+        updateRecordingUi();
+    }
+
+    private int[] rideReportIds() {
+        Set<Integer> ids = new LinkedHashSet<>();
+        for (int id : Can.BATTERY_IDS) ids.add(id);
+        int[] base = {0x113, 0x115, 0x11C, 0x120, 0x140, 0x143, 0x150, 0x15B,
+                0x160, 0x170, 0x1A4, 0x1A5, 0x1A6, 0x1A7, 0x1A8, 0x1A9, 0x1AA,
+                0x223, 0x313, 0x352, 0x353, 0x356, 0x683, 0x6AC, 0x6AD};
+        for (int id : base) ids.add(id);
+        Live live = bus.live();
+        if (live != null && live.dbc() != null) {
+            for (Dbc.Message message : live.dbc().messages()) {
+                String messageName = message.name.toLowerCase(Locale.ROOT);
+                boolean important = containsDiagnosticWord(messageName);
+                for (Dbc.Signal signal : message.signals) {
+                    if (containsDiagnosticWord(signal.name.toLowerCase(Locale.ROOT))) {
+                        important = true;
+                        break;
+                    }
+                }
+                if (important) ids.add(message.id);
+            }
+        }
+        int[] result = new int[ids.size()];
+        int index = 0;
+        for (int id : ids) result[index++] = id;
+        return result;
+    }
+
+    private static boolean containsDiagnosticWord(String text) {
+        return text.contains("fault") || text.contains("error") || text.contains("warning")
+                || text.contains("failure") || text.contains("interlock");
+    }
+
+    private void updateRecordingUi() {
+        CanRecorder recorder = bus.recorder();
+        boolean recording = recorder.isRecording();
+        rideProfile.setEnabled(!recording);
+        rawProfile.setEnabled(!recording);
+        rideProfile.setAlpha(recording ? 0.55f : 1f);
+        rawProfile.setAlpha(recording ? 0.55f : 1f);
+        if (!recording) {
+            setRecordingPulse(false);
+            recordButton.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
+            recordButton.setTextColor(Ui.ACCENT_TEXT);
+            recordButton.setText(selectedProfile == CanRecorder.Profile.RAW ? "Start raw log" : "Start ride log");
+            if (lastSavedFile != null && lastSavedFile.exists()) {
+                Ui.pill(recordPill, "SAVED", Ui.POSITIVE);
+                recordStats.setText(lastSavedFile.getName() + "\n" + CanRecorder.formatBytes(lastSavedFile.length()) + " saved locally");
+            } else if (!recorder.lastError().isEmpty()) {
+                Ui.pill(recordPill, "ERROR", Ui.ERROR);
+                recordStats.setText("Recording stopped: " + recorder.lastError());
+            } else {
+                Ui.pill(recordPill, "IDLE", Ui.MUTED);
+                recordStats.setText("Ready · Files remain on this device until exported or deleted");
+            }
+            return;
+        }
+        setRecordingPulse(true);
+        recordButton.setText("Stop and save");
+        recordButton.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x24), 10, 0));
+        recordButton.setTextColor(Ui.ERROR);
+        Ui.pill(recordPill, "RECORDING", Ui.ERROR);
+        long elapsed = recorder.elapsedMs();
+        long frames = recorder.frameCount();
+        double fps = elapsed > 0 ? frames * 1000.0 / elapsed : 0.0;
+        String secondLine = String.format(Locale.ROOT, "%,d frames · %.0f/s · %s",
+                frames, fps, CanRecorder.formatBytes(recorder.bytesWritten()));
+        if (recorder.profile() == CanRecorder.Profile.RIDE_REPORT) {
+            secondLine += String.format(Locale.ROOT, " · %,d omitted", recorder.filteredFrames());
+        }
+        if (recorder.droppedFrames() > 0) secondLine += " · " + recorder.droppedFrames() + " dropped";
+        recordStats.setText(recorder.profile().label + " · " + CanRecorder.formatDuration(elapsed) + "\n" + secondLine);
     }
 
     private void setRecordingPulse(boolean recording) {
         if (recording) {
             recordIcon.setColorFilter(Ui.ERROR);
-            if (visible && recordPulseAnim == null) {
-                recordPulseAnim = ObjectAnimator.ofFloat(recordIcon, View.ALPHA, 1f, 0.3f);
-                recordPulseAnim.setDuration(650);
-                recordPulseAnim.setRepeatMode(ValueAnimator.REVERSE);
-                recordPulseAnim.setRepeatCount(ValueAnimator.INFINITE);
-                recordPulseAnim.start();
+            if (visible && recordPulse == null) {
+                recordPulse = ObjectAnimator.ofFloat(recordIcon, View.ALPHA, 1f, 0.38f);
+                recordPulse.setDuration(700L);
+                recordPulse.setRepeatMode(ValueAnimator.REVERSE);
+                recordPulse.setRepeatCount(ValueAnimator.INFINITE);
+                recordPulse.start();
             }
         } else {
-            if (recordPulseAnim != null) {
-                recordPulseAnim.cancel();
-                recordPulseAnim = null;
+            if (recordPulse != null) {
+                recordPulse.cancel();
+                recordPulse = null;
             }
             recordIcon.setAlpha(1f);
             recordIcon.setColorFilter(Ui.TEXT);
         }
     }
 
-    private void toggleRecording() {
-        CanRecorder recorder = bus.recorder();
-        if (recorder.isRecording()) {
-            // Stop recording
-            File saved = recorder.stop();
-            setRecordingPulse(false);
-            lastSavedFile = saved;
-            recordBtn.setText("Start recording");
-            recordBtn.setBackground(Ui.round(activity, Ui.ACCENT, 10, 0));
-            recordBtn.setTextColor(0xFF06231C);
-            Ui.pill(recordPill, "SAVED", Ui.ACCENT);
-            if (saved != null) {
-                recordStats.setText(String.format(Locale.ROOT,
-                        "Saved: %s\nSize: %s | Frames: %d",
-                        saved.getName(),
-                        CanRecorder.formatBytes(saved.length()),
-                        recorder.frameCount()));
-                Toast.makeText(activity, "CAN session saved: " + saved.getName(), Toast.LENGTH_LONG).show();
-            }
-            refreshSavedRecordings();
-        } else {
-            // Start recording
-            String filename = "candump_" + fileDate.format(new Date()) + ".log";
-            File target = new File(getRecordingsDir(), filename);
-            boolean ok = recorder.start(target);
-            if (ok) {
-                setRecordingPulse(true);
-                recordBtn.setText("Stop recording");
-                recordBtn.setBackground(Ui.round(activity, 0xFF3A1C1F, 10, 0xFF5A2A2E));
-                recordBtn.setTextColor(0xFFFFD9DA);
-                Ui.pill(recordPill, "REC ● LIVE", Ui.BAD);
-                recordStats.setText("Recording to: " + filename + " ...");
-            } else {
-                Toast.makeText(activity, "Failed to start recording", Toast.LENGTH_SHORT).show();
-            }
-        }
+    private void toggleRawFeed() {
+        rawVisible = !rawVisible;
+        rawLog.setVisibility(rawVisible ? View.VISIBLE : View.GONE);
+        rawToggle.setText(rawVisible ? "Hide recent frames" : "Show recent frames");
     }
-
-    private void updateRecordingUi() {
-        CanRecorder recorder = bus.recorder();
-        if (recorder.isRecording()) {
-            setRecordingPulse(true);
-            recordBtn.setText("Stop recording");
-            recordBtn.setBackground(Ui.round(activity, 0xFF3A1C1F, 10, 0xFF5A2A2E));
-            recordBtn.setTextColor(0xFFFFD9DA);
-            Ui.pill(recordPill, "REC ● LIVE", Ui.BAD);
-
-            File cur = recorder.currentFile();
-            String name = cur != null ? cur.getName() : "session.log";
-            long elapsed = recorder.elapsedMs();
-            long frames = recorder.frameCount();
-            long bytes = recorder.bytesWritten();
-            long dropped = recorder.droppedFrames();
-
-            double fps = elapsed > 0 ? (frames * 1000.0 / elapsed) : 0;
-            String text = String.format(Locale.ROOT,
-                    "File: %s\nTime: %s | Frames: %,d (%.0f fps) | Size: %s%s",
-                    name,
-                    CanRecorder.formatDuration(elapsed),
-                    frames,
-                    fps,
-                    CanRecorder.formatBytes(bytes),
-                    dropped > 0 ? " | Dropped: " + dropped : "");
-            recordStats.setText(text);
-        } else {
-            setRecordingPulse(false);
-            recordBtn.setText("Start recording");
-            recordBtn.setBackground(Ui.round(activity, Ui.ACCENT, 10, 0));
-            recordBtn.setTextColor(0xFF06231C);
-            if (lastSavedFile != null && lastSavedFile.exists()) {
-                Ui.pill(recordPill, "SAVED", Ui.ACCENT);
-                recordStats.setText(String.format(Locale.ROOT,
-                        "Last saved: %s (%s)",
-                        lastSavedFile.getName(),
-                        CanRecorder.formatBytes(lastSavedFile.length())));
-            } else {
-                Ui.pill(recordPill, "IDLE", Ui.DIM);
-                recordStats.setText("Saves a candump (.log) file.");
-            }
-        }
-    }
-
-    private void refreshSavedRecordings() {
-        savedListContainer.removeAllViews();
-        File dir = getRecordingsDir();
-        File[] files = dir.listFiles((d, name) -> name.endsWith(".log") || name.endsWith(".candump") || name.endsWith(".csv"));
-        if (files == null || files.length == 0) {
-            TextView empty = Ui.note(activity, "No saved recordings");
-            empty.setPadding(0, Ui.dp(activity, 10), 0, 0);
-            savedListContainer.addView(empty);
-            return;
-        }
-
-        Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-
-        LinearLayout savedHeader = Ui.row(activity);
-        savedHeader.setGravity(Gravity.CENTER_VERTICAL);
-        savedHeader.setPadding(0, Ui.dp(activity, 12), 0, 0);
-        TextView savedTitle = Ui.text(activity, "Saved recordings", 14, Ui.TEXT);
-        savedTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        savedHeader.addView(savedTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        savedHeader.addView(Ui.pin(activity, String.valueOf(files.length), Ui.MUTED));
-        savedListContainer.addView(savedHeader);
-
-        int limit = Math.min(files.length, 6);
-        for (int i = 0; i < limit; i++) {
-            File f = files[i];
-            LinearLayout fileRow = Ui.column(activity);
-            fileRow.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
-            fileRow.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
-
-            LinearLayout infoRow = Ui.row(activity);
-            infoRow.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout nameCol = Ui.column(activity);
-            TextView nameView = Ui.text(activity, f.getName(), 13, Ui.TEXT);
-            nameView.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-            nameView.setSingleLine(true);
-            nameView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            TextView metaView = Ui.text(activity,
-                    CanRecorder.formatBytes(f.length()) + " · "
-                            + new SimpleDateFormat("MMM dd, HH:mm", Locale.ROOT).format(new Date(f.lastModified())),
-                    11, Ui.MUTED);
-            metaView.setPadding(0, Ui.dp(activity, 2), 0, 0);
-            nameCol.addView(nameView);
-            nameCol.addView(metaView);
-            infoRow.addView(nameCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-
-            LinearLayout delBtn = Ui.row(activity);
-            delBtn.setGravity(Gravity.CENTER);
-            delBtn.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x20), 10, 0));
-            delBtn.setContentDescription("Delete " + f.getName());
-            ImageView delIcon = new ImageView(activity);
-            delIcon.setImageResource(R.drawable.ic_trash);
-            delIcon.setColorFilter(Ui.ERROR);
-            delBtn.addView(delIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)));
-            delBtn.setOnClickListener(v -> {
-                f.delete();
-                refreshSavedRecordings();
-            });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40));
-            dlp.leftMargin = Ui.dp(activity, 8);
-            infoRow.addView(delBtn, dlp);
-
-            fileRow.addView(infoRow);
-
-            LinearLayout actions = Ui.row(activity);
-            actions.setPadding(0, Ui.dp(activity, 10), 0, 0);
-
-            Button shareBtn = Ui.button(activity, "Share", v -> shareFile(f));
-            shareBtn.setTextSize(12);
-            actions.addView(shareBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
-            addMargin(actions);
-
-            Button dlBtn = Ui.button(activity, "Downloads", v -> exportToDownloads(f));
-            dlBtn.setTextSize(12);
-            actions.addView(dlBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
-
-            if (!f.getName().endsWith(".csv")) {
-                addMargin(actions);
-                Button csvBtn = Ui.button(activity, "CSV", v -> exportAsCsv(f));
-                csvBtn.setTextSize(12);
-                actions.addView(csvBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1));
-            }
-
-            fileRow.addView(actions);
-            LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(-1, -2);
-            fileParams.topMargin = Ui.dp(activity, 8);
-            savedListContainer.addView(fileRow, fileParams);
-        }
-    }
-
-    private void addMargin(LinearLayout row) {
-        View sp = new View(activity);
-        sp.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 6), 1));
-        row.addView(sp);
-    }
-
-    // ------------------------------------------------------------- export options
-
-    /**
-     * Share file via Android's native share sheet (Drive, Email, WhatsApp, Nearby Share).
-     */
-    private void shareFile(File file) {
-        if (file == null || !file.exists()) {
-            Toast.makeText(activity, "File not found", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            Uri uri = GenericFileProvider.getUriForFile(file);
-            Intent intent = new Intent(Intent.ACTION_SEND);
-            intent.setType(file.getName().endsWith(".csv") ? "text/csv" : "text/plain");
-            intent.putExtra(Intent.EXTRA_STREAM, uri);
-            intent.putExtra(Intent.EXTRA_SUBJECT, "CAN Session: " + file.getName());
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.startActivity(Intent.createChooser(intent, "Export CAN Recording"));
-        } catch (Exception e) {
-            Toast.makeText(activity, "Cannot share: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    /**
-     * Direct 1-click copy to the user's public Downloads directory (Downloads/SolaCAN/).
-     */
-    private void exportToDownloads(File sourceFile) {
-        if (sourceFile == null || !sourceFile.exists()) {
-            Toast.makeText(activity, "File not found", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME, sourceFile.getName());
-                values.put(MediaStore.MediaColumns.MIME_TYPE, sourceFile.getName().endsWith(".csv") ? "text/csv" : "text/plain");
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SolaCAN");
-                Uri uri = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (uri != null) {
-                    try (InputStream in = new FileInputStream(sourceFile);
-                         OutputStream out = activity.getContentResolver().openOutputStream(uri)) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            out.write(buf, 0, n);
-                        }
-                    }
-                    Toast.makeText(activity, "Exported to Downloads/SolaCAN/" + sourceFile.getName(), Toast.LENGTH_LONG).show();
-                    return;
-                }
-            }
-
-            // Fallback for Android 7-9
-            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            File targetDir = new File(dl, "SolaCAN");
-            if (!targetDir.exists()) {
-                targetDir.mkdirs();
-            }
-            File dest = new File(targetDir, sourceFile.getName());
-            try (InputStream in = new FileInputStream(sourceFile);
-                 OutputStream out = new FileOutputStream(dest)) {
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) {
-                    out.write(buf, 0, n);
-                }
-            }
-            Toast.makeText(activity, "Exported to: " + dest.getAbsolutePath(), Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(activity, "Export to Downloads failed: " + e.getMessage(), Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    /**
-     * Parses the candump file and exports a tabular CSV (timestamp,can_id_hex,can_id_dec,name,dlc,data_hex)
-     * suitable for Microsoft Excel, Google Sheets, or Pandas.
-     */
-    private void exportAsCsv(File sourceFile) {
-        if (sourceFile == null || !sourceFile.exists()) {
-            Toast.makeText(activity, "File not found", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        String baseName = sourceFile.getName();
-        if (baseName.endsWith(".log")) {
-            baseName = baseName.substring(0, baseName.length() - 4);
-        } else if (baseName.endsWith(".candump")) {
-            baseName = baseName.substring(0, baseName.length() - 8);
-        }
-        File csvFile = new File(sourceFile.getParentFile(), baseName + ".csv");
-
-        new Thread(() -> {
-            try (BufferedReader reader = new BufferedReader(new FileReader(sourceFile));
-                 BufferedWriter writer = new BufferedWriter(new FileWriter(csvFile))) {
-
-                writer.write("timestamp,can_id_hex,can_id_dec,name,dlc,data_hex\n");
-                dev.sola.core.Dbc dbc = bus.live() != null ? bus.live().dbc() : null;
-                String line;
-                int count = 0;
-
-                while ((line = reader.readLine()) != null) {
-                    line = line.trim();
-                    if (line.startsWith("#") || line.isEmpty()) {
-                        continue;
-                    }
-                    int p1 = line.indexOf('(');
-                    int p2 = line.indexOf(')');
-                    int hash = line.indexOf('#');
-                    if (p1 >= 0 && p2 > p1 && hash > p2) {
-                        String ts = line.substring(p1 + 1, p2);
-                        String idPart = line.substring(p2 + 1, hash).trim();
-                        if (idPart.startsWith("vcan0")) {
-                            idPart = idPart.substring(5).trim();
-                        }
-                        String dataHex = line.substring(hash + 1).trim();
-                        try {
-                            int cid = Integer.parseInt(idPart, 16);
-                            String name = (dbc != null && dbc.message(cid) != null) ? dbc.message(cid).name : "Unknown";
-                            int dlc = dataHex.length() / 2;
-                            writer.write(ts + ",0x" + idPart + "," + cid + "," + name + "," + dlc + "," + dataHex + "\n");
-                            count++;
-                        } catch (NumberFormatException ignored) {
-                        }
-                    }
-                }
-                writer.flush();
-                int finalCount = count;
-                activity.runOnUiThread(() -> {
-                    Toast.makeText(activity, "CSV generated (" + finalCount + " rows)", Toast.LENGTH_SHORT).show();
-                    exportToDownloads(csvFile);
-                    refreshSavedRecordings();
-                });
-            } catch (Exception e) {
-                activity.runOnUiThread(() -> Toast.makeText(activity, "CSV export failed: " + e.getMessage(), Toast.LENGTH_SHORT).show());
-            }
-        }, "csv-export").start();
-    }
-
-    // --------------------------------------------------------------- render
 
     private void render(Live.Snapshot snapshot) {
         long now = System.currentTimeMillis();
-        if (now - lastRender < RENDER_MS) {
-            return;
-        }
+        if (now - lastRender < RENDER_MS) return;
         lastRender = now;
-
         updateRecordingUi();
-
         Live live = bus.live();
         if (live == null || snapshot == null) {
-            status.setText(bus.state());
+            busStatus.setText("Waiting for CAN data");
             return;
         }
-
-        status.setText("frames " + snapshot.frames
-                + "   pps " + snapshot.pps
-                + "   messages " + snapshot.messagesSeen
-                + "   signals " + snapshot.signalsSeen
-                + "\n" + bus.state());
-
-        List<Live.Entry> entries = live.log();
-        if (entries.isEmpty()) {
-            log.setText("No frames yet. The vehicle may be asleep — press the red "
-                    + "start button or plug in the charger.");
-        } else {
-            StringBuilder sb = new StringBuilder(entries.size() * 56);
-            int shown = 0;
-            for (Live.Entry entry : entries) {
-                sb.append(clock.format(new Date(entry.at))).append("  ")
-                        .append(String.format(Locale.ROOT, "0x%03X", entry.id)).append("  ")
-                        .append(String.format(Locale.ROOT, "%-24s", trim(entry.name, 24)))
-                        .append(entry.hex).append('\n');
-                if (++shown >= MAX_LINES) {
-                    break;
-                }
-            }
-            log.setText(sb.toString());
-        }
-
+        liveSpeed.set(value(snapshot.speedKph, 1, " km/h"), Ui.PRIMARY);
+        liveSoc.set(value(snapshot.soc, 1, " %"), socColor(snapshot.soc));
+        double power = snapshot.powerW();
+        livePower.set(value(finite(power) ? power / 1000.0 : Double.NaN, 2, " kW"), powerColor(power));
+        liveRpm.set(value(snapshot.rpm, 0, " RPM"), Ui.TEXT);
+        double spreadMv = finite(snapshot.cellSpreadV()) ? snapshot.cellSpreadV() * 1000.0 : Double.NaN;
+        liveSpread.set(value(spreadMv, 0, " mV"), spreadColor(spreadMv));
+        double hottest = maxFinite(snapshot.packC, snapshot.mcuC, snapshot.motorC);
+        liveTemp.set(value(hottest, 1, " C"), tempColor(hottest));
+        busStatus.setText(String.format(Locale.ROOT,
+                "%,d frames · %,d/s · %d IDs · %d signals\n%s",
+                snapshot.frames, snapshot.pps, snapshot.messagesSeen, snapshot.signalsSeen, bus.state()));
         busiest.setText(topIds(live));
+        if (rawVisible) rawLog.setText(recentFrames(live));
     }
 
-    private static String topIds(Live live) {
-        List<Map.Entry<Integer, Integer>> list = live.busiest();
-        if (list.isEmpty()) {
-            return "-";
+    private void refreshSavedRecordings() {
+        savedList.removeAllViews();
+        File[] files = recordingFiles();
+        long bytes = 0L;
+        for (File file : files) bytes += file.length();
+        sessionsSummary.setText(files.length + (files.length == 1 ? " recording" : " recordings")
+                + " · " + CanRecorder.formatBytes(bytes) + " stored");
+        if (files.length == 0) {
+            LinearLayout empty = Ui.card(activity);
+            empty.addView(Ui.cardHeader(activity, R.drawable.ic_storage, "No saved logs"));
+            empty.addView(Ui.note(activity, "Start a recording or import a SocketCAN candump file."));
+            savedList.addView(empty);
+            return;
         }
-        StringBuilder sb = new StringBuilder(list.size() * 24);
-        int shown = 0;
-        for (Map.Entry<Integer, Integer> entry : list) {
-            dev.sola.core.Dbc.Message message = live.dbc().message(entry.getKey());
-            sb.append(String.format(Locale.ROOT, "0x%03X %-22s %d%n",
-                    entry.getKey(),
-                    trim(message == null ? "Unknown" : message.name, 22),
-                    entry.getValue()));
-            if (++shown >= TOP_IDS) {
+        Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (int i = 0; i < Math.min(files.length, 40); i++) addSessionRow(files[i]);
+    }
+
+    private File[] recordingFiles() {
+        File[] files = getRecordingsDir().listFiles((dir, name) -> supportedRecordingName(name));
+        return files == null ? new File[0] : files;
+    }
+
+    private void addSessionRow(File file) {
+        LinearLayout card = Ui.card(activity);
+        String profLabel = recordingProfile(file);
+        int profColor = "Raw CAN".equalsIgnoreCase(profLabel) ? Ui.WARNING : Ui.POSITIVE;
+
+        LinearLayout header = Ui.row(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Ui.sectionIcon(activity, R.drawable.ic_route, Ui.SURFACE_HIGH));
+
+        LinearLayout titleCol = Ui.column(activity);
+        TextView title = Ui.text(activity, sessionDate.format(new Date(file.lastModified())), 16f, Ui.TEXT);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        TextView size = Ui.text(activity, CanRecorder.formatBytes(file.length()), 12f, Ui.MUTED);
+        size.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        size.setFontFeatureSettings("tnum");
+        size.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        titleCol.addView(title);
+        titleCol.addView(size);
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        header.addView(Ui.pill(activity, profLabel.toUpperCase(Locale.ROOT), profColor));
+        card.addView(header);
+
+        LinearLayout actions = Ui.row(activity);
+        Button analyze = Ui.accent(activity, "Analyze", v -> analyze(file));
+        Button share = Ui.button(activity, "Share", v -> shareFile(file));
+        Button export = Ui.button(activity, "Export", v -> exportToDownloads(file));
+        actions.addView(analyze, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1.2f));
+        addGap(actions, 6);
+        actions.addView(share, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f));
+        addGap(actions, 6);
+        actions.addView(export, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f));
+        LinearLayout delete = Ui.row(activity);
+        delete.setGravity(Gravity.CENTER);
+        delete.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x1E), 10, 0));
+        delete.setContentDescription("Delete recording");
+        ImageView deleteIcon = new ImageView(activity);
+        deleteIcon.setImageResource(R.drawable.ic_trash);
+        deleteIcon.setColorFilter(Ui.ERROR);
+        delete.addView(deleteIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)));
+        delete.setOnClickListener(v -> confirmDelete(file));
+        addGap(actions, 6);
+        actions.addView(delete, new LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40)));
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
+        actionsParams.topMargin = Ui.dp(activity, 14);
+        card.addView(actions, actionsParams);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        if (savedList.getChildCount() > 0) params.topMargin = Ui.dp(activity, 8);
+        savedList.addView(card, params);
+    }
+
+    private void confirmDelete(File file) {
+        Ui.dialog(activity).setTitle("Delete recording?")
+                .setMessage(file.getName() + "\n\nThis removes the local file from SOLA.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (dialog, which) -> {
+                    if (file.delete()) {
+                        if (file.equals(analyzedFile)) clearAnalysis();
+                        refreshSavedRecordings();
+                    } else Toast.makeText(activity, "Could not delete recording", Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    private void requestImport() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"text/plain", "text/csv", "application/octet-stream"});
+        activity.startActivityForResult(intent, IMPORT_REQUEST);
+    }
+
+    private void analyze(File file) {
+        if (file == null || !file.isFile()) return;
+        showWorkspace(PAGE_ANALYZE);
+        analyzedFile = file;
+        analyzedSession = null;
+        analysisContent.setVisibility(View.GONE);
+        analysisTitle.setText(sessionDate.format(new Date(file.lastModified())));
+        analysisState.setVisibility(View.VISIBLE);
+        analysisState.setText(CanRecorder.formatBytes(file.length()));
+        analysisBadge.setText("PARSING");
+        analysisStatsStrip.setVisibility(View.GONE);
+        setAnalysisProgressState(true, "Reading CAN frames...", 0, Ui.PRIMARY);
+        final int generation = ++analysisGeneration;
+        Live live = bus.live();
+        if (live == null) {
+            setAnalysisProgressState(false, "CAN database is unavailable", -1, Ui.ERROR);
+            return;
+        }
+        new Thread(() -> {
+            try {
+                CanDumpAnalyzer.Session session = CanDumpAnalyzer.analyze(file, live.dbc(), live.faults(),
+                        (read, total) -> {
+                            int percent = total <= 0 ? 0 : (int) Math.min(99L, read * 100L / total);
+                            activity.runOnUiThread(() -> {
+                                if (generation == analysisGeneration) {
+                                    setAnalysisProgressState(true, "Reading CAN frames...", percent, Ui.PRIMARY);
+                                }
+                            });
+                        });
+                activity.runOnUiThread(() -> {
+                    if (generation != analysisGeneration || activity.isDestroyed()) return;
+                    showAnalysis(file, session);
+                });
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> {
+                    if (generation != analysisGeneration) return;
+                    setAnalysisProgressState(false, "Analysis failed: " + safeMessage(e), -1, Ui.ERROR);
+                    analysisContent.setVisibility(View.GONE);
+                });
+            }
+        }, "can-analysis").start();
+    }
+
+    private void showAnalysis(File file, CanDumpAnalyzer.Session session) {
+        analyzedFile = file;
+        analyzedSession = session;
+        analysisTitle.setText(sessionDate.format(new Date(file.lastModified())));
+        analysisState.setVisibility(View.GONE);
+        analysisBadge.setText(session.profile);
+        analysisStatsStrip.setVisibility(View.VISIBLE);
+        analysisSizeVal.setText(CanRecorder.formatBytes(session.sourceBytes));
+        analysisFramesVal.setText(String.format(Locale.ROOT, "%,d", session.frames));
+        analysisDecodedVal.setText(String.format(Locale.ROOT, "%.1f%%", session.knownPercent()));
+        setAnalysisProgressState(false, "", -1, Ui.POSITIVE);
+        analysisContent.setVisibility(View.VISIBLE);
+        reportDuration.set(CanRecorder.formatDuration(session.durationMs()), Ui.TEXT);
+        reportDistance.set(value(session.distanceKm, 2, " km"), Ui.PRIMARY);
+        double socChange = session.socChange();
+        reportSoc.set(signedValue(socChange, 1, " %"), socChange < -10 ? Ui.WARNING : Ui.POSITIVE);
+        reportEnergy.set(value(session.energyUsedWh, 0, " Wh"), Ui.WARNING);
+        reportSpeed.set(value(session.peakSpeedKph, 1, " km/h"), Ui.PRIMARY);
+        reportEfficiency.set(value(session.netEfficiencyWhPerKm(), 1, " Wh/km"), Ui.TEXT);
+
+        efficiencyCardSummary.setChips(
+                Chip.of(value(session.energyUsedWh, 0, " Wh gross"), Ui.WARNING),
+                Chip.of(value(session.regenWh, 0, " Wh regen"), Ui.POSITIVE),
+                Chip.of(value(session.netEfficiencyWhPerKm(), 1, " Wh/km net"), Ui.PRIMARY));
+
+        timelineCardSummary.setChips(
+                Chip.of(value(session.peakSpeedKph, 1, " km/h peak"), Ui.PRIMARY),
+                Chip.of(CanRecorder.formatDuration(session.movingMs) + " moving", Ui.TEXT),
+                Chip.of(session.points.size() + " samples", Ui.MUTED));
+
+        int spCol = spreadColor(session.maxCellSpreadMv);
+        if (session.mostFrequentLowestCell >= 0) {
+            cellsCardSummary.setChips(
+                    Chip.of("C" + String.format(Locale.ROOT, "%02d",
+                            session.mostFrequentLowestCell + 1) + " lowest under load", Ui.WARNING),
+                    Chip.of(value(session.maxCellSpreadMv, 0, " mV peak spread"), spCol));
+        } else {
+            cellsCardSummary.setChips(
+                    Chip.of(value(session.maxCellSpreadMv, 0, " mV peak spread"), spCol),
+                    Chip.of("14S sync replay", Ui.MUTED));
+        }
+
+        updateBatteryFindingsChips(session);
+        updateRideFindingsChips(session);
+        faultsCardSummary.setText(session.faults.isEmpty()
+                ? "No decoded fault flags observed; ECU DTC scan remains separate"
+                : session.faults.size() + (session.faults.size() == 1 ? " fault flag" : " fault flags")
+                + " observed in the recording");
+        String quality = streamQuality(session);
+        int qCol = "Continuous capture".equals(quality) ? Ui.POSITIVE : Ui.WARNING;
+        coverageCardSummary.setChips(
+                Chip.of(String.format(Locale.ROOT, "%.1f%% decoded", session.knownPercent()), Ui.PRIMARY),
+                Chip.of(session.uniqueIds + " IDs", Ui.TEXT),
+                Chip.of(quality, qCol));
+
+        timeline.setSession(session);
+        cellGraph.setSession(session);
+        cellGraph.setAllCellsVisible(true);
+        cellGraph.setShowMean(true);
+        refreshCellFilterUi();
+        breakdown.setSession(session);
+        int lastIndex = Math.max(0, session.points.size() - 1);
+        timeline.setSelectedIndex(lastIndex);
+        scrubber.setMax(1000);
+        cellScrubber.setMax(1000);
+        updateSelectedPoint(lastIndex, null);
+        setChartMode(CanSessionTimelineView.RIDE);
+        populateFindings(session);
+        faultSummary.setText(buildFaultSummary(session));
+        populateBusCoverage(session);
+        Ui.reveal(analysisContent, 0L);
+    }
+
+    private void updateBatteryFindingsChips(CanDumpAnalyzer.Session session) {
+        String cellChip = session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3
+                ? "C" + String.format(Locale.ROOT, "%02d", session.mostFrequentLowestCell + 1) + " lowest under load"
+                : "Needs more load samples";
+        int cellCol = session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3 ? Ui.WARNING : Ui.MUTED;
+        if (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm)) {
+            batteryFindingsSummary.setChips(
+                    Chip.of(cellChip, cellCol),
+                    Chip.of(value(session.apparentPackResistanceMilliOhm, 1, " mOhm pack R"), Ui.PRIMARY));
+        } else {
+            batteryFindingsSummary.setChips(Chip.of(cellChip, cellCol));
+        }
+    }
+
+    private void updateRideFindingsChips(CanDumpAnalyzer.Session session) {
+        String topMode = null;
+        long topMs = -1L;
+        for (Map.Entry<String, CanDumpAnalyzer.ModeStat> entry : session.modeStats.entrySet()) {
+            CanDumpAnalyzer.ModeStat stat = entry.getValue();
+            if (stat.timeMs >= 200L && stat.timeMs > topMs) {
+                topMs = stat.timeMs;
+                topMode = entry.getKey();
+            }
+        }
+        String thirdText = session.railFaultObserved ? "Rail fault"
+                : (topMode != null ? topMode + " mode" : "Rails healthy");
+        int thirdColor = session.railFaultObserved ? Ui.ERROR
+                : (topMode != null ? modeColor(topMode) : Ui.POSITIVE);
+        rideFindingsSummary.setChips(
+                Chip.of(value(session.regenRecoveryPercent(), 1, "% regen"), Ui.POSITIVE),
+                Chip.of(value(session.maxMotorC, 1, " °C motor"), tempColor(session.maxMotorC)),
+                Chip.of(thirdText, thirdColor));
+    }
+
+    private String streamQuality(CanDumpAnalyzer.Session session) {
+        if (session.invalidLines > 0 || session.movingSpeedGapCount > 0) return "Review gaps";
+        if (session.streamGapCount > 0) return "Minor pauses";
+        return "Continuous capture";
+    }
+
+    private void clearAnalysis() {
+        analysisGeneration++;
+        analyzedFile = null;
+        analyzedSession = null;
+        analysisContent.setVisibility(View.GONE);
+        analysisTitle.setText("Choose or import a recording");
+        analysisState.setVisibility(View.VISIBLE);
+        analysisState.setText("Saved logs can be analyzed without connecting to the scooter.");
+        analysisBadge.setText("OFFLINE");
+        analysisStatsStrip.setVisibility(View.GONE);
+        setAnalysisProgressState(false, "", -1, Ui.PRIMARY);
+    }
+
+    private void setAnalysisProgressState(boolean showBar, String label, int percent, int color) {
+        boolean hasLabel = label != null && !label.isEmpty();
+        analysisProgressRow.setVisibility(hasLabel ? View.VISIBLE : View.GONE);
+        analysisProgress.setText(hasLabel ? label : "");
+        analysisProgress.setTextColor(color);
+        if (percent >= 0 && showBar) {
+            analysisPercent.setVisibility(View.VISIBLE);
+            analysisPercent.setText(percent + "%");
+            analysisPercent.setTextColor(color);
+        } else {
+            analysisPercent.setVisibility(View.GONE);
+            analysisPercent.setText("");
+        }
+        analysisProgressTrack.setVisibility(showBar ? View.VISIBLE : View.GONE);
+        if (showBar) {
+            int clamped = Math.max(0, Math.min(100, percent));
+            float fillW = clamped / 100f;
+            ((LinearLayout.LayoutParams) analysisProgressFill.getLayoutParams()).weight = fillW;
+            ((LinearLayout.LayoutParams) analysisProgressRemain.getLayoutParams()).weight = 1f - fillW;
+            analysisProgressFill.requestLayout();
+            analysisProgressRemain.requestLayout();
+        }
+    }
+
+    private void styleScrubber(SeekBar target) {
+        int thumbW = Ui.dp(activity, 4);
+        int thumbH = Ui.dp(activity, 20);
+        android.graphics.drawable.GradientDrawable thumb = new android.graphics.drawable.GradientDrawable();
+        thumb.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        thumb.setSize(thumbW, thumbH);
+        thumb.setCornerRadius(Ui.dp(activity, 2));
+        thumb.setColor(Ui.PRIMARY);
+        thumb.setStroke(Ui.dp(activity, 1), Ui.SURFACE);
+        target.setThumb(thumb);
+        target.setThumbOffset(thumbW / 2);
+        target.setSplitTrack(false);
+
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        bg.setCornerRadius(Ui.dp(activity, 2));
+        bg.setColor(Ui.SURFACE_HIGH);
+
+        android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable();
+        fill.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        fill.setCornerRadius(Ui.dp(activity, 2));
+        fill.setColor(Ui.alpha(Ui.PRIMARY, 0xCC));
+
+        android.graphics.drawable.ClipDrawable prog = new android.graphics.drawable.ClipDrawable(
+                fill, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable track = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{bg, prog});
+        int trackH = Ui.dp(activity, 4);
+        track.setId(0, android.R.id.background);
+        track.setId(1, android.R.id.progress);
+        track.setLayerHeight(0, trackH);
+        track.setLayerHeight(1, trackH);
+        track.setLayerGravity(0, Gravity.CENTER_VERTICAL);
+        track.setLayerGravity(1, Gravity.CENTER_VERTICAL);
+        target.setProgressDrawable(track);
+        target.setMinimumHeight(thumbH);
+    }
+
+    private void setChartMode(int mode) {
+        timeline.setMode(mode);
+        scrubber.setPadding(Ui.dp(activity, timeline.plotLeftDp()), 0,
+                Ui.dp(activity, timeline.plotRightDp()), 0);
+        Ui.styleChoice(chartRide, mode == CanSessionTimelineView.RIDE);
+        Ui.styleChoice(chartPower, mode == CanSessionTimelineView.POWER);
+        Ui.styleChoice(chartThermal, mode == CanSessionTimelineView.THERMAL);
+        Ui.styleChoice(chartCells, mode == CanSessionTimelineView.CELLS);
+    }
+
+    private void setCellViewMode(boolean graphMode) {
+        cellGraphMode = graphMode;
+        Ui.styleChoice(cellViewGrid, !graphMode);
+        Ui.styleChoice(cellViewGraph, graphMode);
+        cellReplay.setVisibility(graphMode ? View.GONE : View.VISIBLE);
+        cellGraph.setVisibility(graphMode ? View.VISIBLE : View.GONE);
+        cellFilterPanel.setVisibility(graphMode ? View.VISIBLE : View.GONE);
+    }
+
+    private TextView filterActionChip(String label, View.OnClickListener listener) {
+        TextView view = Ui.text(activity, label, 11f, Ui.TEXT);
+        view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        view.setPadding(Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6));
+        view.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+        view.setOnClickListener(listener);
+        return view;
+    }
+
+    private void styleCellFilterChip(int index) {
+        TextView chip = cellFilterChips[index];
+        if (chip == null) return;
+        boolean on = cellGraph.isCellVisible(index);
+        int accent = CanCellGraphView.cellColor(index);
+        if (on) {
+            chip.setTextColor(accent);
+            chip.setBackground(Ui.round(activity, Ui.alpha(accent, 0x26), 8, 0));
+        } else {
+            chip.setTextColor(Ui.alpha(Ui.MUTED, 0x75));
+            chip.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+        }
+    }
+
+    private void styleMeanToggle() {
+        boolean on = cellGraph.isShowMean();
+        if (on) {
+            cellMeanToggle.setTextColor(Ui.ACCENT_TEXT);
+            cellMeanToggle.setBackground(Ui.round(activity, Ui.PRIMARY, 8, 0));
+        } else {
+            cellMeanToggle.setTextColor(Ui.MUTED);
+            cellMeanToggle.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+        }
+    }
+
+    private void refreshCellFilterUi() {
+        for (int i = 0; i < 14; i++) styleCellFilterChip(i);
+        styleMeanToggle();
+    }
+
+    private void selectOutlierCells() {
+        if (analyzedSession == null || analyzedSession.points.isEmpty()) return;
+        double[] peakDev = new double[14];
+        for (CanDumpAnalyzer.Point point : analyzedSession.points) {
+            double mean = CanSessionTimelineView.meanCell(point.cells);
+            if (!CanSessionTimelineView.finite(mean) || point.cells == null) continue;
+            for (int i = 0; i < 14 && i < point.cells.length; i++) {
+                double v = point.cells[i];
+                if (CanSessionTimelineView.finite(v) && v > 1.5 && v < 5.0) {
+                    peakDev[i] = Math.max(peakDev[i], Math.abs(v - mean));
+                }
+            }
+        }
+        boolean[] mask = new boolean[14];
+        int count = 0;
+        for (int i = 0; i < 14; i++) {
+            if (peakDev[i] >= 0.015) {
+                mask[i] = true;
+                count++;
+            }
+        }
+        if (count < 2) {
+            int first = -1;
+            int second = -1;
+            for (int i = 0; i < 14; i++) {
+                if (first < 0 || peakDev[i] > peakDev[first]) {
+                    second = first;
+                    first = i;
+                } else if (second < 0 || peakDev[i] > peakDev[second]) {
+                    second = i;
+                }
+            }
+            if (first >= 0) mask[first] = true;
+            if (second >= 0) mask[second] = true;
+        }
+        cellGraph.setVisibleMask(mask);
+        refreshCellFilterUi();
+    }
+
+    private void updateSelectedPoint(int index, SeekBar source) {
+        if (analyzedSession == null || analyzedSession.points.isEmpty()) return;
+        index = Math.max(0, Math.min(index, analyzedSession.points.size() - 1));
+        CanDumpAnalyzer.Point point = analyzedSession.points.get(index);
+        cellReplay.setPoint(point);
+        cellGraph.setSelectedIndex(index);
+        scrubStrip.update(point);
+        cellReplayTime.setText(CanRecorder.formatDuration(point.elapsedMs));
+        cellReplayLoad.setText(value(point.packA, 1, " A") + " · " + value(point.speedKph, 1, " km/h"));
+        int progress = timeline.progressForSelected(1000);
+        if (source != scrubber) scrubber.setProgress(progress);
+        if (source != cellScrubber) cellScrubber.setProgress(progress);
+    }
+
+    private void populateFindings(CanDumpAnalyzer.Session session) {
+        batteryFindingsHost.removeAllViews();
+        rideFindingsHost.removeAllViews();
+        if (session == null) return;
+
+        addHeaderTo(batteryFindingsHost, "HEALTH & CELL BALANCE", true);
+        String dcirMedian = value(session.bmsCellDcirMedianMilliOhm, 2, " mOhm");
+        String dcirPeak = session.bmsHighestDcirCell >= 0
+                ? cellTag(session.bmsHighestDcirCell) + " ("
+                        + value(session.bmsHighestDcirDeviationPercent, 0, "% above med)")
+                : "-";
+        String capStatus = finite(session.projectedFullCapacityAh())
+                ? value(session.projectedFullCapacityAh(), 2, " Ah") + " / " + value(session.projectedFullEnergyWh(), 0, " Wh")
+                : "Skipped (" + value(Math.abs(session.socChange()), 1, "% / 30% ΔSOC)");
+        String healthNote = finite(session.projectedFullCapacityAh())
+                ? "BMS SOH values are controller-reported, not a SOLA controlled discharge test."
+                : "BMS SOH values are controller-reported. Capacity SOH requires ≥ 30% ΔSOC plus a rated-capacity reference.";
+        View.OnClickListener healthDialog = v -> showFindingDialog(
+                "HEALTH", "Battery health sources", value(session.bmsReportedSoh, 0, "%"), sohColor(session.bmsReportedSoh),
+                healthNote,
+                "BMS reported SOH", value(session.bmsReportedSoh, 0, "%"),
+                "BMS cycle metric", value(session.bmsCycleSoh, 0, "%"),
+                "Learned cell cap", value(session.learnedUsableCellAh, 2, " Ah"),
+                "Window projection", capStatus,
+                "BMS cell DCIR median", dcirMedian,
+                "BMS highest DCIR cell", dcirPeak);
+
+        String weakVal = (session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3)
+                ? cellTag(session.mostFrequentLowestCell) + " · " + value(session.mostFrequentLowestPercent, 0, "%")
+                : "-";
+        int weakCol = (session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3)
+                ? (session.mostFrequentLowestPercent >= 60 ? Ui.WARNING : Ui.PRIMARY) : Ui.MUTED;
+        View.OnClickListener spreadDialog = v -> showFindingDialog(
+                "BALANCE", "Cell spread & load sag", value(session.maxCellSpreadMv, 0, " mV"), spreadColor(session.maxCellSpreadMv),
+                "Peak synchronized cell spread and lowest-cell frequency reflect voltage behavior across real ride loads.",
+                "Peak sync spread", value(session.maxCellSpreadMv, 0, " mV"),
+                "Lowest under load", weakVal,
+                "Loaded sync samples", String.valueOf(session.loadedCellSamples),
+                "Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"),
+                "Balancing", session.balancingObserved
+                        ? "Observed (up to " + session.maxBalancingCells + " cells)" : "Not observed");
+
+        String packRVal = (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm))
+                ? value(session.apparentPackResistanceMilliOhm, 1, " mOhm") : "-";
+        int packRCol = (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm))
+                ? Ui.PRIMARY : Ui.MUTED;
+        String highRCell = (session.resistanceStepSamples >= 3 && session.highestResistanceCell >= 0)
+                ? cellTag(session.highestResistanceCell) + " "
+                        + value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mOhm")
+                        + " (" + signedValue(session.highestResistanceDeviationPercent, 0, "% vs med)")
+                : "-";
+        View.OnClickListener resDialog = v -> showFindingDialog(
+                "IMPEDANCE", "Ride-derived resistance", packRVal, packRCol,
+                "Estimated from matched ΔV/ΔI load transitions during the ride. Not a lab HPPC impedance test.",
+                "Apparent pack R", packRVal,
+                "Matched ΔI steps", session.resistanceStepSamples + " (min 3)",
+                "Highest cell R", highRCell,
+                "Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"),
+                "Balancing", session.balancingObserved
+                        ? "Observed (" + session.maxBalancingCells + " cells)" : "Not observed");
+
+        addTileRowTo(batteryFindingsHost,
+                makeFindingTile("BMS SOH", value(session.bmsReportedSoh, 0, "%"),
+                        sohColor(session.bmsReportedSoh), healthDialog),
+                makeFindingTile("Learned cell", value(session.learnedUsableCellAh, 2, " Ah"),
+                        Ui.TEXT, healthDialog));
+        addTileRowTo(batteryFindingsHost,
+                makeFindingTile("Peak cell spread", value(session.maxCellSpreadMv, 0, " mV"),
+                        spreadColor(session.maxCellSpreadMv), spreadDialog),
+                makeFindingTile("Weakest under load", weakVal, weakCol, spreadDialog));
+        addTileRowTo(batteryFindingsHost,
+                makeFindingTile("Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"),
+                        session.maxPackTempSpreadC >= 5.0 ? Ui.WARNING : Ui.TEXT, spreadDialog),
+                makeFindingTile("Apparent pack R", packRVal, packRCol, resDialog));
+
+        addHeaderTo(rideFindingsHost, "ENERGY & RECOVERY", true);
+        View.OnClickListener energyDialog = v -> showFindingDialog(
+                "ENERGY", "Energy & recovery balance", value(session.netEnergyWh(), 0, " Wh"), Ui.PRIMARY,
+                "Recovery ratio divides battery-side regen energy by gross discharge energy (not drivetrain efficiency).",
+                "Gross discharge", value(session.energyUsedWh, 1, " Wh") + " / " + value(session.dischargeAh, 3, " Ah"),
+                "Regen recovered", value(session.regenWh, 0, " Wh") + " / " + value(session.regenAh, 3, " Ah"),
+                "Recovery ratio", value(session.regenRecoveryPercent(), 1, "%"),
+                "Net energy used", value(session.netEnergyWh(), 0, " Wh"),
+                "Net efficiency", value(session.netEfficiencyWhPerKm(), 1, " Wh/km"),
+                "Gross efficiency", value(session.efficiencyWhPerKm(), 1, " Wh/km"));
+        View.OnClickListener brakeDialog = v -> showFindingDialog(
+                "BRAKING", "Braking & regen split", value(session.brakeRegenCoveragePercent(), 0, "% of hold"), Ui.POSITIVE,
+                "Compares energy recovered while either brake switch was active versus coasting off-throttle regen.",
+                "Front / rear presses", session.frontBrakePresses + " / " + session.rearBrakePresses,
+                "Brake held total", CanRecorder.formatDuration(session.brakeHeldMs),
+                "Brake regen energy", value(session.brakeRegenWh, 1, " Wh"),
+                "Coast regen energy", value(session.coastRegenWh, 1, " Wh"),
+                "Regen on brakes", value(session.brakeRegenCoveragePercent(), 0, "% of hold time"));
+        View.OnClickListener powerDialog = v -> showFindingDialog(
+                "POWER", "Peak power & BMS limits", value(session.peakDischargeKw, 2, " kW"), Ui.TEXT,
+                "Minimum BMS limits indicate whether thermal or low-SOC derating constrained discharge or regen.",
+                "Peak discharge", value(session.peakDischargeKw, 2, " kW"),
+                "Peak regen", value(session.peakRegenKw, 2, " kW"),
+                "Min discharge limit", value(session.minDischargeLimitKw, 2, " kW"),
+                "Min regen limit", value(session.minRegenLimitKw, 2, " kW"),
+                "Derating observed", session.deratingMs > 0
+                        ? CanRecorder.formatDuration(session.deratingMs) : "Not observed");
+
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Net energy", value(session.netEnergyWh(), 0, " Wh"), Ui.PRIMARY, energyDialog),
+                makeFindingTile("Regen recovered", value(session.regenRecoveryPercent(), 1, "%"),
+                        Ui.POSITIVE, energyDialog));
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Peak discharge", value(session.peakDischargeKw, 2, " kW"), Ui.TEXT, powerDialog),
+                makeFindingTile("Brakes (F / R)", session.frontBrakePresses + " / " + session.rearBrakePresses,
+                        Ui.TEXT, brakeDialog));
+        addRegenSplitBarCard(rideFindingsHost, session, brakeDialog);
+
+        addHeaderTo(rideFindingsHost, "THERMALS & RAILS", false);
+        View.OnClickListener rideDialog = v -> showFindingDialog(
+                "RIDE", "Motion & grade", CanRecorder.formatDuration(session.movingMs), Ui.TEXT,
+                "Average moving speed excludes idle/stationary segments.",
+                "Moving time", CanRecorder.formatDuration(session.movingMs),
+                "Idle time", CanRecorder.formatDuration(session.idleMs),
+                "Avg moving speed", value(session.averageMovingSpeedKph(), 1, " km/h"),
+                "Min inclination", value(session.minInclinationDeg, 1, "°"),
+                "Max inclination", value(session.maxInclinationDeg, 1, "°"));
+        View.OnClickListener thermalDialog = v -> showFindingDialog(
+                "THERMALS", "Peak temperatures", value(session.maxMotorC, 1, " °C"), tempColor(session.maxMotorC),
+                "Highest decoded sensor readings recorded during this session.",
+                "Pack peak", value(session.maxPackC, 1, " °C"),
+                "MCU peak", value(session.maxMcuC, 1, " °C"),
+                "Motor peak", value(session.maxMotorC, 1, " °C"),
+                "Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"));
+        String packRange = finite(session.minPackV) && finite(session.maxPackV)
+                ? value(session.minPackV, 2, "") + "–" + value(session.maxPackV, 2, " V") : "-";
+        View.OnClickListener voltDialog = v -> showFindingDialog(
+                "VOLTAGE", "Pack voltage window", packRange, Ui.TEXT,
+                "Minimum pack voltage reflects heavy load sag; maximum reflects regen peaks or resting charge.",
+                "Pack min voltage", value(session.minPackV, 2, " V"),
+                "Pack max voltage", value(session.maxPackV, 2, " V"),
+                "Peak sync spread", value(session.maxCellSpreadMv, 0, " mV"));
+        String dcdcRange = finite(session.minDcdcV) && finite(session.maxDcdcV)
+                ? value(session.minDcdcV, 1, "") + "–" + value(session.maxDcdcV, 1, " V") : "-";
+        int railColor = !finite(session.minDcdcV) ? Ui.MUTED : session.railFaultObserved ? Ui.ERROR : Ui.POSITIVE;
+        View.OnClickListener railDialog = v -> showFindingDialog(
+                "12V RAIL", "Auxiliary & power limits", dcdcRange, railColor,
+                "Monitors 12V DCDC regulation and BMS PGOOD stability alongside power limits.",
+                "12V DCDC range", dcdcRange,
+                "Rail status", session.railFaultObserved ? "PGOOD drop observed" : "Rails healthy",
+                "Min disch limit", value(session.minDischargeLimitKw, 2, " kW"),
+                "Min regen limit", value(session.minRegenLimitKw, 2, " kW"),
+                "Derating time", session.deratingMs > 0
+                        ? CanRecorder.formatDuration(session.deratingMs) : "Not observed");
+
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Moving / idle",
+                        CanRecorder.formatDuration(session.movingMs) + " / " + CanRecorder.formatDuration(session.idleMs),
+                        Ui.TEXT, rideDialog),
+                makeFindingTile("Motor peak", value(session.maxMotorC, 1, " °C"),
+                        tempColor(session.maxMotorC), thermalDialog));
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Pack voltage", packRange, Ui.TEXT, voltDialog),
+                makeFindingTile("12V DCDC rail", dcdcRange, railColor, railDialog));
+
+        java.util.List<Map.Entry<String, CanDumpAnalyzer.ModeStat>> activeModes = new java.util.ArrayList<>();
+        long totalModeMs = 0L;
+        for (Map.Entry<String, CanDumpAnalyzer.ModeStat> entry : session.modeStats.entrySet()) {
+            CanDumpAnalyzer.ModeStat stat = entry.getValue();
+            if (stat.timeMs < 200L && stat.distanceKm < 0.005) continue;
+            activeModes.add(entry);
+            totalModeMs += Math.max(0L, stat.timeMs);
+        }
+        if (totalModeMs > 0L && !activeModes.isEmpty()) {
+            addHeaderTo(rideFindingsHost, "DRIVE MODES", false);
+            addModeBreakdownCard(rideFindingsHost, activeModes, totalModeMs);
+        }
+    }
+
+    private LinearLayout clickableSurface(View.OnClickListener clickListener) {
+        LinearLayout box = Ui.column(activity);
+        box.setBackground(clickableSurfaceBg());
+        if (clickListener != null) {
+            box.setClickable(true);
+            box.setFocusable(true);
+            box.setOnClickListener(clickListener);
+        }
+        return box;
+    }
+
+    private android.graphics.drawable.Drawable clickableSurfaceBg() {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x22)),
+                Ui.round(activity, Ui.SURFACE_HIGH, 12, 0), null);
+    }
+
+    private TextView addStripCol(LinearLayout strip, String label, String initial) {
+        LinearLayout col = Ui.column(activity);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView lbl = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
+        lbl.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        lbl.setLetterSpacing(0.04f);
+        lbl.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView val = Ui.text(activity, initial, 16f, Ui.TEXT);
+        val.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        val.setFontFeatureSettings("tnum");
+        val.setSingleLine(true);
+        val.setGravity(Gravity.CENTER_HORIZONTAL);
+        val.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        col.addView(lbl);
+        col.addView(val);
+        strip.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        return val;
+    }
+
+    private void addHeaderTo(LinearLayout target, String title, boolean first) {
+        TextView header = Ui.text(activity, title, 11f, Ui.MUTED);
+        header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        header.setLetterSpacing(0.06f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(activity, first ? 2 : 12);
+        lp.bottomMargin = Ui.dp(activity, 8);
+        target.addView(header, lp);
+    }
+
+    private LinearLayout makeFindingTile(String label, String valueText, int valueColor,
+                                         View.OnClickListener clickListener) {
+        LinearLayout tile = clickableSurface(clickListener);
+        tile.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+        tile.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout top = Ui.row(activity);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
+        name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        name.setLetterSpacing(0.04f);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (clickListener != null) {
+            ImageView info = new ImageView(activity);
+            info.setImageResource(R.drawable.ic_info);
+            info.setColorFilter(Ui.DIM);
+            info.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Ui.dp(activity, 14), Ui.dp(activity, 14));
+            iLp.leftMargin = Ui.dp(activity, 6);
+            top.addView(info, iLp);
+        }
+
+        TextView val = Ui.text(activity, valueText, 16f, valueColor);
+        val.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        val.setFontFeatureSettings("tnum");
+        val.setSingleLine(true);
+        val.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        val.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        tile.addView(top);
+        tile.addView(val);
+        return tile;
+    }
+
+    private void addTileRowTo(LinearLayout target, View left, View right) {
+        if (right == null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = Ui.dp(activity, 8);
+            target.addView(left, lp);
+            return;
+        }
+        LinearLayout row = Ui.row(activity);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        leftLp.rightMargin = Ui.dp(activity, 8);
+        LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -1, 1f);
+        row.addView(left, leftLp);
+        row.addView(right, rightLp);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+        rowLp.bottomMargin = Ui.dp(activity, 8);
+        target.addView(row, rowLp);
+    }
+
+    private void populateBusCoverage(CanDumpAnalyzer.Session session) {
+        busCoverageHost.removeAllViews();
+        if (session == null) return;
+
+        String quality = streamQuality(session);
+        int qCol = "Continuous capture".equals(quality) ? Ui.POSITIVE : Ui.WARNING;
+        View.OnClickListener detailsDialog = v -> showFindingDialog(
+                "BUS STREAM", "CAN bus stream diagnostics",
+                String.format(Locale.ROOT, "%.1f%%", session.knownPercent()), Ui.PRIMARY,
+                "Summarizes decoded DBC frame coverage, sampling cadence, and recording gaps across the CAN bus.",
+                "Known frames", String.format(Locale.ROOT, "%.1f%%", session.knownPercent()),
+                "Unique CAN IDs", String.valueOf(session.uniqueIds),
+                "Invalid lines", String.format(Locale.ROOT, "%,d", session.invalidLines),
+                "Energy ticks", String.format(Locale.ROOT, "%,d", session.energySamples),
+                "Speed ticks", String.format(Locale.ROOT, "%,d", session.speedSamples),
+                "Max bus pause", session.maxFrameGapMs + " ms",
+                "Max speed pause", session.maxSpeedGapMs + " ms",
+                "Moving speed gaps", String.valueOf(session.movingSpeedGapCount),
+                "Bus gaps >250ms", String.valueOf(session.streamGapCount),
+                "Stream status", quality);
+
+        addTileRowTo(busCoverageHost,
+                makeFindingTile("Decoded rate", String.format(Locale.ROOT, "%.1f%%", session.knownPercent()),
+                        Ui.PRIMARY, detailsDialog),
+                makeFindingTile("Unique CAN IDs", String.valueOf(session.uniqueIds),
+                        Ui.TEXT, detailsDialog));
+        addTileRowTo(busCoverageHost,
+                makeFindingTile("Ticks (E / S)", String.format(Locale.ROOT, "%,d / %,d",
+                        session.energySamples, session.speedSamples), Ui.TEXT, detailsDialog),
+                makeFindingTile("Stream quality", quality, qCol, detailsDialog));
+
+        if (session.topIds.isEmpty()) return;
+        addHeaderTo(busCoverageHost, "BUSIEST IDS", false);
+
+        LinearLayout table = Ui.column(activity);
+        table.setPadding(0, Ui.dp(activity, 2), 0, 0);
+
+        LinearLayout head = Ui.row(activity);
+        head.setPadding(0, 0, 0, Ui.dp(activity, 6));
+        head.addView(monoCell("ID", 10.5f, Ui.MUTED, true, Gravity.START),
+                new LinearLayout.LayoutParams(Ui.dp(activity, 56), -2));
+        head.addView(monoCell("MESSAGE", 10.5f, Ui.MUTED, true, Gravity.START),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(monoCell("FRAMES", 10.5f, Ui.MUTED, true, Gravity.END),
+                new LinearLayout.LayoutParams(Ui.dp(activity, 64), -2));
+        head.addView(monoCell("SHARE", 10.5f, Ui.MUTED, true, Gravity.END),
+                new LinearLayout.LayoutParams(Ui.dp(activity, 48), -2));
+        table.addView(head);
+
+        int count = Math.min(12, session.topIds.size());
+        for (int i = 0; i < count; i++) {
+            CanDumpAnalyzer.IdStat stat = session.topIds.get(i);
+            String fullName = stat.name != null && !stat.name.isEmpty() ? stat.name : "Unknown";
+            LinearLayout row = Ui.row(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
+            row.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x1A)),
+                    null, Ui.round(activity, 0xFFFFFFFF, 6, 0)));
+            row.addView(monoCell(stat.hexId(), 11.5f, Ui.PRIMARY, true, Gravity.START),
+                    new LinearLayout.LayoutParams(Ui.dp(activity, 56), -2));
+            row.addView(monoCell(fullName, 11.5f, Ui.TEXT, false, Gravity.START),
+                    new LinearLayout.LayoutParams(0, -2, 1f));
+            row.addView(monoCell(String.format(Locale.ROOT, "%,d", stat.frames), 11.5f, Ui.TEXT, true, Gravity.END),
+                    new LinearLayout.LayoutParams(Ui.dp(activity, 64), -2));
+            row.addView(monoCell(String.format(Locale.ROOT, "%.1f%%", stat.sharePercent), 11.5f, Ui.MUTED, false, Gravity.END),
+                    new LinearLayout.LayoutParams(Ui.dp(activity, 48), -2));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> showFindingDialog(
+                    stat.hexId(), fullName,
+                    String.format(Locale.ROOT, "%.1f%%", stat.sharePercent), Ui.PRIMARY,
+                    "Total frame volume observed on this arbitration ID during the recording.",
+                    "CAN ID", stat.hexId(),
+                    "Message name", fullName,
+                    "Frames decoded", String.format(Locale.ROOT, "%,d", stat.frames),
+                    "Traffic share", String.format(Locale.ROOT, "%.2f%%", stat.sharePercent)));
+            table.addView(row);
+        }
+        busCoverageHost.addView(table);
+    }
+
+    private TextView monoCell(String text, float sp, int color, boolean bold, int gravity) {
+        TextView tv = Ui.text(activity, text, sp, color);
+        tv.setTypeface(MONO_FONT, bold ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        tv.setSingleLine(true);
+        tv.setEllipsize(TextUtils.TruncateAt.END);
+        tv.setGravity(gravity);
+        if (gravity == Gravity.START) {
+            tv.setPadding(0, 0, Ui.dp(activity, 6), 0);
+        }
+        return tv;
+    }
+
+    private View verticalDivider() {
+        View d = new View(activity);
+        d.setBackgroundColor(Ui.alpha(Ui.LINE, 140));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(activity, 1), Ui.dp(activity, 34));
+        lp.leftMargin = Ui.dp(activity, 4);
+        lp.rightMargin = Ui.dp(activity, 4);
+        d.setLayoutParams(lp);
+        return d;
+    }
+
+    private void addHorizontalSegmentBar(LinearLayout parent, double[] rawWeights, int[] colors) {
+        LinearLayout bar = Ui.row(activity);
+        double total = 0.0;
+        for (double w : rawWeights) total += Math.max(0.0, w);
+        int activeCount = 0;
+        for (int i = 0; i < rawWeights.length; i++) {
+            double w = rawWeights[i];
+            if (total <= 0.0 && i == 0) w = 1.0;
+            if (total > 0.0 && w <= 0.0) continue;
+            activeCount++;
+        }
+        if (activeCount == 0) {
+            View empty = new View(activity);
+            empty.setBackground(Ui.round(activity, Ui.alpha(Ui.LINE, 160), 4, 0));
+            bar.addView(empty, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 8)));
+        } else {
+            int seen = 0;
+            for (int i = 0; i < rawWeights.length; i++) {
+                double w = rawWeights[i];
+                if (total > 0.0 && w <= 0.0) continue;
+                float weight = total <= 0.0 ? 1f : (float) Math.max(0.025, w / total);
+                View seg = new View(activity);
+                seg.setBackground(Ui.round(activity, colors[i], 4, 0));
+                LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 8), weight);
+                if (seen++ < activeCount - 1) segLp.rightMargin = Ui.dp(activity, 3);
+                bar.addView(seg, segLp);
+            }
+        }
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(-1, -2);
+        barLp.topMargin = Ui.dp(activity, 10);
+        barLp.bottomMargin = Ui.dp(activity, 10);
+        parent.addView(bar, barLp);
+    }
+
+    private void addRegenSplitBarCard(LinearLayout target, CanDumpAnalyzer.Session session, View.OnClickListener clickListener) {
+        double brake = Math.max(0.0, finite(session.brakeRegenWh) ? session.brakeRegenWh : 0.0);
+        double coast = Math.max(0.0, finite(session.coastRegenWh) ? session.coastRegenWh : 0.0);
+        double total = brake + coast;
+        double brakePct = total > 0.0 ? brake * 100.0 / total : 0.0;
+        double coastPct = total > 0.0 ? coast * 100.0 / total : 0.0;
+
+        LinearLayout card = clickableSurface(clickListener);
+        card.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 8));
+
+        LinearLayout header = Ui.row(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(activity, "Regen source split", 11.5f, Ui.MUTED);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView totalTv = Ui.text(activity, value(total, 1, " Wh"), 12.5f, Ui.TEXT);
+        totalTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        totalTv.setFontFeatureSettings("tnum");
+        header.addView(totalTv);
+        ImageView info = new ImageView(activity);
+        info.setImageResource(R.drawable.ic_info);
+        info.setColorFilter(Ui.DIM);
+        info.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Ui.dp(activity, 14), Ui.dp(activity, 14));
+        iLp.leftMargin = Ui.dp(activity, 6);
+        header.addView(info, iLp);
+        card.addView(header);
+
+        addHorizontalSegmentBar(card, new double[]{brake, coast}, new int[]{Ui.PRIMARY, Ui.POSITIVE});
+
+        addSegmentRow(card, Ui.PRIMARY, "Forced Regen",
+                total > 0.0 ? value(brakePct, 0, "%") : "-",
+                value(session.brakeRegenWh, 1, " Wh"), Ui.TEXT, true, null);
+        addSegmentRow(card, Ui.POSITIVE, "Coast Regen",
+                total > 0.0 ? value(coastPct, 0, "%") : "-",
+                value(session.coastRegenWh, 1, " Wh"), Ui.TEXT, true, null);
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.bottomMargin = Ui.dp(activity, 8);
+        target.addView(card, cardLp);
+    }
+
+    private void addModeBreakdownCard(LinearLayout target,
+                                      java.util.List<Map.Entry<String, CanDumpAnalyzer.ModeStat>> activeModes,
+                                      long totalModeMs) {
+        LinearLayout card = Ui.column(activity);
+        card.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 8));
+        card.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+
+        double totalModeKm = 0.0;
+        double[] weights = new double[activeModes.size()];
+        int[] colors = new int[activeModes.size()];
+        for (int i = 0; i < activeModes.size(); i++) {
+            CanDumpAnalyzer.ModeStat stat = activeModes.get(i).getValue();
+            totalModeKm += Math.max(0.0, stat.distanceKm);
+            weights[i] = Math.max(0L, stat.timeMs);
+            colors[i] = modeColor(activeModes.get(i).getKey());
+        }
+
+        LinearLayout header = Ui.row(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = Ui.text(activity, "Mode split", 11.5f, Ui.MUTED);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView totalTv = Ui.text(activity,
+                CanRecorder.formatDuration(totalModeMs) + " · " + value(totalModeKm, 2, " km"),
+                12f, Ui.TEXT);
+        totalTv.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        totalTv.setFontFeatureSettings("tnum");
+        header.addView(totalTv);
+        card.addView(header);
+
+        addHorizontalSegmentBar(card, weights, colors);
+
+        for (int i = 0; i < activeModes.size(); i++) {
+            String mode = activeModes.get(i).getKey();
+            CanDumpAnalyzer.ModeStat stat = activeModes.get(i).getValue();
+            int mColor = colors[i];
+            double sharePct = totalModeMs > 0L ? stat.timeMs * 100.0 / totalModeMs : 0.0;
+            addSegmentRow(card, mColor, mode,
+                    String.format(Locale.ROOT, "%.0f%%", sharePct),
+                    CanRecorder.formatDuration(stat.timeMs) + " · " + value(stat.netWhPerKm(), 1, " Wh/km"),
+                    Ui.MUTED, false, v -> showFindingDialog(
+                            mode, mode + " mode breakdown", value(stat.netWhPerKm(), 1, " Wh/km"), mColor,
+                            "Efficiency and recovery stats isolated to frames decoded while " + mode + " mode was active.",
+                            "Time share", String.format(Locale.ROOT, "%.0f%%", sharePct),
+                            "Duration", CanRecorder.formatDuration(stat.timeMs),
+                            "Distance", value(stat.distanceKm, 2, " km"),
+                            "Gross discharge", value(stat.dischargeWh, 1, " Wh"),
+                            "Regen recovered", value(stat.regenWh, 1, " Wh"),
+                            "Regen ratio", value(stat.regenPercent(), 1, "%")));
+        }
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.bottomMargin = Ui.dp(activity, 8);
+        target.addView(card, cardLp);
+    }
+
+    private void addSegmentRow(LinearLayout card, int dotColor, String label, String pctText,
+                               String rightText, int rightColor, boolean boldRight,
+                               View.OnClickListener clickListener) {
+        LinearLayout row = Ui.row(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
+        if (clickListener != null) {
+            row.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x1A)),
+                    null, Ui.round(activity, 0xFFFFFFFF, 8, 0)));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(clickListener);
+        }
+
+        View dot = new View(activity);
+        dot.setBackground(Ui.round(activity, dotColor, 4, 0));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(Ui.dp(activity, 8), Ui.dp(activity, 8));
+        dotLp.rightMargin = Ui.dp(activity, 8);
+        row.addView(dot, dotLp);
+
+        TextView name = Ui.text(activity, label, 13f, Ui.TEXT);
+        name.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        row.addView(name);
+
+        TextView share = Ui.text(activity, pctText, 12.5f, dotColor);
+        share.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        share.setFontFeatureSettings("tnum");
+        share.setPadding(Ui.dp(activity, 8), 0, Ui.dp(activity, 8), 0);
+        row.addView(share, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView meta = Ui.text(activity, rightText, boldRight ? 13.5f : 12.5f, rightColor);
+        meta.setTypeface(boldRight
+                ? android.graphics.Typeface.DEFAULT_BOLD
+                : android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        meta.setFontFeatureSettings("tnum");
+        meta.setGravity(Gravity.END);
+        row.addView(meta);
+        card.addView(row);
+    }
+
+    private void showFindingDialog(String tag, String title, String heroValue, int heroColor,
+                                   String note, String... kvPairs) {
+        Ui.haptic(root);
+        android.app.Dialog dialog = new android.app.Dialog(activity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+
+        LinearLayout box = Ui.column(activity);
+        box.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 18), Ui.dp(activity, 20), Ui.dp(activity, 20));
+        box.setBackground(Ui.round(activity, Ui.SURFACE, 20, Ui.LINE));
+
+        box.addView(Ui.pin(activity, tag, heroColor), new LinearLayout.LayoutParams(-2, -2));
+
+        TextView tvTitle = Ui.text(activity, title, 18, Ui.TEXT);
+        tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvTitle.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 4));
+        box.addView(tvTitle);
+
+        TextView tvHero = Ui.text(activity, heroValue, 26, heroColor);
+        tvHero.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvHero.setFontFeatureSettings("tnum");
+        tvHero.setPadding(0, 0, 0, Ui.dp(activity, 14));
+        box.addView(tvHero);
+
+        if (kvPairs != null && kvPairs.length >= 2) {
+            LinearLayout specBox = Ui.column(activity);
+            specBox.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 8), Ui.dp(activity, 14), Ui.dp(activity, 8));
+            specBox.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+            for (int i = 0; i + 1 < kvPairs.length; i += 2) {
+                LinearLayout r = Ui.row(activity);
+                r.setGravity(Gravity.TOP);
+                r.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
+                TextView k = Ui.text(activity, kvPairs[i], 12.5f, Ui.MUTED);
+                k.setPadding(0, 0, Ui.dp(activity, 12), 0);
+                k.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
+                TextView v = Ui.text(activity, kvPairs[i + 1], 12.5f, Ui.TEXT);
+                v.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                v.setFontFeatureSettings("tnum");
+                v.setLineSpacing(0, 1.15f);
+                v.setGravity(Gravity.END);
+                v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1.35f));
+                r.addView(k);
+                r.addView(v);
+                specBox.addView(r);
+            }
+            box.addView(specBox);
+        }
+
+        if (note != null && !note.isEmpty()) {
+            TextView tvNote = Ui.text(activity, note, 12.5f, Ui.MUTED);
+            tvNote.setLineSpacing(Ui.dp(activity, 2), 1.0f);
+            tvNote.setPadding(0, Ui.dp(activity, 12), 0, 0);
+            box.addView(tvNote);
+        }
+
+        Button close = Ui.button(activity, "CLOSE", v -> dialog.dismiss());
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
+        cLp.topMargin = Ui.dp(activity, 16);
+        box.addView(close, cLp);
+
+        scroll.addView(box);
+        dialog.setContentView(scroll);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            dialog.getWindow().setLayout(
+                    (int) (activity.getResources().getDisplayMetrics().widthPixels * 0.90),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        dialog.show();
+    }
+
+    private static String cellTag(int zeroBasedIndex) {
+        return "C" + String.format(Locale.ROOT, "%02d", zeroBasedIndex + 1);
+    }
+
+    private static int sohColor(double soh) {
+        if (!finite(soh)) return Ui.MUTED;
+        if (soh < 75) return Ui.ERROR;
+        if (soh < 85) return Ui.WARNING;
+        return Ui.POSITIVE;
+    }
+
+    private static int modeColor(String mode) {
+        if (mode == null) return Ui.PRIMARY;
+        String upper = mode.toUpperCase(Locale.ROOT);
+        if (upper.contains("HYPER")) return Ui.ERROR;
+        if (upper.contains("SPORT")) return Ui.WARNING;
+        if (upper.contains("ECO")) return Ui.POSITIVE;
+        if (upper.contains("CUSTOM")) return Ui.isDarkTheme() ? 0xFFF472B6 : 0xFFDB2777;
+        if (upper.contains("REVERSE")) return Ui.isDarkTheme() ? 0xFFC084FC : 0xFF7E22CE;
+        if (upper.contains("PARKED") || upper.contains("UNKNOWN")) return Ui.MUTED;
+        return Ui.PRIMARY;
+    }
+
+    private String buildHighlights(CanDumpAnalyzer.Session session) {
+        StringBuilder text = new StringBuilder();
+        text.append("Health sources\n")
+                .append("• BMS reported: ").append(value(session.bmsReportedSoh, 0, "%")).append('\n')
+                .append("• BMS cycle metric: ").append(value(session.bmsCycleSoh, 0, "%")).append('\n')
+                .append("• Learned cell cap: ").append(value(session.learnedUsableCellAh, 2, " Ah"));
+        if (finite(session.projectedFullCapacityAh())) {
+            text.append("\n• Window projection: ")
+                    .append(value(session.projectedFullCapacityAh(), 2, " Ah"))
+                    .append(" / ").append(value(session.projectedFullEnergyWh(), 0, " Wh"))
+                    .append(" (medium confidence; needs rated reference)");
+        } else {
+            text.append("\n• Capacity SOH skipped: covers ")
+                    .append(value(Math.abs(session.socChange()), 1, "% SOC"))
+                    .append(" (needs ≥ 30% + rated capacity)");
+        }
+        if (finite(session.bmsCellDcirMedianMilliOhm)) {
+            text.append("\n• BMS cell DCIR median: ")
+                    .append(value(session.bmsCellDcirMedianMilliOhm, 2, " mOhm"));
+            if (session.bmsHighestDcirCell >= 0) {
+                text.append(" (peak C")
+                        .append(String.format(Locale.ROOT, "%02d", session.bmsHighestDcirCell + 1))
+                        .append(' ').append(value(session.bmsHighestDcirDeviationPercent, 0,
+                                "% above median")).append(')');
+            }
+        }
+        text.append("\nBMS values are controller-reported, not a SOLA capacity test.")
+                .append("\n\nBattery evidence\n")
+                .append("• Peak sync cell spread: ").append(value(session.maxCellSpreadMv, 0, " mV")).append('\n')
+                .append("• Pack temp spread: ").append(value(session.maxPackTempSpreadC, 1, " °C"));
+        if (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm)) {
+            text.append("\n• Apparent pack R: ")
+                    .append(value(session.apparentPackResistanceMilliOhm, 1, " mOhm"))
+                    .append(" (").append(session.resistanceStepSamples).append(" steps)");
+            if (session.highestResistanceCell >= 0) {
+                text.append("\n• Highest cell R: C")
+                        .append(String.format(Locale.ROOT, "%02d", session.highestResistanceCell + 1))
+                        .append(' ').append(value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mOhm"))
+                        .append(" (").append(signedValue(session.highestResistanceDeviationPercent, 0, "% vs median")).append(')');
+            }
+        } else {
+            text.append("\n• Resistance estimate: insufficient matched current steps");
+        }
+        if (session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3) {
+            text.append("\n• Lowest cell under load: C")
+                    .append(String.format(Locale.ROOT, "%02d", session.mostFrequentLowestCell + 1))
+                    .append(" in ").append(value(session.mostFrequentLowestPercent, 0, "% of sync samples"));
+        }
+        text.append("\n• Balancing: ").append(session.balancingObserved
+                        ? "observed, up to " + session.maxBalancingCells + " cells"
+                        : "not observed in this session")
+                .append("\nRide-derived resistance reflects real driving loads, not a controlled HPPC test.")
+                .append("\n\nEnergy and recovery\n")
+                .append("• Gross discharge: ").append(value(session.energyUsedWh, 1, " Wh"))
+                .append(" (").append(value(session.dischargeAh, 3, " Ah)")).append('\n')
+                .append("• Regen recovered: ").append(value(session.regenWh, 0, " Wh"))
+                .append(" (").append(value(session.regenAh, 3, " Ah · "))
+                .append(value(session.regenRecoveryPercent(), 1, "%)")).append('\n')
+                .append("• Net consumed: ").append(value(session.netEnergyWh(), 0, " Wh"))
+                .append(" (").append(value(session.netEfficiencyWhPerKm(), 1, " Wh/km net · "))
+                .append(value(session.efficiencyWhPerKm(), 1, " Wh/km gross)")).append('\n')
+                .append("• Peak discharge / regen: ").append(value(session.peakDischargeKw, 2, " kW"))
+                .append(" / ").append(value(session.peakRegenKw, 2, " kW"))
+                .append("\n\nBraking and regen\n")
+                .append("• Presses (F / R): ").append(session.frontBrakePresses)
+                .append(" / ").append(session.rearBrakePresses)
+                .append(" (held ").append(CanRecorder.formatDuration(session.brakeHeldMs)).append(")\n")
+                .append("• Brake vs coast regen: ").append(value(session.brakeRegenWh, 1, " Wh"))
+                .append(" / ").append(value(session.coastRegenWh, 1, " Wh"))
+                .append(" (").append(value(session.brakeRegenCoveragePercent(), 0, "% of brake time)")).append('\n')
+                .append("\nRide and thermals\n")
+                .append("• Moving / idle: ").append(CanRecorder.formatDuration(session.movingMs))
+                .append(" / ").append(CanRecorder.formatDuration(session.idleMs))
+                .append(" (avg ").append(value(session.averageMovingSpeedKph(), 1, " km/h)")).append('\n')
+                .append("• Inclination: ").append(value(session.minInclinationDeg, 1, "°"))
+                .append(" to ").append(value(session.maxInclinationDeg, 1, "°")).append('\n')
+                .append("• Pack voltage: ").append(value(session.minPackV, 2, " V"))
+                .append(" to ").append(value(session.maxPackV, 2, " V")).append('\n')
+                .append("• Peak temps: Pack ").append(value(session.maxPackC, 1, " °C"))
+                .append(" · MCU ").append(value(session.maxMcuC, 1, " °C"))
+                .append(" · Motor ").append(value(session.maxMotorC, 1, " °C"))
+                .append("\n\nLimits and auxiliary rail\n")
+                .append("• Min limits (disch / regen): ")
+                .append(value(session.minDischargeLimitKw, 2, " kW")).append(" / ")
+                .append(value(session.minRegenLimitKw, 2, " kW")).append('\n')
+                .append("• Derating: ").append(session.deratingMs > 0
+                        ? CanRecorder.formatDuration(session.deratingMs) : "not observed").append('\n')
+                .append("• DCDC 12V rail: ").append(value(session.minDcdcV, 1, " V"))
+                .append(" to ").append(value(session.maxDcdcV, 1, " V"))
+                .append(" (").append(session.railFaultObserved
+                        ? "PGOOD drop observed)" : "rails healthy)");
+        if (!session.modeStats.isEmpty()) {
+            text.append("\n\nDrive modes");
+            for (Map.Entry<String, CanDumpAnalyzer.ModeStat> entry : session.modeStats.entrySet()) {
+                CanDumpAnalyzer.ModeStat stat = entry.getValue();
+                if (stat.timeMs < 500L && stat.distanceKm < 0.01) continue;
+                text.append("\n• ").append(entry.getKey()).append(": ")
+                        .append(CanRecorder.formatDuration(stat.timeMs)).append(" · ")
+                        .append(value(stat.distanceKm, 2, " km")).append(" · ")
+                        .append(value(stat.netWhPerKm(), 1, " Wh/km")).append(" (")
+                        .append(value(stat.regenPercent(), 1, "% regen)"));
+            }
+        }
+        return text.toString();
+    }
+
+    private String buildFaultSummary(CanDumpAnalyzer.Session session) {
+        if (session.faults.isEmpty()) {
+            return "No active fault flags were observed in the decoded timeline. This does not replace an ECU DTC scan.";
+        }
+        StringBuilder text = new StringBuilder();
+        int count = 0;
+        for (String fault : session.faults) {
+            if (count++ > 0) text.append('\n');
+            text.append(fault);
+            if (count >= 12 && session.faults.size() > count) {
+                text.append("\n+").append(session.faults.size() - count).append(" more observed faults");
                 break;
             }
         }
-        return sb.toString();
+        return text.toString();
+    }
+
+    private String buildBusSummary(CanDumpAnalyzer.Session session) {
+        StringBuilder text = new StringBuilder();
+        text.append(String.format(Locale.ROOT,
+                "Coverage: %.1f%% known · %,d IDs · %,d invalid\n"
+                        + "Ticks: %,d energy · %,d speed\n"
+                        + "Max pause: %d ms bus · %d ms speed\n"
+                        + "Gaps: %d moving speed · %d bus >250ms\n\n",
+                session.knownPercent(), session.uniqueIds, session.invalidLines,
+                session.energySamples, session.speedSamples,
+                session.maxFrameGapMs, session.maxSpeedGapMs,
+                session.movingSpeedGapCount, session.streamGapCount));
+        text.append("Busiest IDs\n");
+        for (int i = 0; i < Math.min(12, session.topIds.size()); i++) {
+            CanDumpAnalyzer.IdStat stat = session.topIds.get(i);
+            text.append(String.format(Locale.ROOT, "%-6s  %-22s  %,8d  %5.1f%%\n",
+                    stat.hexId(), trim(stat.name, 22), stat.frames, stat.sharePercent));
+        }
+        return text.toString().trim();
+    }
+
+    private void shareAnalysisReport() {
+        if (analyzedSession == null || analyzedFile == null) return;
+        String base = analyzedFile.getName().replaceAll("(?i)\\.(log|txt|candump)$", "");
+        File report = new File(getRecordingsDir(), base + "_report.txt");
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(report))) {
+            writer.write("SOLA Ride Report\nSource: " + analyzedFile.getName() + "\n");
+            writer.write("Profile: " + analyzedSession.profile + "\n");
+            writer.write("Duration: " + CanRecorder.formatDuration(analyzedSession.durationMs()) + "\n");
+            writer.write("Distance: " + value(analyzedSession.distanceKm, 2, " km") + "\n");
+            writer.write("SoC change: " + signedValue(analyzedSession.socChange(), 1, " %") + "\n");
+            writer.write("Peak speed: " + value(analyzedSession.peakSpeedKph, 1, " km/h") + "\n\n");
+            writer.write(buildHighlights(analyzedSession) + "\n\nFault correlation\n");
+            writer.write(buildFaultSummary(analyzedSession) + "\n\n" + buildBusSummary(analyzedSession) + "\n");
+        } catch (Exception e) {
+            Toast.makeText(activity, "Report failed: " + safeMessage(e), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        shareFile(report);
+    }
+
+    private void shareFile(File file) {
+        if (file == null || !file.exists()) return;
+        try {
+            Uri uri = GenericFileProvider.getUriForFile(file);
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+            intent.putExtra(Intent.EXTRA_SUBJECT, "SOLA CAN report");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivity(Intent.createChooser(intent, "Share CAN report"));
+        } catch (Exception e) {
+            Toast.makeText(activity, "Cannot share: " + safeMessage(e), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void exportToDownloads(File source) {
+        if (source == null || !source.exists()) return;
+        new Thread(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, source.getName());
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SolaCAN");
+                    Uri uri = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new java.io.IOException("Downloads destination unavailable");
+                    try (InputStream in = new FileInputStream(source);
+                         OutputStream out = activity.getContentResolver().openOutputStream(uri)) { copy(in, out); }
+                } else {
+                    File directory = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "SolaCAN");
+                    if (!directory.exists()) directory.mkdirs();
+                    try (InputStream in = new FileInputStream(source);
+                         OutputStream out = new FileOutputStream(new File(directory, source.getName()))) { copy(in, out); }
+                }
+                activity.runOnUiThread(() -> Toast.makeText(activity, "Exported to Downloads/SolaCAN", Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                activity.runOnUiThread(() -> Toast.makeText(activity, "Export failed: " + safeMessage(e), Toast.LENGTH_SHORT).show());
+            }
+        }, "can-export").start();
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = activity.getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) return cursor.getString(index);
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    private String recordingProfile(File file) {
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            for (int i = 0; i < 8; i++) {
+                String line = reader.readLine();
+                if (line == null || !line.startsWith("#")) break;
+                if (line.startsWith("# Profile:")) return line.substring(10).trim();
+            }
+        } catch (Exception ignored) {}
+        return file.getName().startsWith("ride_") ? "Ride log" : "Raw CAN";
+    }
+
+    private String recentFrames(Live live) {
+        List<Live.Entry> entries = live.log();
+        if (entries.isEmpty()) return "No frames received";
+        StringBuilder text = new StringBuilder();
+        int count = 0;
+        for (Live.Entry entry : entries) {
+            text.append(clock.format(new Date(entry.at))).append("  ")
+                    .append(String.format(Locale.ROOT, "%03X", entry.id)).append("  ")
+                    .append(String.format(Locale.ROOT, "%-18s", trim(entry.name, 18)))
+                    .append(entry.hex).append('\n');
+            if (++count >= MAX_LOG_LINES) break;
+        }
+        return text.toString().trim();
+    }
+
+    private String topIds(Live live) {
+        List<Map.Entry<Integer, Integer>> entries = live.busiest();
+        if (entries.isEmpty()) return "No bus activity";
+        StringBuilder text = new StringBuilder();
+        int count = 0;
+        for (Map.Entry<Integer, Integer> entry : entries) {
+            Dbc.Message message = live.dbc().message(entry.getKey());
+            text.append(String.format(Locale.ROOT, "%03X  %-20s  %,d\n", entry.getKey(),
+                    trim(message == null ? "Unknown" : message.name, 20), entry.getValue()));
+            if (++count >= TOP_LIVE_IDS) break;
+        }
+        return text.toString().trim();
+    }
+
+    private LinearLayout metricRow(Metric first, Metric second) {
+        LinearLayout row = Ui.row(activity);
+        row.setGravity(Gravity.TOP);
+        row.addView(first.root, new LinearLayout.LayoutParams(0, -2, 1f));
+        addGap(row, 8);
+        row.addView(second.root, new LinearLayout.LayoutParams(0, -2, 1f));
+        return row;
+    }
+
+    private LinearLayout.LayoutParams spacedRowParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.topMargin = Ui.dp(activity, 8);
+        return params;
+    }
+
+    private static void copy(InputStream in, OutputStream out) throws java.io.IOException {
+        if (in == null || out == null) throw new java.io.IOException("File stream unavailable");
+        byte[] buffer = new byte[128 * 1024];
+        int count;
+        while ((count = in.read(buffer)) >= 0) if (count > 0) out.write(buffer, 0, count);
+    }
+
+    private void addGap(LinearLayout row, int dp) {
+        row.addView(new View(activity), new LinearLayout.LayoutParams(Ui.dp(activity, dp), 1));
+    }
+
+    private static File uniqueFile(File directory, String name) {
+        File file = new File(directory, name);
+        if (!file.exists()) return file;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String extension = dot > 0 ? name.substring(dot) : "";
+        for (int i = 2; i < 1000; i++) {
+            file = new File(directory, base + "_" + i + extension);
+            if (!file.exists()) return file;
+        }
+        return new File(directory, base + "_" + System.currentTimeMillis() + extension);
+    }
+
+    private static boolean supportedRecordingName(String name) {
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        return lower.endsWith(".log") || lower.endsWith(".candump") || lower.endsWith(".log.txt");
+    }
+
+    private static String sanitizeName(String name) {
+        String clean = name == null ? "" : name.replaceAll("[^A-Za-z0-9._ -]", "_").trim();
+        return clean.isEmpty() ? "imported.log" : clean;
+    }
+
+    private static String value(double number, int decimals, String suffix) {
+        if (!finite(number)) return "-";
+        return String.format(Locale.ROOT, "%." + decimals + "f%s", number, suffix);
+    }
+
+    private static String signedValue(double number, int decimals, String suffix) {
+        if (!finite(number)) return "-";
+        return String.format(Locale.ROOT, "%+." + decimals + "f%s", number, suffix);
+    }
+
+    private static boolean finite(double value) { return !Double.isNaN(value) && !Double.isInfinite(value); }
+
+    private static double maxFinite(double... values) {
+        double max = Double.NaN;
+        for (double value : values) if (finite(value) && (!finite(max) || value > max)) max = value;
+        return max;
+    }
+
+    private static int socColor(double soc) {
+        if (!finite(soc)) return Ui.MUTED;
+        if (soc <= 15) return Ui.ERROR;
+        if (soc <= 30) return Ui.WARNING;
+        return Ui.POSITIVE;
+    }
+
+    private static int spreadColor(double spreadMv) {
+        if (!finite(spreadMv)) return Ui.MUTED;
+        if (spreadMv > 50) return Ui.ERROR;
+        if (spreadMv > 30) return Ui.WARNING;
+        return Ui.POSITIVE;
+    }
+
+    private static int powerColor(double watts) {
+        if (!finite(watts)) return Ui.MUTED;
+        return watts > 200 ? Ui.POSITIVE : watts < -200 ? Ui.PRIMARY : Ui.TEXT;
+    }
+
+    private static int tempColor(double celsius) {
+        if (!finite(celsius)) return Ui.MUTED;
+        if (celsius >= 75) return Ui.ERROR;
+        if (celsius >= 55) return Ui.WARNING;
+        return Ui.POSITIVE;
     }
 
     private static String trim(String text, int max) {
-        if (text.length() <= max) {
-            return text;
+        if (text == null) return "Unknown";
+        return text.length() <= max ? text : text.substring(0, Math.max(1, max - 1)) + "~";
+    }
+
+    private static String safeMessage(Throwable error) {
+        String message = error == null ? null : error.getMessage();
+        return message == null || message.trim().isEmpty() ? "Unknown error" : message;
+    }
+
+    private final class Metric {
+        final LinearLayout root;
+        final TextView value;
+
+        Metric(String label, String initial, int color) {
+            root = Ui.column(activity);
+            root.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+            root.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+            root.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
+            name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            name.setLetterSpacing(0.04f);
+            value = Ui.text(activity, initial, 16f, color);
+            value.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            value.setFontFeatureSettings("tnum");
+            value.setSingleLine(true);
+            value.setPadding(0, Ui.dp(activity, 2), 0, 0);
+            root.addView(name);
+            root.addView(value);
         }
-        return text.substring(0, max - 1) + "~";
+
+        void set(String text, int color) {
+            Ui.set(value, text);
+            value.setTextColor(color);
+        }
+    }
+
+    private static final class Chip {
+        final String label;
+        final int color;
+
+        Chip(String label, int color) {
+            this.label = label;
+            this.color = color;
+        }
+
+        static Chip of(String label, int color) {
+            return new Chip(label, color);
+        }
+    }
+
+    /** Wrapping row of compact SOLA SURFACE_HIGH pill badges (replaces pipe-delimited summary strings). */
+    private final class ChipStrip extends ViewGroup {
+        private final int gapPx = Ui.dp(activity, 6);
+
+        ChipStrip(Context context) {
+            super(context);
+        }
+
+        void setChips(Chip... chips) {
+            removeAllViews();
+            for (Chip chip : chips) {
+                TextView pill = Ui.text(activity, chip.label, 11.5f, chip.color);
+                pill.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+                pill.setFontFeatureSettings("tnum");
+                pill.setIncludeFontPadding(false);
+                pill.setSingleLine(true);
+                pill.setPadding(Ui.dp(activity, 10), Ui.dp(activity, 5), Ui.dp(activity, 10), Ui.dp(activity, 5));
+                pill.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+                addView(pill);
+            }
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int maxWidth = Math.max(0, MeasureSpec.getSize(widthSpec) - getPaddingLeft() - getPaddingRight());
+            int x = 0;
+            int y = 0;
+            int rowHeight = 0;
+            int childWSpec = MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.AT_MOST);
+            int childHSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                child.measure(childWSpec, childHSpec);
+                int cw = child.getMeasuredWidth();
+                int ch = child.getMeasuredHeight();
+                if (x > 0 && x + cw > maxWidth) {
+                    x = 0;
+                    y += rowHeight + gapPx;
+                    rowHeight = 0;
+                }
+                x += cw + gapPx;
+                rowHeight = Math.max(rowHeight, ch);
+            }
+            int totalH = getPaddingTop() + getPaddingBottom() + (getChildCount() == 0 ? 0 : y + rowHeight);
+            setMeasuredDimension(MeasureSpec.getSize(widthSpec), resolveSize(totalH, heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int maxWidth = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+            int x = getPaddingLeft();
+            int y = getPaddingTop();
+            int rowHeight = 0;
+            for (int i = 0; i < getChildCount(); i++) {
+                View child = getChildAt(i);
+                int cw = child.getMeasuredWidth();
+                int ch = child.getMeasuredHeight();
+                if (x > getPaddingLeft() && x - getPaddingLeft() + cw > maxWidth) {
+                    x = getPaddingLeft();
+                    y += rowHeight + gapPx;
+                    rowHeight = 0;
+                }
+                child.layout(x, y, x + cw, y + ch);
+                x += cw + gapPx;
+                rowHeight = Math.max(rowHeight, ch);
+            }
+        }
+    }
+
+    /** Equal-width 5-column telemetry strip below the timeline scrubber (no "|" jitter). */
+    private final class ScrubStrip {
+        final LinearLayout root;
+        final TextView timeVal;
+        final TextView speedVal;
+        final TextView currentVal;
+        final TextView socVal;
+        final TextView spreadVal;
+
+        ScrubStrip() {
+            root = Ui.row(activity);
+            root.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 10), Ui.dp(activity, 6), Ui.dp(activity, 10));
+            root.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+            timeVal = addSlot("TIME", "-", Ui.TEXT, 0.85f);
+            speedVal = addSlot("SPEED", "-", Ui.PRIMARY, 1.15f);
+            currentVal = addSlot("CURRENT", "-", Ui.TEXT, 1.0f);
+            socVal = addSlot("SOC", "-", Ui.POSITIVE, 0.90f);
+            spreadVal = addSlot("SPREAD", "-", Ui.WARNING, 1.10f);
+        }
+
+        private TextView addSlot(String label, String initial, int color, float weight) {
+            LinearLayout col = Ui.column(activity);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView lbl = Ui.text(activity, label, 10f, Ui.MUTED);
+            lbl.setGravity(Gravity.CENTER_HORIZONTAL);
+            lbl.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            lbl.setLetterSpacing(0.05f);
+            lbl.setIncludeFontPadding(false);
+            TextView val = Ui.text(activity, initial, 12.5f, color);
+            val.setGravity(Gravity.CENTER_HORIZONTAL);
+            val.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            val.setFontFeatureSettings("tnum");
+            val.setSingleLine(true);
+            val.setPadding(0, Ui.dp(activity, 2), 0, 0);
+            col.addView(lbl);
+            col.addView(val);
+            root.addView(col, new LinearLayout.LayoutParams(0, -2, weight));
+            return val;
+        }
+
+        void update(CanDumpAnalyzer.Point point) {
+            Ui.set(timeVal, CanRecorder.formatDuration(point.elapsedMs));
+            Ui.set(speedVal, value(point.speedKph, 1, " km/h"));
+            Ui.set(currentVal, value(point.packA, 1, " A"));
+            currentVal.setTextColor(!finite(point.packA) ? Ui.MUTED
+                    : point.packA > 0.5 ? Ui.POSITIVE
+                    : point.packA < -0.5 ? Ui.PRIMARY : Ui.TEXT);
+            Ui.set(socVal, value(point.soc, 1, "%"));
+            socVal.setTextColor(socColor(point.soc));
+            Ui.set(spreadVal, value(point.cellSpreadMv, 0, " mV"));
+            spreadVal.setTextColor(spreadColor(point.cellSpreadMv));
+        }
     }
 }

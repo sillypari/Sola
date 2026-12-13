@@ -7,8 +7,11 @@ import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -25,17 +28,28 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class CanRecorder {
 
+    public enum Profile {
+        RAW("Raw CAN"),
+        RIDE_REPORT("Ride log");
+
+        public final String label;
+
+        Profile(String label) {
+            this.label = label;
+        }
+    }
+
     private static final int QUEUE_CAPACITY = 20_000;
     private static final int BUFFER_SIZE = 64 * 1024; // 64 KB write buffer
 
     private static final class QueuedFrame {
-        final long timeMs;
+        final long timeMicros;
         final int id;
         final int dlc;
         final byte[] data;
 
-        QueuedFrame(long timeMs, int id, int dlc, byte[] data) {
-            this.timeMs = timeMs;
+        QueuedFrame(long timeMicros, int id, int dlc, byte[] data) {
+            this.timeMicros = timeMicros;
             this.id = id;
             this.dlc = dlc;
             this.data = data;
@@ -49,10 +63,17 @@ public final class CanRecorder {
     private final AtomicLong frameCount = new AtomicLong(0);
     private final AtomicLong bytesWritten = new AtomicLong(0);
     private final AtomicLong droppedFrames = new AtomicLong(0);
+    private final AtomicLong observedFrames = new AtomicLong(0);
+    private final AtomicLong filteredFrames = new AtomicLong(0);
 
     private volatile File currentFile;
     private volatile long startTimeMs;
+    private volatile long startNanos;
     private volatile Thread workerThread;
+    private volatile Profile profile = Profile.RAW;
+    private volatile boolean[] standardFilter;
+    private volatile Set<Integer> extendedFilter;
+    private volatile String lastError = "";
     private BlockingQueue<QueuedFrame> queue;
 
     private static final String[] HEX_BYTES = new String[256];
@@ -78,13 +99,16 @@ public final class CanRecorder {
         sb.append('#');
     }
 
-    private static void appendTimestamp(StringBuilder sb, long timeMs) {
-        long sec = timeMs / 1000;
-        long millis = timeMs % 1000;
+    private static void appendTimestamp(StringBuilder sb, long timeMicros) {
+        long sec = timeMicros / 1_000_000L;
+        long micros = timeMicros % 1_000_000L;
         sb.append(sec).append('.');
-        if (millis < 10) sb.append("00");
-        else if (millis < 100) sb.append('0');
-        sb.append(millis).append("000");
+        if (micros < 100_000L) sb.append('0');
+        if (micros < 10_000L) sb.append('0');
+        if (micros < 1_000L) sb.append('0');
+        if (micros < 100L) sb.append('0');
+        if (micros < 10L) sb.append('0');
+        sb.append(micros);
     }
 
     public CanRecorder() {
@@ -97,6 +121,11 @@ public final class CanRecorder {
      * @return true if recording successfully started, false if already recording or error.
      */
     public synchronized boolean start(File targetFile) {
+        return start(targetFile, Profile.RAW, null);
+    }
+
+    /** Starts a raw or filtered recording. Filter ids are only applied to ride reports. */
+    public synchronized boolean start(File targetFile, Profile requestedProfile, int[] includedIds) {
         if (recording.get()) {
             return false;
         }
@@ -111,9 +140,15 @@ public final class CanRecorder {
 
         this.currentFile = targetFile;
         this.startTimeMs = System.currentTimeMillis();
+        this.startNanos = System.nanoTime();
+        this.profile = requestedProfile == null ? Profile.RAW : requestedProfile;
         this.frameCount.set(0);
         this.bytesWritten.set(0);
         this.droppedFrames.set(0);
+        this.observedFrames.set(0);
+        this.filteredFrames.set(0);
+        this.lastError = "";
+        configureFilter(this.profile, includedIds);
         this.queue = new LinkedBlockingQueue<>(QUEUE_CAPACITY);
         this.recording.set(true);
 
@@ -123,12 +158,39 @@ public final class CanRecorder {
         return true;
     }
 
+    private void configureFilter(Profile requestedProfile, int[] includedIds) {
+        if (requestedProfile != Profile.RIDE_REPORT || includedIds == null || includedIds.length == 0) {
+            standardFilter = null;
+            extendedFilter = null;
+            return;
+        }
+        boolean[] standard = new boolean[0x800];
+        Set<Integer> extended = new HashSet<>();
+        for (int id : includedIds) {
+            if (id >= 0 && id < standard.length) standard[id] = true;
+            else if (id >= 0 && id <= 0x1FFFFFFF) extended.add(id);
+        }
+        standardFilter = standard;
+        extendedFilter = extended;
+    }
+
     /**
      * Records a frame if active. Thread-safe and non-blocking for callers.
      */
     public void record(Can.Frame frame) {
         if (!recording.get() || frame == null) {
             return;
+        }
+        observedFrames.incrementAndGet();
+        boolean[] standard = standardFilter;
+        if (standard != null) {
+            boolean included = frame.id >= 0 && frame.id < standard.length
+                    ? standard[frame.id]
+                    : extendedFilter != null && extendedFilter.contains(frame.id);
+            if (!included) {
+                filteredFrames.incrementAndGet();
+                return;
+            }
         }
 
         byte[] copy = null;
@@ -138,7 +200,8 @@ public final class CanRecorder {
             System.arraycopy(frame.data, 0, copy, 0, len);
         }
 
-        QueuedFrame qf = new QueuedFrame(System.currentTimeMillis(), frame.id, frame.dlc, copy);
+        long timeMicros = startTimeMs * 1_000L + Math.max(0L, (System.nanoTime() - startNanos) / 1_000L);
+        QueuedFrame qf = new QueuedFrame(timeMicros, frame.id, frame.dlc, copy);
         BlockingQueue<QueuedFrame> q = this.queue;
         if (q != null && !q.offer(qf)) {
             // Queue full - bump dropped count
@@ -157,11 +220,6 @@ public final class CanRecorder {
         }
 
         File saved = currentFile;
-        BlockingQueue<QueuedFrame> q = this.queue;
-        if (q != null) {
-            q.offer(POISON_PILL);
-        }
-
         Thread t = workerThread;
         if (t != null) {
             try {
@@ -194,6 +252,22 @@ public final class CanRecorder {
         return droppedFrames.get();
     }
 
+    public long observedFrames() {
+        return observedFrames.get();
+    }
+
+    public long filteredFrames() {
+        return filteredFrames.get();
+    }
+
+    public Profile profile() {
+        return profile;
+    }
+
+    public String lastError() {
+        return lastError;
+    }
+
     public long startTimeMs() {
         return startTimeMs;
     }
@@ -218,24 +292,27 @@ public final class CanRecorder {
 
             // Header comments with metadata
             String header = String.format(Locale.ROOT,
-                    "# CAN Recording Session\n# Started: %d (%s)\n# Interface: vcan0\n# Format: (timestamp) vcan0 ID#DATA\n",
-                    startTimeMs, new java.util.Date(startTimeMs).toString());
+                    "# CAN Recording Session\n# Started: %d (%s)\n# Profile: %s\n# Interface: vcan0\n# Format: (timestamp) vcan0 ID#DATA\n",
+                    startTimeMs, new java.util.Date(startTimeMs).toString(), profile.label);
             writer.write(header);
             bytesWritten.addAndGet(header.length());
 
             StringBuilder line = new StringBuilder(64);
             long count = 0;
             long flushInterval = 0;
+            long lastFlushMs = System.currentTimeMillis();
 
-            while (true) {
-                QueuedFrame qf = queue.take();
-                if (qf == POISON_PILL) {
-                    break;
+            while (recording.get() || !queue.isEmpty()) {
+                QueuedFrame qf = queue.poll(500, TimeUnit.MILLISECONDS);
+                if (qf == null) {
+                    writer.flush();
+                    lastFlushMs = System.currentTimeMillis();
+                    continue;
                 }
 
                 line.setLength(0);
                 line.append('(');
-                appendTimestamp(line, qf.timeMs);
+                appendTimestamp(line, qf.timeMicros);
                 line.append(") vcan0 ");
 
                 if (qf.id > 0x7FF) {
@@ -259,9 +336,11 @@ public final class CanRecorder {
                 frameCount.set(count);
 
                 // Periodic flush every 250 frames or 500 ms
-                if (++flushInterval >= 250) {
+                long nowMs = System.currentTimeMillis();
+                if (++flushInterval >= 250 || nowMs - lastFlushMs >= 500L) {
                     writer.flush();
                     flushInterval = 0;
+                    lastFlushMs = nowMs;
                 }
             }
 
@@ -270,7 +349,7 @@ public final class CanRecorder {
             while ((leftover = queue.poll()) != null && leftover != POISON_PILL) {
                 line.setLength(0);
                 line.append('(');
-                appendTimestamp(line, leftover.timeMs);
+                appendTimestamp(line, leftover.timeMicros);
                 line.append(") vcan0 ");
                 if (leftover.id > 0x7FF) {
                     appendHex8(line, leftover.id);
@@ -291,9 +370,16 @@ public final class CanRecorder {
                 frameCount.set(count);
             }
 
+            String footer = String.format(Locale.ROOT,
+                    "# Completed: observed=%d recorded=%d filtered=%d dropped=%d\n",
+                    observedFrames.get(), count, filteredFrames.get(), droppedFrames.get());
+            writer.write(footer);
+            bytesWritten.addAndGet(footer.length());
             writer.flush();
         } catch (IOException | InterruptedException e) {
-            // Log / silence without crashing
+            lastError = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            recording.set(false);
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
         }
     }
 

@@ -629,6 +629,7 @@ public final class TestingTab implements Tab, Bus.Listener {
     }
 
     private void toggleCardExpansion(TestItemView item) {
+        Ui.haptic(item.card);
         boolean expand = item.detailsContainer.getVisibility() != View.VISIBLE;
         if (expand) {
             expandCard(item);

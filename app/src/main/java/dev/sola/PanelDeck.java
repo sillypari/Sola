@@ -84,11 +84,15 @@ final class PanelDeck {
     }
 
     void open(Page page) {
-        if (page != current) display(page);
+        if (page != current) {
+            Ui.haptic(frame);
+            display(page);
+        }
     }
 
     boolean back() {
         if (current == home) return false;
+        Ui.haptic(frame);
         display(home);
         return true;
     }

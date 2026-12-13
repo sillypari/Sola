@@ -55,9 +55,24 @@ public final class Ui {
     public static final String DASH = "—";
 
     private static boolean isDark = true;
+    private static boolean hapticsEnabled = true;
 
     public static boolean isDarkTheme() {
         return isDark;
+    }
+
+    public static boolean isHapticsEnabled() {
+        return hapticsEnabled;
+    }
+
+    public static void setHapticsEnabled(boolean enabled) {
+        hapticsEnabled = enabled;
+    }
+
+    static void haptic(View view) {
+        if (hapticsEnabled && view != null && view.isAttachedToWindow()) {
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+        }
     }
 
     public static void applyTheme(String mode, boolean isSystemNight) {
@@ -720,6 +735,7 @@ public final class Ui {
 
     /** Restrained confirmation used for a selected destination or a newly verified connection. */
     static void confirm(View view) {
+        haptic(view);
         view.animate().cancel();
         if (!motionEnabled()) {
             view.setScaleX(1f);

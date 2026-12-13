@@ -200,7 +200,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
 
         // Battery Charge & Live Pack Summary Card (with 0.01% SoC precision)
         LinearLayout battery = Ui.card(activity);
-        sohBadge = Ui.badge(activity, "SOH " + Ui.DASH, Ui.POSITIVE);
+        sohBadge = Ui.badge(activity, "BMS SOH " + Ui.DASH, Ui.POSITIVE);
         sohBadge.setVisibility(View.GONE);
         batteryIcon = Ui.sectionIcon(activity, R.drawable.ic_khola_battery_empty, Ui.SURFACE_HIGH);
         battery.addView(Ui.cardHeader(activity, batteryIcon, "Battery charge", sohBadge));
@@ -445,7 +445,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
         double effSoh = Double.isFinite(s.sohCalculated) && s.sohCalculated > 0 ? s.sohCalculated : s.soh;
         if (Double.isFinite(effSoh) && effSoh > 0) {
             sohBadge.setVisibility(View.VISIBLE);
-            sohBadge.setText(String.format(Locale.US, "%.2f%% SOH", effSoh));
+            sohBadge.setText(String.format(Locale.US, "%.2f%% BMS SOH", effSoh));
             sohBadge.setTextColor(effSoh < 80 ? Ui.WARNING : Ui.POSITIVE);
         } else {
             sohBadge.setVisibility(View.GONE);

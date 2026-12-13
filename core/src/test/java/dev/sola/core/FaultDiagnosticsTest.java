@@ -47,6 +47,38 @@ public final class FaultDiagnosticsTest {
     }
 
     @Test
+    public void reportsCataloguedAggregateBatteryFlagWithoutInventingADtc() throws Exception {
+        Live live = newLive();
+        live.onFrame(flag(0x122, 48));
+
+        assertEquals(1, live.activeFaults().size());
+        Faults.Fault fault = live.activeFaults().get(0);
+        assertEquals("Battery Permanent Fault 0", fault.title);
+        assertTrue(fault.source.contains("CAN 0x122"));
+        assertTrue(fault.source.endsWith("bit 48"));
+        assertEquals("", fault.mappedCode);
+        assertNotNull(fault.postFixMessage);
+        assertTrue(fault.postFixMessage.contains("BMS reset may temporarily clear Fault 0"));
+        assertTrue(fault.postFixMessage.contains("allowing you to check whether it returns"));
+        assertTrue(fault.postFixMessage.contains("does not resolve the underlying cause or erase stored fault codes"));
+    }
+
+    @Test
+    public void onlyReviewedSignalsBecomeLiveFaults() throws Exception {
+        Live live = newLive();
+
+        // 0x353 bit 44 is a two-bit dashboard telltale command, not a root fault source.
+        live.onFrame(flag(0x353, 44));
+        assertTrue(live.activeFaults().isEmpty());
+
+        // The separately reviewed throttle-deviation signal remains visible with provenance.
+        live.onFrame(flag(0x210, 0));
+        assertEquals(1, live.activeFaults().size());
+        assertEquals("Throttle Deviation Error", live.activeFaults().get(0).title);
+        assertTrue(live.activeFaults().get(0).source.contains("CAN 0x210"));
+    }
+
+    @Test
     public void decodesEmptyAndUnknownDtcReports() {
         DtcReport empty = DtcReport.decode(DtcReport.Ecu.VCU, bytes(0x59, 2, 9));
         assertEquals(9, empty.availableStatusMask);

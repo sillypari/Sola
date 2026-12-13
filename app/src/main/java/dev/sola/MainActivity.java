@@ -106,6 +106,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
         String themeMode = prefs.getString("app_theme", "dark");
         boolean isSystemNight = (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         Ui.applyTheme(themeMode, isSystemNight);
+        Ui.setHapticsEnabled(prefs.getBoolean("app_haptics", true));
 
         // Configure Status Bar & Navigation Bar appearance for Light / Dark themes
         Window window = getWindow();
@@ -133,6 +134,9 @@ public final class MainActivity extends Activity implements Bus.Listener {
             conn = retained.conn;
             bus = retained.bus;
             currentVehicleInfo = retained.vehicleInfo;
+        } else if (CanRecordingService.activeBus() != null && CanRecordingService.activeConn() != null) {
+            conn = CanRecordingService.activeConn();
+            bus = CanRecordingService.activeBus();
         } else {
             conn = new Conn();
             bus = new Bus(this, conn);
@@ -236,10 +240,10 @@ public final class MainActivity extends Activity implements Bus.Listener {
             if (tabs[DEVELOPER] instanceof DeveloperTab) {
                 ((DeveloperTab) tabs[DEVELOPER]).stopMirroring();
             }
-            if (bus != null) {
+            if (bus != null && !bus.recorder().isRecording()) {
                 bus.stop();
             }
-            if (conn != null) {
+            if (conn != null && (bus == null || !bus.recorder().isRecording())) {
                 conn.close();
             }
         }
@@ -680,6 +684,9 @@ public final class MainActivity extends Activity implements Bus.Listener {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == ScreenshotTab.SAVE_REQUEST) {
             ((DeveloperTab) tabs[DEVELOPER]).screenshotSaved(resultCode == RESULT_OK,
+                    data == null ? null : data.getData());
+        } else if (requestCode == LogTab.IMPORT_REQUEST) {
+            ((DeveloperTab) tabs[DEVELOPER]).canImportResult(resultCode == RESULT_OK,
                     data == null ? null : data.getData());
         }
     }

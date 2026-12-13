@@ -519,15 +519,24 @@ public final class FaultsTab implements Tab, Bus.Listener {
         details.addView(sourcePanel, sourceParams);
 
         if (f.mappedCode != null && !f.mappedCode.trim().isEmpty()) {
-            LinearLayout codePanel = detailPanel("Linked diagnostic code", f.mappedCode.trim(),
+            LinearLayout codePanel = detailPanel("Related saved code", f.mappedCode.trim(),
                     Ui.PRIMARY, true);
             LinearLayout.LayoutParams codeParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             codeParams.topMargin = Ui.dp(activity, 8);
             details.addView(codePanel, codeParams);
+        } else {
+            LinearLayout relationPanel = detailPanel("Next step",
+                    "This is a live warning, not a saved fault code. "
+                            + "Run ECU scan to check whether the controller saved a related code.",
+                    Ui.MUTED, false);
+            LinearLayout.LayoutParams relationParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            relationParams.topMargin = Ui.dp(activity, 8);
+            details.addView(relationPanel, relationParams);
         }
         if (f.postFixMessage != null && !f.postFixMessage.trim().isEmpty()) {
-            LinearLayout actionPanel = detailPanel("After repair", f.postFixMessage.trim(),
+            LinearLayout actionPanel = detailPanel("Diagnostic note", f.postFixMessage.trim(),
                     Ui.TEXT, false);
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -677,6 +686,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
         card.addView(details);
 
         View.OnClickListener toggle = v -> {
+            Ui.haptic(card);
             boolean expand = details.getVisibility() != View.VISIBLE;
             if (expand && details.getChildCount() == 0) populateDtcDetails(details, item);
             details.setVisibility(expand ? View.VISIBLE : View.GONE);

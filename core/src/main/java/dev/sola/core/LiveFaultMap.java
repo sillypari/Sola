@@ -20,6 +20,10 @@ final class LiveFaultMap {
     private final Map<Integer, Faults.Fault[]> byFrame = new LinkedHashMap<>();
 
     LiveFaultMap(Dbc dbc, Faults catalog) {
+        // 0x122 contains operating summaries as well as fault summaries. Only surface entries
+        // that the reviewed fault catalog explicitly names; do not turn every asserted status
+        // bit (for example a normal derating flag) into a new fault.
+        addFrame(dbc, catalog, 0x122, "BMS", true);
         addFrame(dbc, catalog, 0x410, "BMS");
         addFrame(dbc, catalog, 0x411, "BMS");
         addFrame(dbc, catalog, 0x333, "MCU");
@@ -27,6 +31,13 @@ final class LiveFaultMap {
         addFrame(dbc, catalog, 0x430, "VCU");
         addFrame(dbc, catalog, 0x431, "VCU");
         addFrame(dbc, catalog, 0x66E, "VCU");
+
+        // Individual fault/status signals outside the dedicated fault-register frames. Keep
+        // these explicit so display commands such as Vehicle_Error_Indicator_TTL cannot be
+        // mistaken for an independent root fault merely because a catalog label matches.
+        addFrame(dbc, catalog, 0x210, "MCU", true);
+        addFrame(dbc, catalog, 0x670, "VCU", true);
+        addFrame(dbc, catalog, 0x6DA, "BMS", true);
 
         // Defined in the dedicated BMS map and absent from the master DBC.
         supplement(0x411, 40, "BMS", "Cell voltage rise derating during high-current charging");
@@ -41,6 +52,10 @@ final class LiveFaultMap {
     }
 
     private void addFrame(Dbc dbc, Faults catalog, int id, String ecu) {
+        addFrame(dbc, catalog, id, ecu, false);
+    }
+
+    private void addFrame(Dbc dbc, Faults catalog, int id, String ecu, boolean catalogOnly) {
         Dbc.Message message = dbc.message(id);
         if (message == null) return;
         Faults.Fault[] flags = new Faults.Fault[64];
@@ -49,6 +64,7 @@ final class LiveFaultMap {
             int bit = signal.startBit;
             if (!signal.intel || signal.bitLength != 1 || bit < 0 || bit >= flags.length) continue;
             Faults.Fault existing = catalog.forSignal(signal.name);
+            if (catalogOnly && existing == null) continue;
             if (id == 0x333 && bit >= MCU_CODES.length && existing == null) continue;
             flags[bit] = describe(id, bit, ecu, signal.name, existing);
         }

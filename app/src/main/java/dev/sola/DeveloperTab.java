@@ -19,6 +19,7 @@ public final class DeveloperTab implements Tab {
     private final PanelDeck deck;
     private final PanelDeck.Page appSettings;
     private final ScreenshotTab screenshot;
+    private final LogTab canSessions;
     private final SharedPreferences prefs;
 
     public DeveloperTab(MainActivity activity, Conn conn, Bus bus) {
@@ -29,10 +30,11 @@ public final class DeveloperTab implements Tab {
 
         deck = new PanelDeck(activity, activity::onBackPressed);
         screenshot = new ScreenshotTab(activity, conn);
+        canSessions = new LogTab(activity, conn, bus);
 
         Ui.RouteGroup capture = deck.home.group("Capture & logs");
         tool(capture, "Scooter screencast", R.drawable.fit_screen_24).attach(screenshot);
-        tool(capture, "CAN recorder", R.drawable.doorbell_chime_24).attach(new LogTab(activity, conn, bus));
+        tool(capture, "CAN Logger and Report", R.drawable.doorbell_chime_24).attach(canSessions);
 
         Ui.RouteGroup scooter = deck.home.group("Scooter tools");
         tool(scooter, "Display & MoveOS settings", R.drawable.ic_display_monitor).attach(new SettingsTab(activity, conn));
@@ -45,6 +47,7 @@ public final class DeveloperTab implements Tab {
 
         appSettings = tool(deck.home.group("App"), "SOLA settings", R.drawable.ic_settings_suggest);
         appSettings.add(createThemeCard());
+        appSettings.add(createHapticsCard());
         appSettings.add(createSoftwareUpdatesCard());
         appSettings.add(createCreditCard());
     }
@@ -61,6 +64,10 @@ public final class DeveloperTab implements Tab {
 
     void screenshotSaved(boolean confirmed, android.net.Uri destination) {
         screenshot.saveResult(confirmed, destination);
+    }
+
+    void canImportResult(boolean confirmed, android.net.Uri source) {
+        canSessions.importResult(confirmed, source);
     }
 
     void stopMirroring() {
@@ -202,6 +209,42 @@ public final class DeveloperTab implements Tab {
     private void setDiagnosticMode(SharedPreferences modePrefs, boolean wakeEnabled) {
         modePrefs.edit().putString("can_diagnostic_mode", wakeEnabled ? "wake" : "passive").apply();
         bus.setWakeAssistEnabled(wakeEnabled);
+    }
+
+    private View createHapticsCard() {
+        LinearLayout card = Ui.card(activity);
+        card.addView(Ui.cardHeader(activity, R.drawable.ic_vibration, "Haptic feedback"));
+        boolean enabled = prefs.getBoolean("app_haptics", true);
+        android.widget.Button onBtn = Ui.button(activity, "On", null);
+        android.widget.Button offBtn = Ui.button(activity, "Off", null);
+        Ui.styleChoice(onBtn, enabled);
+        Ui.styleChoice(offBtn, !enabled);
+
+        LinearLayout choices = Ui.row(activity);
+        choices.addView(onBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
+        LinearLayout.LayoutParams offParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1);
+        offParams.setMarginStart(Ui.dp(activity, 8));
+        choices.addView(offBtn, offParams);
+        card.addView(choices);
+        card.addView(Ui.space(activity, 8));
+        card.addView(Ui.note(activity,
+                "Tactile clicks when switching tabs, modes, and expandable cards."));
+
+        onBtn.setOnClickListener(v -> {
+            if (Ui.isHapticsEnabled()) return;
+            prefs.edit().putBoolean("app_haptics", true).apply();
+            Ui.setHapticsEnabled(true);
+            Ui.styleChoice(onBtn, true);
+            Ui.styleChoice(offBtn, false);
+        });
+        offBtn.setOnClickListener(v -> {
+            if (!Ui.isHapticsEnabled()) return;
+            prefs.edit().putBoolean("app_haptics", false).apply();
+            Ui.setHapticsEnabled(false);
+            Ui.styleChoice(onBtn, false);
+            Ui.styleChoice(offBtn, true);
+        });
+        return card;
     }
 
     private View createThemeCard() {

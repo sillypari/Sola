@@ -442,10 +442,10 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         energyCard.addView(Ui.cardHeader(ctx, R.drawable.ic_khola_battery_outline, "Pack readings"));
 
         LinearLayout enGrid1 = Ui.row(ctx);
-        LinearLayout tSoh = Ui.subCard(ctx, "State of health", Ui.DASH, Ui.POSITIVE);
+        LinearLayout tSoh = Ui.subCard(ctx, "BMS state of health", Ui.DASH, Ui.POSITIVE);
         tvEnergySoh = (TextView) tSoh.getChildAt(1);
         attachTooltip(tSoh, "Battery State of Health", "BMS", "Pack_SoH", "0x150",
-                "80 % - 100 %", "Estimated battery capacity retention compared to the factory nominal baseline.");
+                "Reported value", "Health indicator reported by the BMS. It is not an independent capacity test performed by SOLA.");
 
         LinearLayout tSoc = Ui.subCard(ctx, "State of charge", Ui.DASH, Ui.PRIMARY);
         tvEnergySoc = (TextView) tSoc.getChildAt(1);

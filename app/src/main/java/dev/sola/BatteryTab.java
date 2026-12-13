@@ -85,7 +85,7 @@ public final class BatteryTab implements Tab {
         LinearLayout pack = Ui.card(activity);
         pack.addView(Ui.heading(activity, "Pack"));
         soc = add(pack, "State of charge");
-        soh = add(pack, "State of health");
+        soh = add(pack, "BMS state of health");
         volts = add(pack, "Voltage");
         amps = add(pack, "Current");
         power = add(pack, "Power");
@@ -127,8 +127,8 @@ public final class BatteryTab implements Tab {
         body.addView(safety, margin());
 
         TextView footer = Ui.note(activity,
-                "SOH is the raw byte in 0x150. Cell spread under 30 mV is healthy; "
-                        + "a large spread under load points at a weak cell. "
+                "SOH is reported by the BMS in 0x150. Cell spread must be compared at matching "
+                        + "SOC, temperature and load; one reading is not a health verdict. "
                         + "If nothing arrives, the vehicle is asleep: press the red "
                         + "start button or plug in the charger.");
         footer.setPadding(0, Ui.dp(activity, 10), 0, 0);

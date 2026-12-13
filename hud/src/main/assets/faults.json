@@ -111,7 +111,7 @@
   {
    "id": "cellDipFault",
    "title": "Cell Voltage Dip Fault",
-   "description": "Sudden voltage drop or transient imbalance detected under load.",
+   "description": "The BMS saw a cell voltage drop. Check the cell graph under the same load to find which cell dropped. Ola does not publish the trigger value.",
    "severity": "WARNING",
    "component": "BMS",
    "fixable": false,
@@ -371,8 +371,8 @@
   },
   {
    "id": "thermalRunawayShadowFault",
-   "title": "Thermal Runaway Shadow Warning",
-   "description": "Early thermal anomaly detected by shadow monitoring algorithms.",
+   "title": "Battery Thermal Shadow Fault",
+   "description": "The BMS set a second thermal-safety flag. Ola does not explain what shadow means. Check pack temperatures and the main thermal-runaway flag; stop riding or charging if there is heat, smoke, unusual smell or hissing.",
    "severity": "CRITICAL",
    "component": "BMS",
    "fixable": false,
@@ -407,17 +407,17 @@
   },
   {
    "id": "batteryPermanentFault00",
-   "title": "Battery Lockout Permanent Fault 0",
-   "description": "Critical battery pack safety trip triggered; service lock active.",
+   "title": "Battery Permanent Fault 0",
+   "description": "The battery controller reports permanent fault 0. Ola's file does not explain what fault 0 means or say that it is a lockout. Run a BMS scan to check for a related saved code.",
    "severity": "CRITICAL",
    "component": "BMS",
    "fixable": false,
-   "postFixMessage": null
+   "postFixMessage": "A BMS reset may temporarily clear Fault 0, allowing you to check whether it returns. This does not resolve the underlying cause or erase stored fault codes."
   },
   {
    "id": "batteryPermanentFault01",
-   "title": "Battery Lockout Permanent Fault 1",
-   "description": "Severe internal cell imbalance safety trip; battery replacement required.",
+   "title": "Battery Permanent Fault 1",
+   "description": "The battery controller reports permanent fault 1. Ola's file does not say that it means cell imbalance or battery replacement. Run a BMS scan to check for a related saved code.",
    "severity": "CRITICAL",
    "component": "BMS",
    "fixable": false,
@@ -425,8 +425,8 @@
   },
   {
    "id": "batteryPermanentFault02",
-   "title": "Battery Lockout Permanent Fault 2",
-   "description": "Hardware safety fuse or pyrofuse trip detected.",
+   "title": "Battery Permanent Fault 2",
+   "description": "The battery controller reports permanent fault 2. Ola's file does not say that it means a fuse failure. Run a BMS scan to check for a related saved code.",
    "severity": "CRITICAL",
    "component": "BMS",
    "fixable": false,
@@ -479,8 +479,8 @@
   },
   {
    "id": "bmsNvmFailureStatus",
-   "title": "BMS Non-Volatile Memory Failure",
-   "description": "BMS EEPROM/Flash non-volatile memory read or write failure.",
+   "title": "BMS Saved-Data Fault",
+   "description": "The BMS reports a problem with saved internal data. Run a BMS scan before clearing codes or resetting the controller.",
    "severity": "CRITICAL",
    "component": "BMS",
    "fixable": false,
@@ -605,8 +605,8 @@
   },
   {
    "id": "batteryVoltageDeviationError",
-   "title": "Battery Voltage Imbalance",
-   "description": "Significant cell-to-cell voltage deviation detected.",
+   "title": "Cell Voltage Difference",
+   "description": "The BMS says the cell voltages differ more than allowed. Check the cell page to see which cells are high or low. Ola does not publish the trigger value.",
    "severity": "WARNING",
    "component": "BMS",
    "fixable": false,
@@ -758,8 +758,8 @@
   },
   {
    "id": "uPhaseHallFault",
-   "title": "Phase U Hall Sensor Fault",
-   "description": "Phase U position Hall sensor signal missing or noisy.",
+   "title": "U-Phase Hall Feedback Fault",
+   "description": "The motor controller reports bad U-phase Hall feedback. Check the related signal, connector and wiring. This warning does not identify the failed part.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -785,8 +785,8 @@
   },
   {
    "id": "drivePowerUndervoltageFault",
-   "title": "Gate Drive Power Supply Undervoltage",
-   "description": "Gate driver isolated 15V power supply rail undervoltage.",
+   "title": "Drive-Power Undervoltage Fault",
+   "description": "Power feeding the motor drive dropped too low. Check the MCU supply and wiring. Ola does not publish the voltage limit for this warning.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -795,7 +795,7 @@
   {
    "id": "controllerDriveAbnormalFault",
    "title": "Abnormal Inverter Drive Fault",
-   "description": "Unexpected current or switching behavior detected in inverter stage.",
+   "description": "The motor controller reports an internal drive fault. Run an MCU scan; this live warning does not say which circuit failed.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -839,8 +839,8 @@
   },
   {
    "id": "vPhaseHallAbnormalFault",
-   "title": "Phase V Hall Signal Abnormal",
-   "description": "Phase V Hall position sensor timing sequence invalid.",
+   "title": "V-Phase Hall Feedback Abnormal",
+   "description": "The motor controller reports bad V-phase Hall feedback. Check the related signal, connector and wiring.",
    "severity": "WARNING",
    "component": "MCU",
    "fixable": false,
@@ -848,8 +848,8 @@
   },
   {
    "id": "wPhaseHallAbnormalFault",
-   "title": "Phase W Hall Signal Abnormal",
-   "description": "Phase W Hall position sensor timing sequence invalid.",
+   "title": "W-Phase Hall Feedback Abnormal",
+   "description": "The motor controller reports bad W-phase Hall feedback. Check the related signal, connector and wiring.",
    "severity": "WARNING",
    "component": "MCU",
    "fixable": false,
@@ -858,7 +858,7 @@
   {
    "id": "throttleWiper1Fail",
    "title": "Throttle Sensor Channel 1 Failure",
-   "description": "Throttle position sensor main channel signal out of range.",
+   "description": "Throttle signal 1 is not valid. Compare both live throttle values, then check the throttle connector, wiring and supply.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -867,7 +867,7 @@
   {
    "id": "throttleWiper2Fail",
    "title": "Throttle Sensor Channel 2 Failure",
-   "description": "Throttle position sensor redundant channel signal out of range.",
+   "description": "Throttle signal 2 is not valid. Compare both live throttle values, then check the throttle connector, wiring and supply.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -893,8 +893,8 @@
   },
   {
    "id": "idIqRefTableError",
-   "title": "Motor Flux Reference Table Error",
-   "description": "FOC current control Id/Iq lookup table corrupted or uncalibrated.",
+   "title": "Id/Iq Reference Table Error",
+   "description": "The motor controller says its current-control reference data is not valid. Check the MCU firmware and calibration before replacing hardware.",
    "severity": "WARNING",
    "component": "MCU",
    "fixable": false,
@@ -902,8 +902,8 @@
   },
   {
    "id": "throttleDeviationError",
-   "title": "Throttle Channels Plausibility Error",
-   "description": "Deviation between primary and secondary throttle sensors exceeded threshold.",
+   "title": "Throttle Deviation Error",
+   "description": "The two throttle signals do not agree. Compare their live values and check the connector and wiring. Ola does not publish the allowed difference.",
    "severity": "CRITICAL",
    "component": "MCU",
    "fixable": false,
@@ -1046,8 +1046,8 @@
   },
   {
    "id": "cpwOvercurrentFault",
-   "title": "CPW Overcurrent",
-   "description": "Charge Port Wakeup output current exceeded safe threshold.",
+   "title": "Control Pilot Wire Overcurrent",
+   "description": "The charging control wire drew too much current. Check the charge-port wiring, connector and charger, then run a VCU scan.",
    "severity": "WARNING",
    "component": "VCU",
    "fixable": false,
@@ -1110,7 +1110,7 @@
   {
    "id": "esclOvercurrentFault",
    "title": "ESCL Lock Overcurrent",
-   "description": "Electronic Steering Column Lock drive current exceeded limit.",
+   "description": "The steering-lock circuit drew too much current. Check for a jammed lock, damaged wiring or a poor connector.",
    "severity": "WARNING",
    "component": "VCU",
    "fixable": false,
@@ -1118,8 +1118,8 @@
   },
   {
    "id": "vcuDriveStopFault",
-   "title": "VCU Drive Emergency Stop",
-   "description": "Vehicle Control Unit initiated mandatory drive disable command.",
+   "title": "VCU Drive-Stop Fault",
+   "description": "The VCU has blocked drive. Check active interlocks and the other live or saved controller faults to find the reason.",
    "severity": "CRITICAL",
    "component": "VCU",
    "fixable": false,
@@ -1127,8 +1127,8 @@
   },
   {
    "id": "vcuLimpHomeFault",
-   "title": "VCU Limp Home Mode",
-   "description": "Vehicle restricted to low-power Limp Home mode due to active faults.",
+   "title": "VCU Limp-Home Fault",
+   "description": "The VCU has limited vehicle performance. Check the other active faults and run ECU scan to find the reason.",
    "severity": "WARNING",
    "component": "VCU",
    "fixable": false,
@@ -1139,15 +1139,6 @@
    "title": "VCU Memory Allocation Failure",
    "description": "VCU RTOS dynamic memory allocation failed.",
    "severity": "CRITICAL",
-   "component": "VCU",
-   "fixable": false,
-   "postFixMessage": null
-  },
-  {
-   "id": "vehicleErrorIndicatorTtl",
-   "title": "Vehicle Error Telltale Active",
-   "description": "Instrument cluster master warning telltale lamp commanded ON.",
-   "severity": "WARNING",
    "component": "VCU",
    "fixable": false,
    "postFixMessage": null
@@ -1173,7 +1164,7 @@
   {
    "id": "esclOpenCircuitError",
    "title": "ESCL Open Circuit",
-   "description": "Electronic Steering Column Lock wiring disconnected.",
+   "description": "The steering-lock circuit is open. Check the connector, wiring and lock actuator; this warning does not identify which part failed.",
    "severity": "WARNING",
    "component": "VCU",
    "fixable": false,
@@ -1712,8 +1703,8 @@
   },
   {
    "id": "chargerReauthError",
-   "title": "Charger Security Re-Authentication Error",
-   "description": "Failed security re-handshake with charger station.",
+   "title": "Charger Re-Authentication Error",
+   "description": "The battery controller could not renew its charging connection. Reconnect the charger, check the plug and control wire, then run a BMS scan.",
    "severity": "WARNING",
    "component": "CHARGER",
    "fixable": false,
