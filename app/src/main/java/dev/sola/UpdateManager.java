@@ -132,14 +132,29 @@ public final class UpdateManager {
                 long apkSize = 0;
 
                 if (assets != null) {
+                    boolean wantAndroid10 = "android10".equalsIgnoreCase(BuildConfig.FLAVOR);
+                    String fallbackUrl = null;
+                    long fallbackSize = 0;
                     for (int i = 0; i < assets.length(); i++) {
                         JSONObject asset = assets.getJSONObject(i);
                         String assetName = asset.optString("name", "");
-                        if (assetName.endsWith(".apk")) {
-                            apkUrl = asset.optString("browser_download_url", null);
-                            apkSize = asset.optLong("size", 0);
+                        if (!assetName.endsWith(".apk")) continue;
+                        String assetUrl = asset.optString("browser_download_url", null);
+                        long size = asset.optLong("size", 0);
+                        if (fallbackUrl == null) {
+                            fallbackUrl = assetUrl;
+                            fallbackSize = size;
+                        }
+                        boolean isAndroid10Asset = assetName.toLowerCase(java.util.Locale.ROOT).contains("android10");
+                        if (isAndroid10Asset == wantAndroid10) {
+                            apkUrl = assetUrl;
+                            apkSize = size;
                             break;
                         }
+                    }
+                    if (apkUrl == null) {
+                        apkUrl = fallbackUrl;
+                        apkSize = fallbackSize;
                     }
                 }
 

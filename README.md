@@ -22,13 +22,37 @@
 
 <p align="center">
   <img src="docs/screenshots/tab0_overview.png" alt="Sola Overview" width="250" />
-  <img src="docs/screenshots/diagnostics_battery_summary.png" alt="Sola Battery Summary" width="250" />
-  <img src="docs/screenshots/tab2_ecu_reset.png" alt="Sola ECU Hard Reset Suite" width="250" />
+  <img src="docs/screenshots/v106_ride_timeline.png" alt="Sola V1.0.6 Ride Timeline" width="250" />
+  <img src="docs/screenshots/v106_cell_replay_graph.png" alt="Sola V1.0.6 14S Cell Replay Graph" width="250" />
 </p>
 
 ---
 
 </div>
+
+## What's New in V1.0.6
+
+Upgrade highlights from `V1.0.5`:
+
+* **Offline CAN Ride Analyzer & Report (`CanDumpAnalyzer` + `LogTab`)** — Background CAN recording (`CanRecordingService`), `Capture | Logs | Report` workspace, real-time parse progress bar, `Session summary` & `Efficiency breakdown` (energy flow + speed buckets), and shareable ride report exports.
+* **Synchronized Ride Timeline with Pinch-to-Zoom (`CanSessionTimelineView`)** — Four linked views (`Ride`, `Power`, `Heat`, `Cells`), `TIME / SPEED / CURRENT / SOC / SPREAD` scrub strip, 2-finger pinch-to-zoom (`1×–15×`), horizontal pan when zoomed, double-tap zoom toggle, and dynamic Y-axis auto-fit.
+* **14S Cell Replay: Grid + Interactive Line Graph (`CanCellReplayView` & `CanCellGraphView`)** — Instant **Grid | Graph** switcher, color-coded `C01`–`C14` cell filter pills (`All`, `Outliers`, `Clear`), dashed 14S **Mean line** baseline, weakest/outlier highlighting, and apparent pack DC resistance (`ΔV / ΔI`).
+* **Split Battery Findings & Ride Findings Cards** — Dedicated **Battery findings** (`BMS SOH`, `Learned cell`, `Peak cell spread`, `Weakest under load`, `Pack temp spread`, `Apparent pack R`) and **Ride findings** (`Net energy`, `Regen source split` forced vs coast, `Thermals & Rails`, `Drive modes` with `Custom` mode support).
+* **Haptic Feedback Setting & Single Release Signature** — Tactile click feedback across tabs, mode switches, and expandable cards with an **On / Off** toggle (`ic_vibration`) in **SOLA settings**, flavor-aware OTA matching in `UpdateManager`, verified `faults.json` descriptions, and unified `keystore/sola-release.jks` signing across all `debug` and `release` builds.
+
+<div align="center">
+  <img src="docs/screenshots/v106_ride_summary.png" alt="Ride Report and Session Summary" width="250" />
+  <img src="docs/screenshots/v106_cell_replay_grid.png" alt="14S Cell Replay Grid" width="250" />
+  <img src="docs/screenshots/v106_battery_findings.png" alt="Battery Findings Card" width="250" />
+</div>
+<br />
+<div align="center">
+  <img src="docs/screenshots/v106_ride_findings.png" alt="Ride Findings Card" width="250" />
+  <img src="docs/screenshots/v106_can_logs.png" alt="Recorded CAN Logs" width="250" />
+  <img src="docs/screenshots/v106_settings.png" alt="SOLA Settings with Haptic Feedback" width="250" />
+</div>
+
+---
 
 ## What's New in V1.0.5
 

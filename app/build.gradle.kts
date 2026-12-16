@@ -18,16 +18,15 @@ android {
     signingConfigs {
         create("release") {
             val keystoreFile = rootProject.file("keystore/sola-release.jks")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = "sola2026release"
-                keyAlias = "sola"
-                keyPassword = "sola2026release"
-                enableV1Signing = true
-                enableV2Signing = true
-            } else {
-                initWith(getByName("debug"))
+            if (!keystoreFile.exists()) {
+                throw GradleException("Missing release keystore at ${keystoreFile.absolutePath}")
             }
+            storeFile = keystoreFile
+            storePassword = "sola2026release"
+            keyAlias = "sola"
+            keyPassword = "sola2026release"
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
 
@@ -56,6 +55,9 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("release")
+        }
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
