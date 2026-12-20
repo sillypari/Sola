@@ -21,10 +21,13 @@ import dev.sola.core.DriveLteConfig;
 import dev.sola.core.Rpc;
 
 /**
- * Inspects and updates {@code connectivity_service.Drive_Mode_LTE_Disable} in
- * {@code som_service_config.json} (Gen 1/2 {@code /data/ola/config} and Gen 3
- * {@code /data/vendor/ola/config}) so MoveOS keeps cellular data active in Drive mode,
- * even after a 12 V / DC-DC dip.
+ * Simple two-step UI for {@code connectivity_service.Drive_Mode_LTE_Disable}:
+ * <ol>
+ *   <li>User taps <b>Scan scooter</b> (no automatic scan on open) to check whether the
+ *       Drive-mode LTE cutoff is active or unprotected.</li>
+ *   <li>If needed, user proceeds to <b>Apply fix</b> ({@code FEATURE_OFF}) or
+ *       <b>Restore default</b> ({@code FALSE}), with full guard checks and read-back verification.</li>
+ * </ol>
  */
 public final class DriveLteTab implements Tab {
 
@@ -35,15 +38,26 @@ public final class DriveLteTab implements Tab {
     private final TextView tvPin;
     private final TextView tvJsonVal;
     private final TextView tvPrefVal;
-    private final TextView tvGuardsNote;
+    private final TextView tvSummary;
     private final ProgressBar busyBar;
-    private final Button btnRefresh;
-    private final Button btnFeatureOff;
-    private final Button btnRestoreFalse;
+
+    private final Button btnScanPrimary;
+    private final Button btnApplyFix;
+    private final LinearLayout secondaryRow;
+    private final Button btnRescan;
+    private final Button btnRestoreDefault;
+
+    private final LinearLayout logBody;
+    private final TextView tvLogToggle;
     private final TextView console;
 
     private volatile boolean busy;
+    private boolean hasScanned;
     private boolean actionsPermitted;
+    private boolean alreadyProtected;
+    private boolean alreadyDefault;
+    private boolean logExpanded;
+    private Rpc scannedRpc;
     private final SimpleDateFormat tsFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     private static final class ApplyOutcome {
@@ -66,26 +80,20 @@ public final class DriveLteTab implements Tab {
         this.conn = conn;
         this.body = Ui.column(activity);
 
-        // 1. Overview & Live State Card
+        // 1. Status Card
         LinearLayout statusCard = Ui.card(activity);
-        tvPin = Ui.pin(activity, "Checking", Ui.MUTED);
+        tvPin = Ui.pin(activity, "Ready", Ui.MUTED);
         statusCard.addView(Ui.cardHeader(
-                activity, R.drawable.ev_mobiledata_badge_24, "Drive-mode LTE fix", tvPin));
+                activity, R.drawable.ic_lte_fix, "Drive Mode Sim Fix", tvPin));
 
-        TextView desc = Ui.note(activity,
-                "MoveOS disables the modem (AT+CFUN=0) in Drive mode when Drive_Mode_LTE_Disable "
-                        + "is TRUE. A 12 V dip (DCDC_LOW_THRESH_REACHED) automatically flips FALSE back "
-                        + "to TRUE, whereas FEATURE_OFF is retained.\n\n"
-                        + "Supports Gen 1/2 (/data/ola/config) and Gen 3 (/data/vendor/ola/config). "
-                        + "Only applies to software Drive-mode cellular cutoffs (not hardware SIM/eSIM faults).");
-        desc.setLineSpacing(0, 1.25f);
-        desc.setPadding(0, 0, 0, Ui.dp(activity, 12));
+        TextView desc = Ui.note(activity, "Keeps cellular data on while riding in Drive mode.");
+        desc.setPadding(0, 0, 0, Ui.dp(activity, 10));
         statusCard.addView(desc);
 
         LinearLayout strip = Ui.row(activity);
-        LinearLayout cardJson = Ui.subCard(activity, "JSON config", Ui.DASH, Ui.TEXT);
+        LinearLayout cardJson = Ui.subCard(activity, "Config file", Ui.DASH, Ui.TEXT);
         tvJsonVal = (TextView) cardJson.getChildAt(1);
-        LinearLayout cardPref = Ui.subCard(activity, "Service pref", Ui.DASH, Ui.TEXT);
+        LinearLayout cardPref = Ui.subCard(activity, "Active setting", Ui.DASH, Ui.TEXT);
         tvPrefVal = (TextView) cardPref.getChildAt(1);
         strip.addView(cardJson);
         strip.addView(hGap(8));
@@ -94,11 +102,11 @@ public final class DriveLteTab implements Tab {
 
         statusCard.addView(Ui.space(activity, 10));
 
-        tvGuardsNote = Ui.text(activity, "Connect to scooter and refresh to inspect guards.", 11.5f, Ui.MUTED);
-        tvGuardsNote.setLineSpacing(0, 1.25f);
-        tvGuardsNote.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        tvGuardsNote.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
-        statusCard.addView(tvGuardsNote, new LinearLayout.LayoutParams(-1, -2));
+        tvSummary = Ui.text(activity, "Tap Scan scooter to check status.", 12f, Ui.MUTED);
+        tvSummary.setLineSpacing(0, 1.25f);
+        tvSummary.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+        tvSummary.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+        statusCard.addView(tvSummary, new LinearLayout.LayoutParams(-1, -2));
 
         busyBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         busyBar.setIndeterminate(true);
@@ -111,54 +119,74 @@ public final class DriveLteTab implements Tab {
         body.addView(statusCard);
         body.addView(Ui.space(activity, 12));
 
-        // 2. Actions Card
+        // 2. Actions Card (progressive: Scan first, then Apply fix / Restore)
         LinearLayout actionCard = Ui.card(activity);
-        actionCard.addView(Ui.cardHeader(activity, R.drawable.ic_vehicle_wrench, "Actions"));
+        actionCard.addView(Ui.cardHeader(activity, R.drawable.ic_lte_actions, "Actions"));
 
-        btnFeatureOff = Ui.accent(activity, "Keep LTE on in Drive (FEATURE_OFF)",
+        btnScanPrimary = Ui.accent(activity, "Scan scooter", v -> scan());
+        btnScanPrimary.setMinHeight(Ui.dp(activity, 44));
+        btnScanPrimary.setMinimumHeight(Ui.dp(activity, 44));
+        actionCard.addView(btnScanPrimary, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        btnApplyFix = Ui.accent(activity, "Apply fix",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FEATURE_OFF));
-        btnFeatureOff.setMinHeight(Ui.dp(activity, 44));
-        btnFeatureOff.setMinimumHeight(Ui.dp(activity, 44));
-        actionCard.addView(btnFeatureOff, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        btnApplyFix.setMinHeight(Ui.dp(activity, 44));
+        btnApplyFix.setMinimumHeight(Ui.dp(activity, 44));
+        btnApplyFix.setVisibility(View.GONE);
+        actionCard.addView(btnApplyFix, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        actionCard.addView(Ui.space(activity, 8));
-
-        LinearLayout secondaryRow = Ui.row(activity);
-        btnRefresh = Ui.button(activity, "Refresh state", v -> refresh());
-        btnRefresh.setMinHeight(Ui.dp(activity, 44));
-        btnRefresh.setMinimumHeight(Ui.dp(activity, 44));
-        btnRestoreFalse = Ui.button(activity, "Restore stock (FALSE)",
+        secondaryRow = Ui.row(activity);
+        LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srp.topMargin = Ui.dp(activity, 8);
+        btnRescan = Ui.button(activity, "Scan again", v -> scan());
+        btnRescan.setMinHeight(Ui.dp(activity, 44));
+        btnRescan.setMinimumHeight(Ui.dp(activity, 44));
+        btnRestoreDefault = Ui.button(activity, "Restore default",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FALSE));
-        btnRestoreFalse.setMinHeight(Ui.dp(activity, 44));
-        btnRestoreFalse.setMinimumHeight(Ui.dp(activity, 44));
-        secondaryRow.addView(btnRefresh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btnRestoreDefault.setMinHeight(Ui.dp(activity, 44));
+        btnRestoreDefault.setMinimumHeight(Ui.dp(activity, 44));
+        secondaryRow.addView(btnRescan, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         secondaryRow.addView(hGap(8));
-        secondaryRow.addView(btnRestoreFalse, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        actionCard.addView(secondaryRow);
+        secondaryRow.addView(btnRestoreDefault, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        secondaryRow.setVisibility(View.GONE);
+        actionCard.addView(secondaryRow, srp);
 
         body.addView(actionCard);
         body.addView(Ui.space(activity, 12));
 
-        // 3. Output Card
+        // 3. Collapsible Technical Log Card
         LinearLayout logCard = Ui.card(activity);
-        console = Ui.text(activity, "No activity yet.", 11.5f, Ui.DIM);
-        Button clearLog = Ui.button(activity, "Clear", v -> {
-            console.setText("No activity yet.");
-            console.setTextColor(Ui.DIM);
-        });
-        clearLog.setMinWidth(Ui.dp(activity, 56));
-        clearLog.setMinimumWidth(Ui.dp(activity, 56));
-        logCard.addView(Ui.cardHeader(activity, R.drawable.ic_terminal, "Verification log", clearLog));
+        tvLogToggle = Ui.pin(activity, "Show", Ui.MUTED);
+        LinearLayout logHeader = Ui.cardHeader(activity, R.drawable.ic_terminal, "Technical log", tvLogToggle);
+        logHeader.setOnClickListener(v -> toggleLog());
+        logCard.addView(logHeader);
+
+        logBody = Ui.column(activity);
+        logBody.setVisibility(View.GONE);
+
+        console = Ui.text(activity, "No scan run yet.", 11.5f, Ui.DIM);
         console.setTypeface(Typeface.MONOSPACE);
         console.setLineSpacing(0, 1.25f);
         console.setTextIsSelectable(true);
         console.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
         console.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
-        console.setMinLines(4);
-        logCard.addView(console);
+        console.setMinLines(3);
+        logBody.addView(console);
+
+        Button clearLog = Ui.button(activity, "Clear", v -> {
+            console.setText("No scan run yet.");
+            console.setTextColor(Ui.DIM);
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = Ui.dp(activity, 8);
+        clearLog.setMinHeight(Ui.dp(activity, 40));
+        clearLog.setMinimumHeight(Ui.dp(activity, 40));
+        logBody.addView(clearLog, clp);
+
+        logCard.addView(logBody);
         body.addView(logCard);
 
-        updateButtonStates();
+        showIdleState();
     }
 
     @Override
@@ -168,24 +196,46 @@ public final class DriveLteTab implements Tab {
 
     @Override
     public void onShow() {
-        refresh();
+        if (busy) {
+            return;
+        }
+        if (!conn.ready()) {
+            showOffline();
+        } else if (!hasScanned || conn.rpc() != scannedRpc) {
+            showIdleState();
+        } else {
+            updateControls();
+        }
     }
 
     @Override
     public void onHide() {
     }
 
-    private void refresh() {
+    private void toggleLog() {
+        logExpanded = !logExpanded;
+        logBody.setVisibility(logExpanded ? View.VISIBLE : View.GONE);
+        tvLogToggle.setText(logExpanded ? "HIDE" : "SHOW");
+    }
+
+    private void scan() {
         if (busy) {
             return;
         }
-        if (!conn.ready()) {
+        final Rpc expectedRpc = conn.rpc();
+        if (expectedRpc == null) {
             showOffline();
             return;
         }
         setBusy(true);
-        appendLog("Inspecting som_service_config.json and connectivityservice prefs...");
+        setPin("Scanning", Ui.MUTED);
+        tvSummary.setText("Checking your scooter...");
+        tvSummary.setTextColor(Ui.MUTED);
+        appendLog("Scanning som_service_config.json and connectivityservice prefs...");
         conn.run(rpc -> {
+            if (rpc != expectedRpc) {
+                throw new IllegalStateException("Scooter connection changed.");
+            }
             String out = rpc.runScript("sola-drive-lte-check.sh", DriveLteConfig.inspectScript(), 15_000);
             return DriveLteConfig.parseInspectOutput(out);
         }, (state, err) -> {
@@ -194,16 +244,26 @@ public final class DriveLteTab implements Tab {
             }
             setBusy(false);
             if (err != null) {
+                hasScanned = false;
                 actionsPermitted = false;
-                updateButtonStates();
+                scannedRpc = null;
+                String msg = err.getMessage() == null ? "Scan failed." : err.getMessage();
                 setPin("ERROR", Ui.ERROR);
-                appendLog("ERROR: " + err.getMessage());
+                tvSummary.setText(msg);
+                tvSummary.setTextColor(Ui.ERROR);
+                appendLog("ERROR: " + msg);
+                updateControls();
                 return;
             }
+            hasScanned = true;
+            scannedRpc = expectedRpc;
             renderState(state);
             appendLog("Read [" + profileLabel(state) + "] " + state.configSource
                     + " -> " + state.driveModeLteDisable
-                    + " | SharedPrefs -> " + state.sharedPrefLteFlag);
+                    + " | Pref -> " + state.sharedPrefLteFlag
+                    + " | Band3=" + state.band3Action
+                    + " JioGain=" + state.jioGain
+                    + " CFUN0=" + state.activateCfunCloud);
         });
     }
 
@@ -214,11 +274,13 @@ public final class DriveLteTab implements Tab {
         final Rpc expectedRpc = conn.rpc();
         if (expectedRpc == null) {
             showOffline();
-            appendLog("ABORTED: Connect to scooter first.");
             return;
         }
         setBusy(true);
-        appendLog("Running pre-flight guard check before setting " + targetValue + "...");
+        setPin("Checking", Ui.MUTED);
+        tvSummary.setText("Running safety check...");
+        tvSummary.setTextColor(Ui.MUTED);
+        appendLog("Pre-flight guard check before setting " + targetValue + "...");
         conn.run(rpc -> {
             if (rpc != expectedRpc) {
                 throw new IllegalStateException("Scooter connection changed.");
@@ -232,20 +294,23 @@ public final class DriveLteTab implements Tab {
             setBusy(false);
             if (err != null) {
                 actionsPermitted = false;
-                updateButtonStates();
+                String msg = err.getMessage() == null ? "Safety check failed." : err.getMessage();
                 setPin("ERROR", Ui.ERROR);
-                appendLog("ERROR: " + err.getMessage());
+                tvSummary.setText(msg);
+                tvSummary.setTextColor(Ui.ERROR);
+                appendLog("ERROR: " + msg);
+                updateControls();
                 return;
             }
+            hasScanned = true;
+            scannedRpc = expectedRpc;
             renderState(state);
             if (state.immutable) {
-                appendLog("ABORTED: " + state.dataConfigPath
-                        + " is immutable (+i), likely protected by OpenDash. Manage LTE inside OpenDash or clear chattr -i first.");
+                appendLog("ABORTED: " + state.dataConfigPath + " is immutable (+i).");
                 return;
             }
             if (!state.keyEditable) {
-                appendLog("ABORTED: Drive_Mode_LTE_Disable is absent or duplicated in "
-                        + state.configSource + "; leaving config unmodified.");
+                appendLog("ABORTED: Drive_Mode_LTE_Disable is absent or duplicated.");
                 return;
             }
             if (state.hasBroadcastWarnings()) {
@@ -264,18 +329,15 @@ public final class DriveLteTab implements Tab {
             return;
         }
         StringBuilder msg = new StringBuilder();
-        msg.append("Broadcasting com.olaelectric.configUpdated triggers OTAConfigDataBroadcast, ")
-                .append("and one or more sibling settings differ from stock defaults:\n\n");
+        msg.append("Applying this change notifies MoveOS to reload config, and one or more related settings are non-default:\n\n");
         for (String warning : state.broadcastWarnings) {
             msg.append("• ").append(warning).append('\n');
         }
-        msg.append("\nTarget file: ").append(state.dataConfigPath)
-                .append("\nTarget value: ").append(targetValue)
-                .append("\nScooter · ").append(scooterTargetLabel())
-                .append("\n\nNo files have been modified yet. Override only if you accept those side effects.");
+        msg.append("\nScooter · ").append(scooterTargetLabel())
+                .append("\n\nNothing has been changed yet.");
 
         AlertDialog dialog = Ui.dialog(activity)
-                .setTitle("Broadcast safety warning")
+                .setTitle("Safety warning")
                 .setMessage(msg.toString())
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Override & Apply",
@@ -299,24 +361,26 @@ public final class DriveLteTab implements Tab {
         if (!isUiAlive()) {
             return;
         }
-        String actionTitle = DriveLteConfig.VALUE_FEATURE_OFF.equals(targetValue)
-                ? "Disable Drive-mode LTE cutoff?"
-                : "Restore stock Drive-mode LTE flag?";
+        boolean applyingFix = DriveLteConfig.VALUE_FEATURE_OFF.equals(targetValue);
+        boolean preventive = applyingFix && alreadyDefault;
+        String actionTitle = !applyingFix
+                ? "Restore default setting?"
+                : (preventive ? "Force LTE On?" : "Apply Drive-mode LTE fix?");
+        String detail = !applyingFix
+                ? "Restores the default Off setting (a 12 V dip can turn the cutoff back on)."
+                : (preventive
+                        ? "No issue is active right now. This locks the cutoff off (FEATURE_OFF) so a 12 V dip cannot turn it back on later."
+                        : "Turns off the Drive-mode LTE cutoff so cellular data stays on while riding, even after a 12 V dip.");
         String backupNote = state.backupExists
-                ? "Existing .bak backup will be preserved."
-                : "A .bak backup will be saved before editing.";
-        String msg = "Profile: " + profileLabel(state)
-                + "\nTarget: " + state.dataConfigPath
-                + "\n\nSets Drive_Mode_LTE_Disable to \"" + targetValue + "\", sends "
-                + DriveLteConfig.BROADCAST_ACTION + " to " + DriveLteConfig.CONNECTIVITY_PKG
-                + ", and reads back both JSON and SharedPreferences to verify.\n\n"
-                + backupNote + "\nScooter · " + scooterTargetLabel();
+                ? "Your existing backup is kept."
+                : "A backup will be saved first.";
+        String msg = detail + "\n\n" + backupNote + "\nScooter · " + scooterTargetLabel();
 
         AlertDialog dialog = Ui.dialog(activity)
                 .setTitle(actionTitle)
                 .setMessage(msg)
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Apply " + targetValue,
+                .setPositiveButton(!applyingFix ? "Restore" : (preventive ? "Force On" : "Apply fix"),
                         (d, w) -> executeApply(targetValue, state.profile, expectedRpc))
                 .create();
         if (!isUiAlive()) {
@@ -338,8 +402,12 @@ public final class DriveLteTab implements Tab {
             return;
         }
         setBusy(true);
-        appendLog("Applying Drive_Mode_LTE_Disable = \"" + targetValue + "\" ("
-                + profile.dataPath + ") and verifying read-back...");
+        setPin("Applying", Ui.MUTED);
+        tvSummary.setText(DriveLteConfig.VALUE_FEATURE_OFF.equals(targetValue)
+                ? "Applying fix and verifying..."
+                : "Restoring default and verifying...");
+        tvSummary.setTextColor(Ui.MUTED);
+        appendLog("Applying " + targetValue + " (" + profile.dataPath + ") and verifying read-back...");
         conn.run(rpc -> {
             if (rpc != expectedRpc) {
                 throw new IllegalStateException("Scooter connection changed.");
@@ -367,99 +435,133 @@ public final class DriveLteTab implements Tab {
             setBusy(false);
             if (err != null) {
                 actionsPermitted = false;
-                updateButtonStates();
+                String msg = err.getMessage() == null ? "Apply failed." : err.getMessage();
                 setPin("ERROR", Ui.ERROR);
-                appendLog("ERROR: " + err.getMessage());
+                tvSummary.setText(msg);
+                tvSummary.setTextColor(Ui.ERROR);
+                appendLog("ERROR: " + msg);
+                updateControls();
                 return;
             }
             DriveLteConfig.ApplyResult res = outcome.result;
             if (outcome.refreshed != null) {
+                hasScanned = true;
+                scannedRpc = expectedRpc;
                 renderState(outcome.refreshed);
             }
             if (!res.verified) {
                 if (!res.jsonValue.isEmpty()) {
-                    tvJsonVal.setText(res.jsonValue);
+                    tvJsonVal.setText(friendlyValue(res.jsonValue));
                     tvJsonVal.setTextColor(colorForValue(res.jsonValue));
                 }
                 if (!res.sharedPrefValue.isEmpty()) {
-                    tvPrefVal.setText(res.sharedPrefValue);
+                    tvPrefVal.setText(friendlyValue(res.sharedPrefValue));
                     tvPrefVal.setTextColor(colorForValue(res.sharedPrefValue));
                 }
                 if (outcome.refreshed == null) {
-                    if (res.errorMessage.contains("immutable (+i)") || res.errorMessage.contains("absent or duplicated")) {
+                    if (res.errorMessage.contains("immutable (+i)")
+                            || res.errorMessage.contains("absent or duplicated")) {
                         actionsPermitted = false;
                     }
-                    updateButtonStates();
                 }
                 setPin("FAILED", Ui.ERROR);
+                tvSummary.setText(res.errorMessage);
+                tvSummary.setTextColor(Ui.ERROR);
                 appendLog("ERROR: " + res.errorMessage);
+                updateControls();
                 return;
             }
             if (outcome.refreshed == null) {
-                tvJsonVal.setText(res.jsonValue);
-                tvJsonVal.setTextColor(colorForValue(res.jsonValue));
-                tvPrefVal.setText(res.sharedPrefValue);
-                tvPrefVal.setTextColor(colorForValue(res.sharedPrefValue));
-                if (DriveLteConfig.VALUE_FEATURE_OFF.equals(res.targetValue)) {
-                    setPin("FEATURE OFF", Ui.POSITIVE);
-                } else {
-                    setPin("FALSE (UNPROTECTED)", Ui.MUTED);
-                }
+                hasScanned = true;
+                scannedRpc = expectedRpc;
+                alreadyProtected = DriveLteConfig.VALUE_FEATURE_OFF.equals(res.targetValue);
+                alreadyDefault = DriveLteConfig.VALUE_FALSE.equals(res.targetValue);
                 actionsPermitted = true;
-                updateButtonStates();
+                tvJsonVal.setText(friendlyValue(res.jsonValue));
+                tvJsonVal.setTextColor(colorForValue(res.jsonValue));
+                tvPrefVal.setText(friendlyValue(res.sharedPrefValue));
+                tvPrefVal.setTextColor(colorForValue(res.sharedPrefValue));
+                if (alreadyProtected) {
+                    setPin("PROTECTED", Ui.POSITIVE);
+                    tvSummary.setText("No issue found — LTE cutoff is locked off, even after a 12 V dip.");
+                    tvSummary.setTextColor(Ui.POSITIVE);
+                } else {
+                    setPin("NO ISSUE", Ui.POSITIVE);
+                    tvSummary.setText("No issue found — LTE cutoff is off. Optional: tap Force LTE On so a 12 V dip can't turn it on later.");
+                    tvSummary.setTextColor(Ui.MUTED);
+                }
+                updateControls();
             }
             appendLog("VERIFIED: " + res.dataConfigPath + " -> \"" + res.jsonValue
-                    + "\" (JSON & SharedPrefs match) | Broadcast: " + res.broadcastOutput);
+                    + "\" | Broadcast: " + res.broadcastOutput);
             if (outcome.refreshError != null && !outcome.refreshError.trim().isEmpty()) {
-                appendLog("NOTE: Post-apply state refresh failed (" + outcome.refreshError + "), but verified read-back already succeeded.");
+                appendLog("NOTE: Post-apply refresh failed (" + outcome.refreshError + ").");
             }
         });
     }
 
     private void renderState(DriveLteConfig.InspectState state) {
-        tvJsonVal.setText(state.driveModeLteDisable);
+        tvJsonVal.setText(friendlyValue(state.driveModeLteDisable));
         tvJsonVal.setTextColor(colorForValue(state.driveModeLteDisable));
 
-        tvPrefVal.setText(state.sharedPrefLteFlag);
+        tvPrefVal.setText(friendlyValue(state.sharedPrefLteFlag));
         tvPrefVal.setTextColor(colorForValue(state.sharedPrefLteFlag));
 
+        alreadyProtected = state.isFeatureOffVerified();
+        alreadyDefault = DriveLteConfig.VALUE_FALSE.equals(state.driveModeLteDisable)
+                && DriveLteConfig.VALUE_FALSE.equals(state.sharedPrefLteFlag);
+        actionsPermitted = !state.immutable && state.keyEditable;
+
         if (state.immutable) {
-            setPin("IMMUTABLE", Ui.WARNING);
-        } else if (state.isFeatureOffVerified()) {
-            setPin("FEATURE OFF", Ui.POSITIVE);
+            setPin("LOCKED", Ui.WARNING);
+            tvSummary.setText("Config file is locked (likely by OpenDash). Manage LTE there instead.");
+            tvSummary.setTextColor(Ui.WARNING);
+        } else if (!state.keyEditable) {
+            setPin("UNSUPPORTED", Ui.WARNING);
+            tvSummary.setText("This LTE setting was not found or is duplicated on this scooter.");
+            tvSummary.setTextColor(Ui.WARNING);
+        } else if (alreadyProtected) {
+            setPin("PROTECTED", Ui.POSITIVE);
+            tvSummary.setText("No issue found — LTE cutoff is locked off, even after a 12 V dip.");
+            tvSummary.setTextColor(Ui.POSITIVE);
         } else if ("TRUE".equals(state.driveModeLteDisable) || "TRUE".equals(state.sharedPrefLteFlag)) {
-            setPin("LTE CUTOFF ON", Ui.WARNING);
-        } else if (DriveLteConfig.VALUE_FALSE.equals(state.driveModeLteDisable)) {
-            setPin("FALSE (UNPROTECTED)", Ui.MUTED);
+            setPin("ISSUE FOUND", Ui.WARNING);
+            tvSummary.setText("Drive-mode LTE cutoff is ON. Tap Apply fix to turn it off.");
+            tvSummary.setTextColor(Ui.WARNING);
+        } else if (alreadyDefault) {
+            setPin("NO ISSUE", Ui.POSITIVE);
+            tvSummary.setText("No issue found — LTE cutoff is off. Optional: tap Force LTE On so a 12 V dip can't turn it on later.");
+            tvSummary.setTextColor(Ui.MUTED);
         } else {
             setPin("CHECK", Ui.MUTED);
+            tvSummary.setText("Settings don't match. Tap Apply fix to lock the cutoff off.");
+            tvSummary.setTextColor(Ui.MUTED);
         }
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("Profile: ").append(profileLabel(state))
-                .append("\nSource: ").append(state.configSource)
-                .append(state.dataExists ? " (writable copy)" : " (factory fallback)")
-                .append(state.backupExists ? " · .bak saved" : " · no .bak yet");
-        if (state.immutable) {
-            sb.append("\nLocked: immutable (+i) flag set on ").append(state.dataConfigPath).append('.');
+        if (state.hasBroadcastWarnings()) {
+            tvSummary.setText(tvSummary.getText()
+                    + "\nNote: non-default system flags detected; you'll see a warning before applying.");
+            tvSummary.setTextColor(Ui.WARNING);
         }
-        if (!state.keyEditable) {
-            sb.append("\nNote: Drive_Mode_LTE_Disable is absent or duplicated; editing disabled.");
+
+        btnApplyFix.setText(alreadyDefault ? "Force LTE On" : "Apply fix");
+        updateControls();
+    }
+
+    private String friendlyValue(String raw) {
+        if (DriveLteConfig.VALUE_FEATURE_OFF.equals(raw)) {
+            return "Locked off";
         }
-        sb.append("\nGuards: Band3=").append(state.band3Action)
-                .append(" | JioGain=").append(state.jioGain)
-                .append(" | CloudCFUN0=").append(state.activateCfunCloud);
-        if (state.hasBroadcastWarnings() || state.immutable || !state.keyEditable) {
-            if (state.hasBroadcastWarnings()) {
-                sb.append("\nWarning: non-default sibling value(s); confirmation will prompt before broadcasting.");
-            }
-            tvGuardsNote.setTextColor(Ui.WARNING);
-        } else {
-            tvGuardsNote.setTextColor(Ui.MUTED);
+        if (DriveLteConfig.VALUE_FALSE.equals(raw)) {
+            return "Off (default)";
         }
-        tvGuardsNote.setText(sb.toString());
-        actionsPermitted = !state.immutable && state.keyEditable;
-        updateButtonStates();
+        if ("TRUE".equals(raw)) {
+            return "Cutoff ON";
+        }
+        if (raw == null || raw.isEmpty()) {
+            return Ui.DASH;
+        }
+        return raw;
     }
 
     private String profileLabel(DriveLteConfig.InspectState state) {
@@ -467,16 +569,40 @@ public final class DriveLteTab implements Tab {
         return state.serviceVersion.isEmpty() ? base : base + " (svc " + state.serviceVersion + ")";
     }
 
-    private void showOffline() {
+    private void showIdleState() {
+        hasScanned = false;
         actionsPermitted = false;
-        updateButtonStates();
+        alreadyProtected = false;
+        alreadyDefault = false;
+        scannedRpc = null;
+        if (!conn.ready()) {
+            showOffline();
+            return;
+        }
+        setPin("READY", Ui.MUTED);
+        tvJsonVal.setText(Ui.DASH);
+        tvJsonVal.setTextColor(Ui.MUTED);
+        tvPrefVal.setText(Ui.DASH);
+        tvPrefVal.setTextColor(Ui.MUTED);
+        tvSummary.setText("Tap Scan scooter to check if the Drive-mode LTE cutoff is active.");
+        tvSummary.setTextColor(Ui.MUTED);
+        updateControls();
+    }
+
+    private void showOffline() {
+        hasScanned = false;
+        actionsPermitted = false;
+        alreadyProtected = false;
+        alreadyDefault = false;
+        scannedRpc = null;
         setPin("OFFLINE", Ui.DIM);
         tvJsonVal.setText(Ui.DASH);
         tvJsonVal.setTextColor(Ui.MUTED);
         tvPrefVal.setText(Ui.DASH);
         tvPrefVal.setTextColor(Ui.MUTED);
-        tvGuardsNote.setText("Connect to scooter to inspect som_service_config.json and broadcast guards.");
-        tvGuardsNote.setTextColor(Ui.MUTED);
+        tvSummary.setText("Connect to scooter to scan.");
+        tvSummary.setTextColor(Ui.MUTED);
+        updateControls();
     }
 
     private void showOfflineIfNeeded() {
@@ -504,18 +630,42 @@ public final class DriveLteTab implements Tab {
     private void setBusy(boolean active) {
         this.busy = active;
         busyBar.setVisibility(active ? View.VISIBLE : View.GONE);
-        updateButtonStates();
+        updateControls();
     }
 
-    private void updateButtonStates() {
-        boolean refreshEnabled = !busy;
-        boolean actionsEnabled = !busy && conn.ready() && actionsPermitted;
-        btnRefresh.setEnabled(refreshEnabled);
-        btnRefresh.setAlpha(refreshEnabled ? 1f : 0.5f);
-        btnFeatureOff.setEnabled(actionsEnabled);
-        btnFeatureOff.setAlpha(actionsEnabled ? 1f : 0.4f);
-        btnRestoreFalse.setEnabled(actionsEnabled);
-        btnRestoreFalse.setAlpha(actionsEnabled ? 1f : 0.4f);
+    private void updateControls() {
+        boolean connected = conn.ready();
+        boolean showApply = hasScanned && connected && actionsPermitted && !alreadyProtected;
+        boolean showSecondary = hasScanned && connected;
+
+        btnScanPrimary.setVisibility(showSecondary ? View.GONE : View.VISIBLE);
+        btnScanPrimary.setEnabled(!busy && connected);
+        btnScanPrimary.setAlpha(!busy && connected ? 1f : 0.4f);
+
+        btnApplyFix.setVisibility(showApply ? View.VISIBLE : View.GONE);
+        btnApplyFix.setEnabled(!busy && showApply);
+        btnApplyFix.setAlpha(!busy && showApply ? 1f : 0.4f);
+        if (alreadyDefault) {
+            btnApplyFix.setBackground(Ui.round(activity, Ui.SURFACE_MID, 10, 0));
+            btnApplyFix.setTextColor(Ui.TEXT);
+        } else {
+            btnApplyFix.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
+            btnApplyFix.setTextColor(Ui.ACCENT_TEXT);
+        }
+
+        LinearLayout.LayoutParams srp = (LinearLayout.LayoutParams) secondaryRow.getLayoutParams();
+        if (srp != null) {
+            srp.topMargin = showApply ? Ui.dp(activity, 8) : 0;
+            secondaryRow.setLayoutParams(srp);
+        }
+        secondaryRow.setVisibility(showSecondary ? View.VISIBLE : View.GONE);
+        btnRescan.setEnabled(!busy && connected);
+        btnRescan.setAlpha(!busy && connected ? 1f : 0.4f);
+
+        boolean restoreEnabled = !busy && connected && actionsPermitted && !alreadyDefault;
+        btnRestoreDefault.setVisibility(actionsPermitted ? View.VISIBLE : View.GONE);
+        btnRestoreDefault.setEnabled(restoreEnabled);
+        btnRestoreDefault.setAlpha(restoreEnabled ? 1f : 0.4f);
     }
 
     private String scooterTargetLabel() {
@@ -529,7 +679,8 @@ public final class DriveLteTab implements Tab {
 
     private View hGap(int dp) {
         View v = new View(activity);
-        v.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, dp), android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                Ui.dp(activity, dp), 1));
         return v;
     }
 
@@ -539,7 +690,7 @@ public final class DriveLteTab implements Tab {
         }
         String entry = "[" + tsFmt.format(new Date()) + "] " + msg.trim();
         String prev = console.getText().toString();
-        if (prev.startsWith("No activity yet.")) {
+        if (prev.startsWith("No scan run yet.")) {
             console.setText(entry);
         } else {
             String combined = prev + "\n" + entry;

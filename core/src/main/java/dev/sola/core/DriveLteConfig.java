@@ -194,7 +194,8 @@ public final class DriveLteConfig {
      */
     public static String inspectScript() {
         return "#!/system/bin/sh\n"
-                + "trap 'rm -f " + SCRIPT_CHECK + "' EXIT\n"
+                + "ERR_TMP=/data/local/tmp/sola-drive-lte-check.err\n"
+                + "trap 'rm -f " + SCRIPT_CHECK + " \"$ERR_TMP\"' EXIT\n"
                 + "echo '===UID==='\n"
                 + "id -u 2>&1\n"
                 + "echo '===PKG==='\n"
@@ -218,35 +219,36 @@ public final class DriveLteConfig {
                 + "fi\n"
                 + "echo '===SRC==='\n"
                 + "if [ -f \"$DATA_CFG\" ]; then\n"
-                + "  CAT_OUT=$(cat \"$DATA_CFG\" 2>&1)\n"
-                + "  if [ $? -eq 0 ]; then\n"
+                + "  if cat \"$DATA_CFG\" >/dev/null 2>\"$ERR_TMP\"; then\n"
                 + "    echo 'DATA'\n"
-                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "    cat \"$DATA_CFG\"\n"
+                + "    echo ''\n"
                 + "  else\n"
                 + "    echo 'READ_ERROR'\n"
                 + "    echo \"$DATA_CFG\"\n"
-                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "    cat \"$ERR_TMP\"\n"
                 + "  fi\n"
                 + "elif [ -f \"$VENDOR_CFG\" ]; then\n"
-                + "  CAT_OUT=$(cat \"$VENDOR_CFG\" 2>&1)\n"
-                + "  if [ $? -eq 0 ]; then\n"
+                + "  if cat \"$VENDOR_CFG\" >/dev/null 2>\"$ERR_TMP\"; then\n"
                 + "    echo 'VENDOR'\n"
-                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "    cat \"$VENDOR_CFG\"\n"
+                + "    echo ''\n"
                 + "  else\n"
                 + "    echo 'READ_ERROR'\n"
                 + "    echo \"$VENDOR_CFG\"\n"
-                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "    cat \"$ERR_TMP\"\n"
                 + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING'\n"
                 + "fi\n"
                 + "echo '===PREF==='\n"
                 + "if [ -f " + SHARED_PREF_PATH + " ]; then\n"
-                + "  PREF_OUT=$(cat " + SHARED_PREF_PATH + " 2>&1)\n"
-                + "  if [ $? -eq 0 ]; then\n"
-                + "    printf '%s\\n' \"$PREF_OUT\"\n"
+                + "  if cat " + SHARED_PREF_PATH + " >/dev/null 2>\"$ERR_TMP\"; then\n"
+                + "    cat " + SHARED_PREF_PATH + "\n"
+                + "    echo ''\n"
                 + "  else\n"
-                + "    printf 'PREF_READ_ERROR:%s\\n' \"$PREF_OUT\"\n"
+                + "    printf 'PREF_READ_ERROR:'\n"
+                + "    cat \"$ERR_TMP\"\n"
                 + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING_PREF'\n"
@@ -270,7 +272,8 @@ public final class DriveLteConfig {
         }
         return "#!/system/bin/sh\n"
                 + "TMP_CFG=''\n"
-                + "trap 'rm -f " + SCRIPT_APPLY + " \"$TMP_CFG\"' EXIT\n"
+                + "ERR_TMP=/data/local/tmp/sola-drive-lte-apply.err\n"
+                + "trap 'rm -f " + SCRIPT_APPLY + " \"$TMP_CFG\" \"$ERR_TMP\"' EXIT\n"
                 + "if [ \"$(id -u 2>/dev/null)\" != '0' ]; then\n"
                 + "  echo 'ERR_STEP=not_root'\n"
                 + "  exit 0\n"
@@ -364,19 +367,21 @@ public final class DriveLteConfig {
                 + "echo '===VERIFY_PATH==='\n"
                 + "echo \"$DATA_CFG\"\n"
                 + "echo '===VERIFY_JSON==='\n"
-                + "VERIFY_JSON_OUT=$(cat \"$DATA_CFG\" 2>&1)\n"
-                + "if [ $? -eq 0 ]; then\n"
-                + "  printf '%s\\n' \"$VERIFY_JSON_OUT\"\n"
+                + "if cat \"$DATA_CFG\" >/dev/null 2>\"$ERR_TMP\"; then\n"
+                + "  cat \"$DATA_CFG\"\n"
+                + "  echo ''\n"
                 + "else\n"
-                + "  printf 'JSON_READ_ERROR:%s\\n' \"$VERIFY_JSON_OUT\"\n"
+                + "  printf 'JSON_READ_ERROR:'\n"
+                + "  cat \"$ERR_TMP\"\n"
                 + "fi\n"
                 + "echo '===VERIFY_PREF==='\n"
                 + "if [ -f " + SHARED_PREF_PATH + " ]; then\n"
-                + "  VERIFY_PREF_OUT=$(cat " + SHARED_PREF_PATH + " 2>&1)\n"
-                + "  if [ $? -eq 0 ]; then\n"
-                + "    printf '%s\\n' \"$VERIFY_PREF_OUT\"\n"
+                + "  if cat " + SHARED_PREF_PATH + " >/dev/null 2>\"$ERR_TMP\"; then\n"
+                + "    cat " + SHARED_PREF_PATH + "\n"
+                + "    echo ''\n"
                 + "  else\n"
-                + "    printf 'PREF_READ_ERROR:%s\\n' \"$VERIFY_PREF_OUT\"\n"
+                + "    printf 'PREF_READ_ERROR:'\n"
+                + "    cat \"$ERR_TMP\"\n"
                 + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING_PREF'\n"
@@ -486,7 +491,20 @@ public final class DriveLteConfig {
         }
 
         String configSource = "DATA".equals(srcTag) ? dataCfgPath : vendorCfgPath;
-        Map<String, Object> root = Json.object(jsonRaw);
+        if (jsonRaw.startsWith("\uFEFF")) {
+            jsonRaw = jsonRaw.substring(1).trim();
+        }
+        if (jsonRaw.isEmpty()) {
+            throw new IllegalStateException("Empty config payload from " + configSource + " (tag=" + srcTag + ").");
+        }
+        Map<String, Object> root;
+        try {
+            root = Json.object(jsonRaw);
+        } catch (RuntimeException e) {
+            String preview = jsonRaw.length() > 80 ? jsonRaw.substring(0, 80) + "..." : jsonRaw;
+            throw new IllegalStateException(
+                    "Invalid JSON in " + configSource + " (" + e.getMessage() + "): " + preview, e);
+        }
         Object connRaw = root.get("connectivity_service");
         if (!(connRaw instanceof Map)) {
             throw new IllegalStateException(

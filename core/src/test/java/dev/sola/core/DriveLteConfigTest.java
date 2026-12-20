@@ -287,6 +287,33 @@ public final class DriveLteConfigTest {
         assertFalse(inspect.contains("-d /data/vendor/ola/config"));
         assertTrue(inspect.contains("READ_ERROR"));
         assertTrue(inspect.contains("PREF_READ_ERROR:"));
+        assertFalse(inspect.contains("$(cat "));
+        assertFalse(inspect.contains("printf '%s\\n' \"$CAT_OUT\""));
+        assertFalse(gen1.contains("$(cat "));
+        assertFalse(gen1.contains("printf '%s\\n' \"$VERIFY_JSON_OUT\""));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void parseInspectReportsEmptyConfigPayloadClearly() {
+        String raw = inspectPayload(
+                "GEN1_GEN2",
+                "5.0.1",
+                DriveLteConfig.GEN1_DATA_CFG_PATH,
+                DriveLteConfig.GEN1_VENDOR_CFG_PATH,
+                "0",
+                "package:com.olaelectric.connectivityservice",
+                true,
+                false,
+                "",
+                "DATA",
+                "",
+                prefXml("TRUE"));
+        try {
+            DriveLteConfig.parseInspectOutput(raw);
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage().contains("Empty config payload"));
+            throw e;
+        }
     }
 
     @Test(expected = IllegalStateException.class)
