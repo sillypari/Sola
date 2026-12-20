@@ -42,6 +42,7 @@ public final class DeveloperTab implements Tab {
 
         Ui.RouteGroup service = deck.home.group("Service actions");
         tool(service, "Vehicle operation mode", R.drawable.ic_vehicle_wrench).attach(new ModeTab(activity, conn));
+        tool(service, "Drive-mode LTE fix", R.drawable.ev_mobiledata_badge_24).attach(new DriveLteTab(activity, conn));
         tool(service, "ADB authorization & terminal", R.drawable.ic_usb_port).attach(new AdbTab(activity, conn));
         tool(service, "VIN, reset & backup", R.drawable.ic_service_chip).attach(new ResetTab(activity, conn, bus));
 
