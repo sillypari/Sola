@@ -264,8 +264,14 @@ public final class DriveLteConfigTest {
         assertTrue(gen1.contains(DriveLteConfig.GEN1_DATA_CFG_PATH));
         assertFalse(gen1.contains(DriveLteConfig.GEN3_DATA_CFG_PATH));
         assertTrue(gen1.contains("toybox sed -i"));
+        assertTrue(gen1.contains("KEY_COUNT=${KEY_COUNT:-0}"));
+        assertFalse(gen1.contains("grep -c '\"Drive_Mode_LTE_Disable\"' \"$DATA_CFG\" 2>/dev/null || echo 0"));
+        assertTrue(gen1.contains("ERR_STEP=sed_no_match"));
+        assertTrue(gen1.contains("restorecon \"$DATA_CFG\""));
+        assertTrue(gen1.contains("sync"));
         assertTrue(gen1.contains("stat -c '%a'"));
         assertTrue(gen1.contains("chmod \"$ORIG_MODE\""));
+        assertTrue(gen1.contains("*i*) echo 'ERR_STEP=immutable_config'"));
         assertFalse(gen1.contains("chattr +i"));
         assertFalse(gen1.contains("chattr -i"));
 
@@ -275,5 +281,63 @@ public final class DriveLteConfigTest {
         assertTrue(gen3.contains(DriveLteConfig.GEN3_VENDOR_CFG_PATH));
         assertTrue(gen3.contains("\"FALSE\""));
         assertFalse(gen3.contains("chattr +i"));
+
+        String inspect = DriveLteConfig.inspectScript();
+        assertTrue(inspect.contains("if [ \"$PROFILE\" != 'GEN3' ] && [ ! -f " + DriveLteConfig.GEN1_DATA_CFG_PATH + " ]; then"));
+        assertFalse(inspect.contains("-d /data/vendor/ola/config"));
+        assertTrue(inspect.contains("READ_ERROR"));
+        assertTrue(inspect.contains("PREF_READ_ERROR:"));
+    }
+
+    @Test(expected = IllegalStateException.class)
+    public void parseInspectSurfacesCatReadErrorsCleanly() {
+        String raw = inspectPayload(
+                "GEN1_GEN2",
+                "5.0.1",
+                DriveLteConfig.GEN1_DATA_CFG_PATH,
+                DriveLteConfig.GEN1_VENDOR_CFG_PATH,
+                "0",
+                "package:com.olaelectric.connectivityservice",
+                true,
+                false,
+                "",
+                "READ_ERROR",
+                DriveLteConfig.GEN1_DATA_CFG_PATH + "\ncat: Permission denied",
+                "MISSING_PREF");
+        try {
+            DriveLteConfig.parseInspectOutput(raw);
+        } catch (IllegalStateException e) {
+            assertTrue(e.getMessage().contains("Failed to read " + DriveLteConfig.GEN1_DATA_CFG_PATH));
+            assertTrue(e.getMessage().contains("Permission denied"));
+            throw e;
+        }
+    }
+
+    @Test
+    public void parseApplySurfacesSedNoMatchAndHalfAppliedBroadcastErrors() {
+        DriveLteConfig.ApplyResult noMatch = DriveLteConfig.parseApplyOutput(
+                "ERR_STEP=sed_no_match\n",
+                DriveLteConfig.VALUE_FEATURE_OFF,
+                DriveLteConfig.GenerationProfile.GEN1_GEN2);
+        assertFalse(noMatch.verified);
+        assertTrue(noMatch.errorMessage.contains("could not be replaced cleanly"));
+
+        String halfApplied = "===BCAST===\n"
+                + "Error running broadcast\n"
+                + "BCAST_RC=1\n"
+                + "===VERIFY_PATH===\n"
+                + DriveLteConfig.GEN1_DATA_CFG_PATH + "\n"
+                + "===VERIFY_JSON===\n"
+                + DEFAULT_JSON.replace("\"TRUE\"", "\"FEATURE_OFF\"") + "\n"
+                + "===VERIFY_PREF===\n"
+                + prefXml("TRUE") + "\n"
+                + "===END===\n";
+        DriveLteConfig.ApplyResult bcastFail = DriveLteConfig.parseApplyOutput(
+                halfApplied, DriveLteConfig.VALUE_FEATURE_OFF, DriveLteConfig.GenerationProfile.GEN1_GEN2);
+        assertFalse(bcastFail.verified);
+        assertEquals("FEATURE_OFF", bcastFail.jsonValue);
+        assertEquals("TRUE", bcastFail.sharedPrefValue);
+        assertTrue(bcastFail.errorMessage.contains("already updated to \"FEATURE_OFF\""));
+        assertTrue(bcastFail.errorMessage.contains("SharedPreferences"));
     }
 }

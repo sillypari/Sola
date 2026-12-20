@@ -1,9 +1,11 @@
 package dev.sola;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -14,6 +16,7 @@ import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
 
+import dev.sola.core.Addr;
 import dev.sola.core.DriveLteConfig;
 import dev.sola.core.Rpc;
 
@@ -40,7 +43,23 @@ public final class DriveLteTab implements Tab {
     private final TextView console;
 
     private volatile boolean busy;
+    private boolean actionsPermitted;
     private final SimpleDateFormat tsFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
+
+    private static final class ApplyOutcome {
+        final DriveLteConfig.ApplyResult result;
+        final DriveLteConfig.InspectState refreshed;
+        final String refreshError;
+
+        ApplyOutcome(
+                DriveLteConfig.ApplyResult result,
+                DriveLteConfig.InspectState refreshed,
+                String refreshError) {
+            this.result = result;
+            this.refreshed = refreshed;
+            this.refreshError = refreshError;
+        }
+    }
 
     public DriveLteTab(Activity activity, Conn conn) {
         this.activity = activity;
@@ -98,17 +117,23 @@ public final class DriveLteTab implements Tab {
 
         btnFeatureOff = Ui.accent(activity, "Keep LTE on in Drive (FEATURE_OFF)",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FEATURE_OFF));
-        actionCard.addView(btnFeatureOff, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
+        btnFeatureOff.setMinHeight(Ui.dp(activity, 44));
+        btnFeatureOff.setMinimumHeight(Ui.dp(activity, 44));
+        actionCard.addView(btnFeatureOff, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         actionCard.addView(Ui.space(activity, 8));
 
         LinearLayout secondaryRow = Ui.row(activity);
         btnRefresh = Ui.button(activity, "Refresh state", v -> refresh());
+        btnRefresh.setMinHeight(Ui.dp(activity, 44));
+        btnRefresh.setMinimumHeight(Ui.dp(activity, 44));
         btnRestoreFalse = Ui.button(activity, "Restore stock (FALSE)",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FALSE));
-        secondaryRow.addView(btnRefresh, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        btnRestoreFalse.setMinHeight(Ui.dp(activity, 44));
+        btnRestoreFalse.setMinimumHeight(Ui.dp(activity, 44));
+        secondaryRow.addView(btnRefresh, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         secondaryRow.addView(hGap(8));
-        secondaryRow.addView(btnRestoreFalse, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        secondaryRow.addView(btnRestoreFalse, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         actionCard.addView(secondaryRow);
 
         body.addView(actionCard);
@@ -116,13 +141,14 @@ public final class DriveLteTab implements Tab {
 
         // 3. Output Card
         LinearLayout logCard = Ui.card(activity);
-        TextView clearLog = Ui.pin(activity, "Clear", Ui.MUTED);
-        logCard.addView(Ui.cardHeader(activity, R.drawable.ic_terminal, "Verification log", clearLog));
         console = Ui.text(activity, "No activity yet.", 11.5f, Ui.DIM);
-        clearLog.setOnClickListener(v -> {
+        Button clearLog = Ui.button(activity, "Clear", v -> {
             console.setText("No activity yet.");
             console.setTextColor(Ui.DIM);
         });
+        clearLog.setMinWidth(Ui.dp(activity, 56));
+        clearLog.setMinimumWidth(Ui.dp(activity, 56));
+        logCard.addView(Ui.cardHeader(activity, R.drawable.ic_terminal, "Verification log", clearLog));
         console.setTypeface(Typeface.MONOSPACE);
         console.setLineSpacing(0, 1.25f);
         console.setTextIsSelectable(true);
@@ -131,6 +157,8 @@ public final class DriveLteTab implements Tab {
         console.setMinLines(4);
         logCard.addView(console);
         body.addView(logCard);
+
+        updateButtonStates();
     }
 
     @Override
@@ -161,8 +189,13 @@ public final class DriveLteTab implements Tab {
             String out = rpc.runScript("sola-drive-lte-check.sh", DriveLteConfig.inspectScript(), 15_000);
             return DriveLteConfig.parseInspectOutput(out);
         }, (state, err) -> {
+            if (!isUiAlive()) {
+                return;
+            }
             setBusy(false);
             if (err != null) {
+                actionsPermitted = false;
+                updateButtonStates();
                 setPin("ERROR", Ui.ERROR);
                 appendLog("ERROR: " + err.getMessage());
                 return;
@@ -180,6 +213,7 @@ public final class DriveLteTab implements Tab {
         }
         final Rpc expectedRpc = conn.rpc();
         if (expectedRpc == null) {
+            showOffline();
             appendLog("ABORTED: Connect to scooter first.");
             return;
         }
@@ -192,8 +226,13 @@ public final class DriveLteTab implements Tab {
             String out = rpc.runScript("sola-drive-lte-check.sh", DriveLteConfig.inspectScript(), 15_000);
             return DriveLteConfig.parseInspectOutput(out);
         }, (state, err) -> {
+            if (!isUiAlive()) {
+                return;
+            }
             setBusy(false);
             if (err != null) {
+                actionsPermitted = false;
+                updateButtonStates();
                 setPin("ERROR", Ui.ERROR);
                 appendLog("ERROR: " + err.getMessage());
                 return;
@@ -221,6 +260,9 @@ public final class DriveLteTab implements Tab {
             DriveLteConfig.InspectState state,
             String targetValue,
             Rpc expectedRpc) {
+        if (!isUiAlive()) {
+            return;
+        }
         StringBuilder msg = new StringBuilder();
         msg.append("Broadcasting com.olaelectric.configUpdated triggers OTAConfigDataBroadcast, ")
                 .append("and one or more sibling settings differ from stock defaults:\n\n");
@@ -229,22 +271,34 @@ public final class DriveLteTab implements Tab {
         }
         msg.append("\nTarget file: ").append(state.dataConfigPath)
                 .append("\nTarget value: ").append(targetValue)
-                .append("\nScooter · ").append(conn.target())
+                .append("\nScooter · ").append(scooterTargetLabel())
                 .append("\n\nNo files have been modified yet. Override only if you accept those side effects.");
 
-        Ui.dialog(activity)
+        AlertDialog dialog = Ui.dialog(activity)
                 .setTitle("Broadcast safety warning")
                 .setMessage(msg.toString())
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Override & Apply",
                         (d, w) -> executeApply(targetValue, state.profile, expectedRpc))
-                .show();
+                .create();
+        if (!isUiAlive()) {
+            return;
+        }
+        dialog.show();
+        Button overrideBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (overrideBtn != null) {
+            overrideBtn.setTextColor(Ui.ERROR);
+            overrideBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        }
     }
 
     private void showConfirmDialog(
             DriveLteConfig.InspectState state,
             String targetValue,
             Rpc expectedRpc) {
+        if (!isUiAlive()) {
+            return;
+        }
         String actionTitle = DriveLteConfig.VALUE_FEATURE_OFF.equals(targetValue)
                 ? "Disable Drive-mode LTE cutoff?"
                 : "Restore stock Drive-mode LTE flag?";
@@ -256,22 +310,30 @@ public final class DriveLteTab implements Tab {
                 + "\n\nSets Drive_Mode_LTE_Disable to \"" + targetValue + "\", sends "
                 + DriveLteConfig.BROADCAST_ACTION + " to " + DriveLteConfig.CONNECTIVITY_PKG
                 + ", and reads back both JSON and SharedPreferences to verify.\n\n"
-                + backupNote + "\nScooter · " + conn.target();
+                + backupNote + "\nScooter · " + scooterTargetLabel();
 
-        Ui.dialog(activity)
+        AlertDialog dialog = Ui.dialog(activity)
                 .setTitle(actionTitle)
                 .setMessage(msg)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Apply " + targetValue,
                         (d, w) -> executeApply(targetValue, state.profile, expectedRpc))
-                .show();
+                .create();
+        if (!isUiAlive()) {
+            return;
+        }
+        dialog.show();
     }
 
     private void executeApply(
             String targetValue,
             DriveLteConfig.GenerationProfile profile,
             Rpc expectedRpc) {
+        if (!isUiAlive()) {
+            return;
+        }
         if (conn.rpc() != expectedRpc) {
+            showOfflineIfNeeded();
             Toast.makeText(activity, "Scooter connection changed.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -287,31 +349,70 @@ public final class DriveLteTab implements Tab {
             DriveLteConfig.ApplyResult res =
                     DriveLteConfig.parseApplyOutput(applyOut, targetValue, profile);
             DriveLteConfig.InspectState refreshed = null;
+            String refreshError = null;
             if (res.verified) {
-                String checkOut = rpc.runScript(
-                        "sola-drive-lte-check.sh", DriveLteConfig.inspectScript(), 15_000);
-                refreshed = DriveLteConfig.parseInspectOutput(checkOut);
+                try {
+                    String checkOut = rpc.runScript(
+                            "sola-drive-lte-check.sh", DriveLteConfig.inspectScript(), 15_000);
+                    refreshed = DriveLteConfig.parseInspectOutput(checkOut);
+                } catch (Exception refreshEx) {
+                    refreshError = refreshEx.getMessage();
+                }
             }
-            return new Object[]{res, refreshed};
-        }, (bundle, err) -> {
+            return new ApplyOutcome(res, refreshed, refreshError);
+        }, (outcome, err) -> {
+            if (!isUiAlive()) {
+                return;
+            }
             setBusy(false);
             if (err != null) {
+                actionsPermitted = false;
+                updateButtonStates();
                 setPin("ERROR", Ui.ERROR);
                 appendLog("ERROR: " + err.getMessage());
                 return;
             }
-            DriveLteConfig.ApplyResult res = (DriveLteConfig.ApplyResult) bundle[0];
-            DriveLteConfig.InspectState refreshed = (DriveLteConfig.InspectState) bundle[1];
-            if (refreshed != null) {
-                renderState(refreshed);
+            DriveLteConfig.ApplyResult res = outcome.result;
+            if (outcome.refreshed != null) {
+                renderState(outcome.refreshed);
             }
             if (!res.verified) {
+                if (!res.jsonValue.isEmpty()) {
+                    tvJsonVal.setText(res.jsonValue);
+                    tvJsonVal.setTextColor(colorForValue(res.jsonValue));
+                }
+                if (!res.sharedPrefValue.isEmpty()) {
+                    tvPrefVal.setText(res.sharedPrefValue);
+                    tvPrefVal.setTextColor(colorForValue(res.sharedPrefValue));
+                }
+                if (outcome.refreshed == null) {
+                    if (res.errorMessage.contains("immutable (+i)") || res.errorMessage.contains("absent or duplicated")) {
+                        actionsPermitted = false;
+                    }
+                    updateButtonStates();
+                }
                 setPin("FAILED", Ui.ERROR);
                 appendLog("ERROR: " + res.errorMessage);
                 return;
             }
+            if (outcome.refreshed == null) {
+                tvJsonVal.setText(res.jsonValue);
+                tvJsonVal.setTextColor(colorForValue(res.jsonValue));
+                tvPrefVal.setText(res.sharedPrefValue);
+                tvPrefVal.setTextColor(colorForValue(res.sharedPrefValue));
+                if (DriveLteConfig.VALUE_FEATURE_OFF.equals(res.targetValue)) {
+                    setPin("FEATURE OFF", Ui.POSITIVE);
+                } else {
+                    setPin("FALSE (UNPROTECTED)", Ui.MUTED);
+                }
+                actionsPermitted = true;
+                updateButtonStates();
+            }
             appendLog("VERIFIED: " + res.dataConfigPath + " -> \"" + res.jsonValue
                     + "\" (JSON & SharedPrefs match) | Broadcast: " + res.broadcastOutput);
+            if (outcome.refreshError != null && !outcome.refreshError.trim().isEmpty()) {
+                appendLog("NOTE: Post-apply state refresh failed (" + outcome.refreshError + "), but verified read-back already succeeded.");
+            }
         });
     }
 
@@ -357,6 +458,8 @@ public final class DriveLteTab implements Tab {
             tvGuardsNote.setTextColor(Ui.MUTED);
         }
         tvGuardsNote.setText(sb.toString());
+        actionsPermitted = !state.immutable && state.keyEditable;
+        updateButtonStates();
     }
 
     private String profileLabel(DriveLteConfig.InspectState state) {
@@ -365,6 +468,8 @@ public final class DriveLteTab implements Tab {
     }
 
     private void showOffline() {
+        actionsPermitted = false;
+        updateButtonStates();
         setPin("OFFLINE", Ui.DIM);
         tvJsonVal.setText(Ui.DASH);
         tvJsonVal.setTextColor(Ui.MUTED);
@@ -372,6 +477,12 @@ public final class DriveLteTab implements Tab {
         tvPrefVal.setTextColor(Ui.MUTED);
         tvGuardsNote.setText("Connect to scooter to inspect som_service_config.json and broadcast guards.");
         tvGuardsNote.setTextColor(Ui.MUTED);
+    }
+
+    private void showOfflineIfNeeded() {
+        if (!conn.ready()) {
+            showOffline();
+        }
     }
 
     private int colorForValue(String value) {
@@ -385,21 +496,35 @@ public final class DriveLteTab implements Tab {
     }
 
     private void setPin(String text, int color) {
-        tvPin.setText(text);
+        tvPin.setText(text == null ? "" : text.toUpperCase(Locale.US));
         tvPin.setTextColor(color);
-        tvPin.setBackground(Ui.round(activity, Ui.alpha(color, 0x22), 12, 0));
+        tvPin.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
     }
 
     private void setBusy(boolean active) {
         this.busy = active;
         busyBar.setVisibility(active ? View.VISIBLE : View.GONE);
-        btnRefresh.setEnabled(!active);
-        btnFeatureOff.setEnabled(!active);
-        btnRestoreFalse.setEnabled(!active);
-        float alpha = active ? 0.5f : 1f;
-        btnRefresh.setAlpha(alpha);
-        btnFeatureOff.setAlpha(alpha);
-        btnRestoreFalse.setAlpha(alpha);
+        updateButtonStates();
+    }
+
+    private void updateButtonStates() {
+        boolean refreshEnabled = !busy;
+        boolean actionsEnabled = !busy && conn.ready() && actionsPermitted;
+        btnRefresh.setEnabled(refreshEnabled);
+        btnRefresh.setAlpha(refreshEnabled ? 1f : 0.5f);
+        btnFeatureOff.setEnabled(actionsEnabled);
+        btnFeatureOff.setAlpha(actionsEnabled ? 1f : 0.4f);
+        btnRestoreFalse.setEnabled(actionsEnabled);
+        btnRestoreFalse.setAlpha(actionsEnabled ? 1f : 0.4f);
+    }
+
+    private String scooterTargetLabel() {
+        Addr.Target target = conn.target();
+        return target == null ? "connected scooter" : target.toString();
+    }
+
+    private boolean isUiAlive() {
+        return !activity.isFinishing() && !activity.isDestroyed();
     }
 
     private View hGap(int dp) {

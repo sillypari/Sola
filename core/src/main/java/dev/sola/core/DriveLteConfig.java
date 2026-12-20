@@ -218,17 +218,36 @@ public final class DriveLteConfig {
                 + "fi\n"
                 + "echo '===SRC==='\n"
                 + "if [ -f \"$DATA_CFG\" ]; then\n"
-                + "  echo 'DATA'\n"
-                + "  cat \"$DATA_CFG\" 2>&1\n"
+                + "  CAT_OUT=$(cat \"$DATA_CFG\" 2>&1)\n"
+                + "  if [ $? -eq 0 ]; then\n"
+                + "    echo 'DATA'\n"
+                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "  else\n"
+                + "    echo 'READ_ERROR'\n"
+                + "    echo \"$DATA_CFG\"\n"
+                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "  fi\n"
                 + "elif [ -f \"$VENDOR_CFG\" ]; then\n"
-                + "  echo 'VENDOR'\n"
-                + "  cat \"$VENDOR_CFG\" 2>&1\n"
+                + "  CAT_OUT=$(cat \"$VENDOR_CFG\" 2>&1)\n"
+                + "  if [ $? -eq 0 ]; then\n"
+                + "    echo 'VENDOR'\n"
+                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "  else\n"
+                + "    echo 'READ_ERROR'\n"
+                + "    echo \"$VENDOR_CFG\"\n"
+                + "    printf '%s\\n' \"$CAT_OUT\"\n"
+                + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING'\n"
                 + "fi\n"
                 + "echo '===PREF==='\n"
                 + "if [ -f " + SHARED_PREF_PATH + " ]; then\n"
-                + "  cat " + SHARED_PREF_PATH + " 2>&1\n"
+                + "  PREF_OUT=$(cat " + SHARED_PREF_PATH + " 2>&1)\n"
+                + "  if [ $? -eq 0 ]; then\n"
+                + "    printf '%s\\n' \"$PREF_OUT\"\n"
+                + "  else\n"
+                + "    printf 'PREF_READ_ERROR:%s\\n' \"$PREF_OUT\"\n"
+                + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING_PREF'\n"
                 + "fi\n"
@@ -277,9 +296,20 @@ public final class DriveLteConfig {
                 + "elif command -v lsattr >/dev/null 2>&1; then\n"
                 + "  ATTR_OUT=$(lsattr \"$DATA_CFG\" 2>/dev/null)\n"
                 + "fi\n"
-                + "ATTR_FLAGS=${ATTR_OUT%% *}\n"
-                + "case \"$ATTR_FLAGS\" in\n"
-                + "  *-*i*) echo 'ERR_STEP=immutable_config'; exit 0 ;;\n"
+                + "case \"$ATTR_OUT\" in\n"
+                + "  *\"$DATA_CFG\"*)\n"
+                + "    ATTR_FLAGS=${ATTR_OUT%% *}\n"
+                + "    case \"$ATTR_FLAGS\" in\n"
+                + "      *[!aAcCdDeijsStTu-]*|'') ;;\n"
+                + "      *)\n"
+                + "        if [ \"${#ATTR_FLAGS}\" -ge 6 ]; then\n"
+                + "          case \"$ATTR_FLAGS\" in\n"
+                + "            *i*) echo 'ERR_STEP=immutable_config'; exit 0 ;;\n"
+                + "          esac\n"
+                + "        fi\n"
+                + "        ;;\n"
+                + "    esac\n"
+                + "    ;;\n"
                 + "esac\n"
                 + "ORIG_MODE=''\n"
                 + "ORIG_OWNER=''\n"
@@ -297,7 +327,8 @@ public final class DriveLteConfig {
                 + "if [ ! -f \"${DATA_CFG}.bak\" ]; then\n"
                 + "  cp -p \"$DATA_CFG\" \"${DATA_CFG}.bak\" 2>&1 || cp \"$DATA_CFG\" \"${DATA_CFG}.bak\" 2>&1 || { echo 'ERR_STEP=backup_failed'; exit 0; }\n"
                 + "fi\n"
-                + "KEY_COUNT=$(grep -c '\"Drive_Mode_LTE_Disable\"' \"$DATA_CFG\" 2>/dev/null || echo 0)\n"
+                + "KEY_COUNT=$(grep -c '\"Drive_Mode_LTE_Disable\"' \"$DATA_CFG\" 2>/dev/null)\n"
+                + "KEY_COUNT=${KEY_COUNT:-0}\n"
                 + "if [ \"$KEY_COUNT\" != '1' ]; then\n"
                 + "  echo \"ERR_STEP=missing_or_ambiguous_key ($KEY_COUNT)\"\n"
                 + "  exit 0\n"
@@ -310,12 +341,18 @@ public final class DriveLteConfig {
                 + "  sed -i 's/\\(\"Drive_Mode_LTE_Disable\"[[:space:]]*:[[:space:]]*\\)\"[^\"]*\"/\\1\""
                 + targetValue + "\"/g' \"$TMP_CFG\" 2>&1 || { echo 'ERR_STEP=sed_replace_failed'; exit 0; }\n"
                 + "fi\n"
+                + "if ! grep -Eq '\"Drive_Mode_LTE_Disable\"[[:space:]]*:[[:space:]]*\"" + targetValue + "\"' \"$TMP_CFG\"; then\n"
+                + "  echo 'ERR_STEP=sed_no_match'\n"
+                + "  exit 0\n"
+                + "fi\n"
                 + "chmod \"$ORIG_MODE\" \"$TMP_CFG\" 2>&1 || chmod 644 \"$TMP_CFG\" 2>&1 || { echo 'ERR_STEP=chmod_failed'; exit 0; }\n"
                 + "case \"$ORIG_OWNER\" in\n"
                 + "  [0-9]*:[0-9]*) chown \"$ORIG_OWNER\" \"$TMP_CFG\" 2>/dev/null || true ;;\n"
                 + "esac\n"
                 + "mv \"$TMP_CFG\" \"$DATA_CFG\" 2>&1 || { echo 'ERR_STEP=atomic_swap_failed'; exit 0; }\n"
                 + "TMP_CFG=''\n"
+                + "restorecon \"$DATA_CFG\" 2>/dev/null || true\n"
+                + "sync 2>/dev/null || true\n"
                 + "if ! pidof " + CONNECTIVITY_PKG + " >/dev/null 2>&1; then\n"
                 + "  am startservice -n " + CONNECTIVITY_PKG + "/.SystemSettings >/dev/null 2>&1\n"
                 + "  sleep 1\n"
@@ -327,10 +364,20 @@ public final class DriveLteConfig {
                 + "echo '===VERIFY_PATH==='\n"
                 + "echo \"$DATA_CFG\"\n"
                 + "echo '===VERIFY_JSON==='\n"
-                + "cat \"$DATA_CFG\" 2>&1\n"
+                + "VERIFY_JSON_OUT=$(cat \"$DATA_CFG\" 2>&1)\n"
+                + "if [ $? -eq 0 ]; then\n"
+                + "  printf '%s\\n' \"$VERIFY_JSON_OUT\"\n"
+                + "else\n"
+                + "  printf 'JSON_READ_ERROR:%s\\n' \"$VERIFY_JSON_OUT\"\n"
+                + "fi\n"
                 + "echo '===VERIFY_PREF==='\n"
                 + "if [ -f " + SHARED_PREF_PATH + " ]; then\n"
-                + "  cat " + SHARED_PREF_PATH + " 2>&1\n"
+                + "  VERIFY_PREF_OUT=$(cat " + SHARED_PREF_PATH + " 2>&1)\n"
+                + "  if [ $? -eq 0 ]; then\n"
+                + "    printf '%s\\n' \"$VERIFY_PREF_OUT\"\n"
+                + "  else\n"
+                + "    printf 'PREF_READ_ERROR:%s\\n' \"$VERIFY_PREF_OUT\"\n"
+                + "  fi\n"
                 + "else\n"
                 + "  echo 'MISSING_PREF'\n"
                 + "fi\n"
@@ -362,8 +409,10 @@ public final class DriveLteConfig {
                 + "    if [ \"$SVC_MAJOR\" -ge 7 ] 2>/dev/null; then PROFILE=GEN3; fi\n"
                 + "    ;;\n"
                 + "esac\n"
-                + "if [ -f " + GEN3_DATA_CFG_PATH + " ] || [ -f " + GEN3_VENDOR_CFG_PATH + " ] || [ -d /data/vendor/ola/config ]; then\n"
-                + "  PROFILE=GEN3\n"
+                + "if [ \"$PROFILE\" != 'GEN3' ] && [ ! -f " + GEN1_DATA_CFG_PATH + " ]; then\n"
+                + "  if [ -f " + GEN3_DATA_CFG_PATH + " ] || [ -f " + GEN3_VENDOR_CFG_PATH + " ]; then\n"
+                + "    PROFILE=GEN3\n"
+                + "  fi\n"
                 + "fi\n"
                 + "if [ \"$PROFILE\" = 'GEN3' ]; then\n"
                 + "  DATA_CFG=" + GEN3_DATA_CFG_PATH + "\n"
@@ -424,6 +473,13 @@ public final class DriveLteConfig {
         String srcTag = nl >= 0 ? srcSection.substring(0, nl).trim() : srcSection.trim();
         String jsonRaw = nl >= 0 ? srcSection.substring(nl + 1).trim() : "";
 
+        if ("READ_ERROR".equals(srcTag)) {
+            int secondNl = jsonRaw.indexOf('\n');
+            String errPath = secondNl >= 0 ? jsonRaw.substring(0, secondNl).trim() : dataCfgPath;
+            String errDetail = secondNl >= 0 ? jsonRaw.substring(secondNl + 1).trim() : jsonRaw;
+            throw new IllegalStateException(
+                    "Failed to read " + errPath + (errDetail.isEmpty() ? "" : ": " + errDetail));
+        }
         if ("MISSING".equals(srcTag)) {
             throw new IllegalStateException(
                     "Neither " + dataCfgPath + " nor " + vendorCfgPath + " exists on this scooter.");
@@ -513,6 +569,10 @@ public final class DriveLteConfig {
             return ApplyResult.failed(targetValue, defaultPath, "", "", "",
                     "Drive_Mode_LTE_Disable was absent or duplicated in som_service_config.json; left untouched for safety.");
         }
+        if (output.contains("ERR_STEP=sed_no_match")) {
+            return ApplyResult.failed(targetValue, defaultPath, "", "", "",
+                    "Drive_Mode_LTE_Disable could not be replaced cleanly (value may not be a JSON string); left original config untouched.");
+        }
         if (output.contains("ERR_STEP=")) {
             return ApplyResult.failed(targetValue, defaultPath, "", "", "",
                     "Config update script stopped: " + output.trim());
@@ -526,35 +586,66 @@ public final class DriveLteConfig {
         String jsonRaw = nonNull(extractSection(output, "===VERIFY_JSON===", "===VERIFY_PREF===")).trim();
         String prefRaw = nonNull(extractSection(output, "===VERIFY_PREF===", "===END===")).trim();
 
-        if (!bcastSection.contains("BCAST_RC=0")) {
-            return ApplyResult.failed(targetValue, verifyPath, "", "", bcastSection,
-                    "Failed to send " + BROADCAST_ACTION + " broadcast.");
-        }
-
-        String readBackJson;
-        try {
-            Map<String, Object> root = Json.object(jsonRaw);
-            Object connRaw = root.get("connectivity_service");
-            if (!(connRaw instanceof Map)) {
-                return ApplyResult.failed(targetValue, verifyPath, "<missing section>", "", bcastSection,
-                        "Read-back JSON is missing connectivity_service.");
+        String readBackJson = "";
+        String jsonReadError = null;
+        if (jsonRaw.startsWith("JSON_READ_ERROR:")) {
+            readBackJson = "<read error>";
+            jsonReadError = jsonRaw.substring("JSON_READ_ERROR:".length()).trim();
+        } else if (!jsonRaw.isEmpty()) {
+            try {
+                Map<String, Object> root = Json.object(jsonRaw);
+                Object connRaw = root.get("connectivity_service");
+                if (!(connRaw instanceof Map)) {
+                    readBackJson = "<missing section>";
+                    jsonReadError = "Read-back JSON is missing connectivity_service.";
+                } else {
+                    Map<String, Object> conn = Json.cast(connRaw);
+                    if (!conn.containsKey(KEY_DRIVE_LTE)) {
+                        readBackJson = "<missing key>";
+                        jsonReadError = "Read-back JSON is missing connectivity_service." + KEY_DRIVE_LTE + ".";
+                    } else {
+                        readBackJson = String.valueOf(conn.get(KEY_DRIVE_LTE));
+                    }
+                }
+            } catch (RuntimeException e) {
+                readBackJson = "<parse error>";
+                jsonReadError = "Failed to parse read-back JSON: " + e.getMessage();
             }
-            Map<String, Object> conn = Json.cast(connRaw);
-            if (!conn.containsKey(KEY_DRIVE_LTE)) {
-                return ApplyResult.failed(targetValue, verifyPath, "<missing key>", "", bcastSection,
-                        "Read-back JSON is missing connectivity_service." + KEY_DRIVE_LTE + ".");
-            }
-            readBackJson = String.valueOf(conn.get(KEY_DRIVE_LTE));
-        } catch (RuntimeException e) {
-            return ApplyResult.failed(targetValue, verifyPath, "<parse error>", "", bcastSection,
-                    "Failed to parse read-back JSON: " + e.getMessage());
         }
 
         String readBackPref = parseSharedPrefLteFlag(prefRaw);
-        if (!targetValue.equals(readBackJson) || !targetValue.equals(readBackPref)) {
+        boolean jsonAlreadyUpdated = targetValue.equals(readBackJson);
+
+        if (!bcastSection.contains("BCAST_RC=0")) {
+            StringBuilder err = new StringBuilder();
+            err.append("Failed to send ").append(BROADCAST_ACTION).append(" broadcast.");
+            if (jsonAlreadyUpdated) {
+                err.append(" Note: ").append(verifyPath).append(" was already updated to \"")
+                        .append(targetValue).append("\" while SharedPreferences (")
+                        .append(KEY_PREF_LTE).append(") was not updated (\"").append(readBackPref).append("\").");
+            } else if (jsonReadError != null) {
+                err.append(" (Also failed reading back JSON: ").append(jsonReadError).append(')');
+            }
+            return ApplyResult.failed(
+                    targetValue, verifyPath, readBackJson, readBackPref, bcastSection, err.toString());
+        }
+
+        if (jsonReadError != null) {
             return ApplyResult.failed(targetValue, verifyPath, readBackJson, readBackPref, bcastSection,
-                    "Verification mismatch on " + verifyPath + ": JSON=\"" + readBackJson
-                            + "\", SharedPrefs=\"" + readBackPref + "\" (expected \"" + targetValue + "\").");
+                    jsonRaw.startsWith("JSON_READ_ERROR:")
+                            ? "Failed to read back " + verifyPath + ": " + jsonReadError
+                            : jsonReadError);
+        }
+
+        if (!targetValue.equals(readBackJson) || !targetValue.equals(readBackPref)) {
+            String message = jsonAlreadyUpdated
+                    ? "Verification mismatch on " + verifyPath + ": JSON was already updated to \""
+                            + readBackJson + "\", while SharedPreferences (" + KEY_PREF_LTE
+                            + ") was not updated (still \"" + readBackPref + "\", expected \"" + targetValue + "\")."
+                    : "Verification mismatch on " + verifyPath + ": JSON=\"" + readBackJson
+                            + "\", SharedPrefs=\"" + readBackPref + "\" (expected \"" + targetValue + "\").";
+            return ApplyResult.failed(
+                    targetValue, verifyPath, readBackJson, readBackPref, bcastSection, message);
         }
 
         return ApplyResult.verified(
@@ -568,6 +659,10 @@ public final class DriveLteConfig {
         String trimmed = xmlRaw.trim();
         if ("MISSING_PREF".equals(trimmed)) {
             return "<missing file>";
+        }
+        if (trimmed.startsWith("PREF_READ_ERROR:")) {
+            String err = trimmed.substring("PREF_READ_ERROR:".length()).trim();
+            return err.isEmpty() ? "<read error>" : "<read error: " + err + ">";
         }
         if (!trimmed.contains("<map")) {
             return "<unexpected pref output>";
