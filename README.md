@@ -194,7 +194,7 @@ Unlike generic OBD tools that drop frames under load, Sola's engine is built for
 ### Prerequisites
 * Android Studio Ladybug or newer
 * Android SDK 36 (`compileSdk = 36`, `targetSdk = 34`, `minSdk = 26`)
-* JDK 17+
+* JDK 21+
 
 ### Build APK
 Clone the repository and build the standard debug or release APK:
