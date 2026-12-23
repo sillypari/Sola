@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:CF61EBC6CB | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import org.junit.Rule;
@@ -12,8 +21,10 @@ import java.util.List;
 import java.util.Locale;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
+// SOLA-PROV:CF61EBC6CB | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
 public class CanDumpAnalyzerTest {
 
     @Rule public final TemporaryFolder temporary = new TemporaryFolder();
@@ -93,10 +104,90 @@ public class CanDumpAnalyzerTest {
         assertTrue(session.apparentPackResistanceMilliOhm > 90.0);
     }
 
+    @Test
+    public void autoClassifiesAChargingCaptureEvenWhenItsProfileSaysRide() throws Exception {
+        Dbc dbc = Dbc.parse(database());
+        Faults faults = Faults.parse("{\"faults\":[]}");
+        File dump = temporary.newFile("ride_recorded_while_charging.log");
+        List<String> lines = new ArrayList<>();
+        lines.add("# CAN Recording Session");
+        lines.add("# Profile: Ride log");
+        lines.add("# Intended session: Automatic");
+        double time = 1_700_000_000.0;
+        for (int second = 0; second < 42; second++) {
+            lines.add(frame(time + 0.001, 0x213, new byte[]{1, 0, 0, 0, 0, 0, 0, 0}));
+            lines.add(frame(time + 0.002, 0x62D, new byte[]{1, 0, 0, 0, 0, 0, 0, 0}));
+            lines.add(frame(time + 0.003, 0x150, words(58_000, 0, 0, 0)));
+            lines.add(frame(time + 0.004, 0x140, words(3_100, 0, 0, 0))); // +10 A
+            time += 1.0;
+        }
+        Files.write(dump.toPath(), lines, StandardCharsets.UTF_8);
+
+        CanDumpAnalyzer.Session session = CanDumpAnalyzer.analyze(dump, dbc, faults, null);
+
+        assertEquals("Ride log", session.profile);
+        assertEquals("Automatic", session.intendedSession);
+        assertTrue(session.hasChargingEvidence());
+        assertFalse(session.chargingIntentMismatch());
+        assertEquals("Charging", session.sessionKind());
+        assertTrue(session.prefersChargingReport());
+        assertTrue(session.chargeInputWh > 5.0);
+        assertTrue(session.peakChargeKw > 0.5);
+        assertTrue(session.averageChargeKw() > 0.5);
+    }
+
+    @Test
+    public void preservesAChargingIntentAndReportsMissingEvidence() throws Exception {
+        Dbc dbc = Dbc.parse(database());
+        Faults faults = Faults.parse("{\"faults\":[]}");
+        File dump = temporary.newFile("charge_without_activity.log");
+        Files.write(dump.toPath(), java.util.Arrays.asList(
+                "# CAN Recording Session",
+                "# Profile: Ride log",
+                "# Intended session: Charging",
+                frame(1_700_000_000.0, 0x150, words(58_000, 0, 0, 0))), StandardCharsets.UTF_8);
+
+        CanDumpAnalyzer.Session session = CanDumpAnalyzer.analyze(dump, dbc, faults, null);
+
+        assertEquals("Charging", session.sessionKind());
+        assertTrue(session.prefersChargingReport());
+        assertTrue(session.chargingIntentMismatch());
+    }
+
+    @Test
+    public void recognizesLegacyRideFilterChargeFromStationaryInputAndRisingSoc() throws Exception {
+        Dbc dbc = Dbc.parse(database());
+        Faults faults = Faults.parse("{\"faults\":[]}");
+        File dump = temporary.newFile("legacy_ride_charge.log");
+        List<String> lines = new ArrayList<>();
+        lines.add("# CAN Recording Session");
+        lines.add("# Profile: Ride log");
+        double time = 1_700_000_000.0;
+        for (int second = 0; second < 42; second++) {
+            int socHundredths = 2_000 + second * 3; // 20.00% to 21.23%
+            lines.add(frame(time + 0.001, 0x120, words(socHundredths, 0, 0, 0)));
+            lines.add(frame(time + 0.002, 0x150, words(58_000, 0, 0, 0)));
+            lines.add(frame(time + 0.003, 0x140, words(3_100, 0, 0, 0)));
+            time += 1.0;
+        }
+        Files.write(dump.toPath(), lines, StandardCharsets.UTF_8);
+
+        CanDumpAnalyzer.Session session = CanDumpAnalyzer.analyze(dump, dbc, faults, null);
+
+        assertEquals("Charging", session.sessionKind());
+        assertTrue(session.chargeInferredFromFlow);
+        assertTrue(session.hasChargingEvidence());
+        assertTrue(session.chargeInputWh > 5.0);
+    }
+
     private static String database() {
         return "{\"messages\":["
+                + message(0x120, "BMS_SOC", signal("Pack_SOC_00", 0, 16, 0.01, 0.0)) + ","
                 + message(0x140, "BMS_Current", signal("Battery_Current_00", 0, 16, 0.1, -300.0)) + ","
                 + message(0x150, "BMS_Voltage", signal("Bus_Voltage_00", 0, 16, 0.001, 0.0)) + ","
+                + message(0x213, "Charger_Status", signal("Charger_Status_Signal", 0, 1, 1.0, 0.0)) + ","
+                + message(0x62D, "Charger_Plug", signal("Charger_Plugged_In", 0, 1, 1.0, 0.0)
+                        + "," + signal("Charger_Connected", 1, 1, 1.0, 0.0)) + ","
                 + cellMessage(0x1A5, 1, 4) + ","
                 + cellMessage(0x1A6, 5, 4) + ","
                 + cellMessage(0x1A9, 9, 4) + ","

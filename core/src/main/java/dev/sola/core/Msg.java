@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:9FB6441C39 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 /**
@@ -6,6 +15,7 @@ package dev.sola.core;
  */
 public final class Msg {
 
+    // SOLA-PROV:9FB6441C39 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private Msg() {
     }
 
@@ -42,6 +52,11 @@ public final class Msg {
     /** {@code ConfigType{string type = 1}} */
     public static byte[] configType(String type) {
         return new Proto.Writer().string(1, type).toByteArray();
+    }
+
+    /** {@code Vin{string vin_number = 1}} */
+    public static byte[] vin(String vinNumber) {
+        return new Proto.Writer().string(1, vinNumber).toByteArray();
     }
 
     /**

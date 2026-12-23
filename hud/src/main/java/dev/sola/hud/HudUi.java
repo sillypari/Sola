@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:2C48BA52F9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.content.Context;
@@ -18,6 +27,7 @@ import android.widget.TextView;
  */
 public final class HudUi {
 
+    // SOLA-PROV:2C48BA52F9 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public static final int BG = 0xFF111318;
     public static final int SURFACE = 0xFF1B1D22;
     public static final int SURFACE_HIGH = 0xFF25272E;

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:F09B9028C0 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.BufferedReader;
@@ -63,6 +72,7 @@ public final class CanDumpAnalyzer {
         public final double rpm;
         public final double odoKm;
         public final double packC;
+        // SOLA-PROV:F09B9028C0 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
         public final double mcuC;
         public final double motorC;
         public final double inclinationDeg;
@@ -80,6 +90,9 @@ public final class CanDumpAnalyzer {
         public final double cellSpreadMv;
         public final double[] cells;
         public final boolean cellsSynchronized;
+        public final boolean[] balancing;
+        public final boolean charging;
+        public final boolean plugged;
         public final String driveMode;
         public final int activeFaults;
         public final String[] faultLabels;
@@ -111,6 +124,9 @@ public final class CanDumpAnalyzer {
             this.cellSpreadMv = finite(s.cellSpreadV()) ? s.cellSpreadV() * 1000.0 : Double.NaN;
             this.cells = s.cells.clone();
             this.cellsSynchronized = cellsSynchronized;
+            this.balancing = s.balancing.clone();
+            this.charging = s.charging == 1;
+            this.plugged = s.plugged == 1;
             this.driveMode = s.driveMode == null ? "" : s.driveMode;
             this.activeFaults = s.activeFaults == null ? 0 : s.activeFaults.size();
             if (s.activeFaults == null || s.activeFaults.isEmpty()) {
@@ -148,7 +164,9 @@ public final class CanDumpAnalyzer {
     public static final class Session {
         public final String sourceName;
         public final long sourceBytes;
+        // SOLA-PROV:F09B9028C0 | Sola proprietary code; reuse requires written permission (see LICENSE).
         public String profile = "Imported recording";
+        public String intendedSession = "Automatic";
         public long frames;
         public long knownFrames;
         public long invalidLines;
@@ -166,6 +184,8 @@ public final class CanDumpAnalyzer {
         public double dischargeAh;
         public double regenAh;
         public double chargeInputAh;
+        public long chargeInputMs;
+        public boolean chargeInferredFromFlow;
         public double brakeRegenWh;
         public double coastRegenWh;
         public int energySamples;
@@ -178,6 +198,8 @@ public final class CanDumpAnalyzer {
         public double peakRpm = Double.NaN;
         public double peakDischargeKw = Double.NaN;
         public double peakRegenKw = Double.NaN;
+        public double peakChargeKw = Double.NaN;
+        public double peakChargeA = Double.NaN;
         public double minPackV = Double.NaN;
         public double maxPackV = Double.NaN;
         public double minPackA = Double.NaN;
@@ -202,6 +224,7 @@ public final class CanDumpAnalyzer {
         public int rearBrakePresses;
         public long brakeHeldMs;
         public long brakeRegenMs;
+        // SOLA-PROV:F09B9028C0 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
         public int maxMcuDeration;
         public int maxMotorDeration;
         public long deratingMs;
@@ -276,6 +299,7 @@ public final class CanDumpAnalyzer {
             return energyUsedWh > 1.0 ? regenWh * 100.0 / energyUsedWh : Double.NaN;
         }
 
+        // SOLA-PROV:F09B9028C0 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
         public double averageMovingSpeedKph() {
             return movingMs > 0 ? distanceKm / (movingMs / 3_600_000.0) : Double.NaN;
         }
@@ -289,9 +313,37 @@ public final class CanDumpAnalyzer {
         }
 
         public String sessionKind() {
-            if (chargeInputWh > 5.0 && distanceKm < 0.2) return "Charging";
-            if (distanceKm > 0.2 || movingMs > 30_000L) return "Ride";
+            boolean charging = hasChargingEvidence();
+            boolean ride = hasRideEvidence();
+            if (charging && ride) return "Mixed";
+            if (charging || (intendedCharging() && !ride)) return "Charging";
+            if (ride) return "Ride";
             return "Stationary capture";
+        }
+
+        public boolean intendedCharging() {
+            return "Charging".equalsIgnoreCase(intendedSession);
+        }
+
+        public boolean hasChargingEvidence() {
+            return chargeInputWh > 5.0 && chargeInputMs >= 5_000L;
+        }
+
+        public boolean hasRideEvidence() {
+            return distanceKm > 0.2 || movingMs > 30_000L;
+        }
+
+        /** The explicit switch wins; otherwise only a charging-only capture opens as charging. */
+        public boolean prefersChargingReport() {
+            return intendedCharging() || "Charging".equals(sessionKind());
+        }
+
+        public boolean chargingIntentMismatch() {
+            return intendedCharging() && !hasChargingEvidence();
+        }
+
+        public double averageChargeKw() {
+            return chargeInputMs > 0L ? chargeInputWh * 3_600.0 / chargeInputMs : Double.NaN;
         }
 
         /** Full-window projection is intentionally unavailable for narrow SOC slices. */
@@ -350,6 +402,8 @@ public final class CanDumpAnalyzer {
                 if (line.startsWith("#")) {
                     if (line.startsWith("# Profile:")) {
                         out.profile = line.substring("# Profile:".length()).trim();
+                    } else if (line.startsWith("# Intended session:")) {
+                        out.intendedSession = line.substring("# Intended session:".length()).trim();
                     }
                     continue;
                 }
@@ -518,6 +572,11 @@ public final class CanDumpAnalyzer {
         private double regenLimitKw = Double.NaN;
         private double dcdcSum;
         private int dcdcSamples;
+        private double stationaryInputWh;
+        private double stationaryInputAh;
+        private long stationaryInputMs;
+        private double stationaryInputPeakKw = Double.NaN;
+        private double stationaryInputPeakA = Double.NaN;
 
         RawStatistics(Dbc dbc, Session out) {
             this.dbc = dbc;
@@ -605,8 +664,19 @@ public final class CanDumpAnalyzer {
             if (!finite(currentA) || !finite(busV)) return;
 
             double powerW = currentA * busV;
-            if (powerW < 0.0) out.peakDischargeKw = max(out.peakDischargeKw, -powerW / 1000.0);
-            else out.peakRegenKw = max(out.peakRegenKw, powerW / 1000.0);
+            boolean stationary = !finite(lastSpeed) || lastSpeed < 1.0;
+            boolean chargeFlow = powerW > 0.0 && (charging || plugged) && stationary;
+            if (powerW < 0.0) {
+                out.peakDischargeKw = max(out.peakDischargeKw, -powerW / 1000.0);
+            } else if (chargeFlow) {
+                out.peakChargeKw = max(out.peakChargeKw, powerW / 1000.0);
+                out.peakChargeA = max(out.peakChargeA, currentA);
+            } else if (stationary) {
+                stationaryInputPeakKw = max(stationaryInputPeakKw, powerW / 1000.0);
+                stationaryInputPeakA = max(stationaryInputPeakA, currentA);
+            } else {
+                out.peakRegenKw = max(out.peakRegenKw, powerW / 1000.0);
+            }
 
             if (finite(lastPowerW) && lastPowerAt >= 0L) {
                 long dt = at - lastPowerAt;
@@ -621,9 +691,14 @@ public final class CanDumpAnalyzer {
                         out.energyUsedWh += wh;
                         out.dischargeAh += ah;
                         mode.dischargeWh += wh;
-                    } else if ((charging || plugged) && (!finite(lastSpeed) || lastSpeed < 1.0)) {
+                    } else if ((charging || plugged) && stationary) {
                         out.chargeInputWh += wh;
                         out.chargeInputAh += ah;
+                        out.chargeInputMs += dt;
+                    } else if (stationary) {
+                        stationaryInputWh += wh;
+                        stationaryInputAh += ah;
+                        stationaryInputMs += dt;
                     } else {
                         out.regenWh += wh;
                         out.regenAh += ah;
@@ -808,6 +883,24 @@ public final class CanDumpAnalyzer {
 
         void finish() {
             if (dcdcSamples > 0) out.averageDcdcV = dcdcSum / dcdcSamples;
+            boolean inferredCharge = out.chargeInputWh <= 5.0
+                    && stationaryInputWh > 5.0
+                    && stationaryInputMs >= 10_000L
+                    && finite(out.socChange()) && out.socChange() >= 0.2
+                    && !out.hasRideEvidence();
+            if (out.chargeInputMs > 0L || inferredCharge) {
+                out.chargeInputWh += stationaryInputWh;
+                out.chargeInputAh += stationaryInputAh;
+                out.chargeInputMs += stationaryInputMs;
+                out.peakChargeKw = max(out.peakChargeKw, stationaryInputPeakKw);
+                out.peakChargeA = max(out.peakChargeA, stationaryInputPeakA);
+                out.chargeInferredFromFlow = inferredCharge;
+            } else {
+                out.regenWh += stationaryInputWh;
+                out.regenAh += stationaryInputAh;
+                out.coastRegenWh += stationaryInputWh;
+                out.peakRegenKw = max(out.peakRegenKw, stationaryInputPeakKw);
+            }
         }
     }
 

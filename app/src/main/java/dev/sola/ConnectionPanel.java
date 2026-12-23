@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:FA02AA5689 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.AlertDialog;
@@ -33,8 +42,12 @@ final class ConnectionPanel {
     private View connect;
     private View discover;
     private Button disconnect;
+    // SOLA-PROV:FA02AA5689 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private Button cancel;
     private LinearLayout primaryActions;
+    private LinearLayout technicalDetails;
+    private TextView technicalValue;
+    private ImageView technicalChevron;
     private ProgressBar progress;
     private volatile int scanToken;
     private boolean scanning;
@@ -49,12 +62,12 @@ final class ConnectionPanel {
     void show() {
         if (dialog != null && dialog.isShowing()) return;
         ScrollView scroll = new ScrollView(activity);
-        LinearLayout body = Ui.card(activity, 20);
+        LinearLayout body = Ui.card(activity, 16);
         scroll.addView(body);
         LinearLayout header = Ui.row(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.addView(Ui.sectionIcon(activity, R.drawable.ic_sola_link, Ui.SURFACE_HIGH));
-        TextView title = Ui.text(activity, "Scooter connection", 20, Ui.TEXT);
+        TextView title = Ui.text(activity, "Scooter Connection", 20, Ui.TEXT);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -78,7 +91,7 @@ final class ConnectionPanel {
         cp.setMarginStart(Ui.dp(activity, 8));
         header.addView(closeBtn, cp);
         body.addView(header);
-        body.addView(Ui.space(activity, 14));
+        body.addView(Ui.space(activity, 12));
 
         LinearLayout statusBox = Ui.column(activity);
         statusBox.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
@@ -90,31 +103,49 @@ final class ConnectionPanel {
         detail.setLineSpacing(0, 1.25f);
         detail.setPadding(0, Ui.dp(activity, 4), 0, 0);
         statusBox.addView(detail);
-        progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        progress.setIndeterminate(true);
-        progress.setIndeterminateTintList(ColorStateList.valueOf(Ui.PRIMARY));
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 3));
+        progress = Ui.progressBar(activity);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 6));
         progressParams.topMargin = Ui.dp(activity, 10);
         statusBox.addView(progress, progressParams);
         body.addView(statusBox);
 
-        body.addView(Ui.space(activity, 16));
-        addressLabel = Ui.text(activity, "Scooter address", 11.5f, Ui.MUTED);
+        technicalDetails = Ui.column(activity);
+        technicalDetails.setVisibility(View.GONE);
+        technicalDetails.setPadding(Ui.dp(activity, 2), Ui.dp(activity, 10),
+                Ui.dp(activity, 2), 0);
+        LinearLayout technicalHeader = Ui.row(activity);
+        technicalHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView technicalLabel = Ui.text(activity, "Technical Details", 12f, Ui.MUTED);
+        technicalLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        technicalHeader.addView(technicalLabel, new LinearLayout.LayoutParams(0, -2, 1));
+        technicalChevron = new ImageView(activity);
+        technicalChevron.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        technicalChevron.setColorFilter(Ui.MUTED);
+        technicalChevron.setContentDescription("Show connection technical details");
+        technicalHeader.addView(technicalChevron,
+                new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)));
+        technicalValue = Ui.text(activity, "", 11.5f, Ui.MUTED);
+        technicalValue.setTypeface(Typeface.MONOSPACE);
+        technicalValue.setPadding(0, Ui.dp(activity, 6), 0, 0);
+        technicalValue.setVisibility(View.GONE);
+        technicalDetails.addView(technicalHeader);
+        technicalDetails.addView(technicalValue);
+        technicalDetails.setOnClickListener(v -> {
+            boolean expand = technicalValue.getVisibility() != View.VISIBLE;
+            technicalValue.setVisibility(expand ? View.VISIBLE : View.GONE);
+            technicalChevron.animate().rotation(expand ? 180f : 0f).setDuration(160L).start();
+            technicalChevron.setContentDescription(expand
+                    ? "Hide connection technical details" : "Show connection technical details");
+        });
+        body.addView(technicalDetails);
+
+        body.addView(Ui.space(activity, 12));
+        addressLabel = Ui.text(activity, "Scooter Address", 12f, Ui.MUTED);
         addressLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         addressLabel.setPadding(Ui.dp(activity, 2), 0, 0, Ui.dp(activity, 6));
         body.addView(addressLabel);
-        address = new EditText(activity);
-        address.setSingleLine(true);
-        address.setGravity(Gravity.CENTER_VERTICAL);
+        address = Ui.inputField(activity, "IPv4, IPv6 or MAC address", true);
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        address.setHint("IPv4, IPv6 or MAC address");
-        address.setTextColor(Ui.TEXT);
-        address.setHintTextColor(Ui.MUTED);
-        address.setTextSize(14);
-        address.setTypeface(Typeface.MONOSPACE);
-        address.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 11), Ui.dp(activity, 14), Ui.dp(activity, 11));
-        address.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, Ui.LINE));
-        address.setMinimumHeight(Ui.dp(activity, 46));
         address.setText(activity.savedAddress());
         address.setId(View.generateViewId());
         addressLabel.setLabelFor(address.getId());
@@ -122,12 +153,12 @@ final class ConnectionPanel {
         body.setFocusableInTouchMode(true);
         body.requestFocus();
 
-        body.addView(Ui.space(activity, 16));
+        body.addView(Ui.space(activity, 12));
         connect = iconButton(Ui.PRIMARY, Ui.ACCENT_TEXT, R.drawable.ic_connect_plug, "Connect", v -> connect());
 
-        int findBg = Ui.isDarkTheme() ? 0x33FBBF24 : 0xFFFEF3C7;
-        int findFg = Ui.isDarkTheme() ? 0xFFFCD34D : 0xFF92400E;
-        discover = iconButton(findBg, findFg, R.drawable.ic_find_scooter, "Find scooter", v -> beginScan());
+        int findBg = Ui.alpha(Ui.WARNING, Ui.isDarkTheme() ? 0x26 : 0x1E);
+        int findFg = Ui.WARNING;
+        discover = iconButton(findBg, findFg, R.drawable.ic_find_scooter, "Find Scooter", v -> beginScan());
 
         disconnect = Ui.button(activity, "Disconnect", v -> {
             activity.disconnectScooter();
@@ -189,22 +220,32 @@ final class ConnectionPanel {
         if (message.isEmpty() && ready) {
             VehicleInfo vehicle = activity.vehicleInfo();
             String name = vehicle == null ? "" : vehicle.vinIdentity != null ? vehicle.vinIdentity.model : vehicle.model;
-            message = (name.isEmpty() ? "" : name + " · ") + conn.target() + (conn.ipv6() ? " · IPv6" : " · IPv4");
+            message = name.isEmpty() ? (conn.ipv6() ? "Connected over IPv6" : "Connected over IPv4")
+                    : name + (conn.ipv6() ? " · IPv6" : " · IPv4");
         }
         if (message.isEmpty()) {
             message = "SOLA checks the saved scooter and current network automatically.";
         }
         Ui.set(detail, message);
-        connect.setEnabled(!busy && !ready);
+        if (ready) {
+            Ui.set(technicalValue, conn.target()
+                    + (conn.ipv6() ? " · IPv6 endpoint" : " · IPv4 endpoint"));
+            technicalDetails.setVisibility(View.VISIBLE);
+        } else {
+            technicalDetails.setVisibility(View.GONE);
+            technicalValue.setVisibility(View.GONE);
+            technicalChevron.setRotation(0f);
+        }
+        Ui.setButtonEnabled(connect, !busy && !ready);
         connect.setVisibility(ready ? View.GONE : View.VISIBLE);
         discover.setVisibility(ready || busy ? View.GONE : View.VISIBLE);
         primaryActions.setVisibility(ready ? View.GONE : View.VISIBLE);
-        address.setEnabled(!busy && !ready);
+        Ui.setButtonEnabled(address, !busy && !ready);
         address.setVisibility(ready ? View.GONE : View.VISIBLE);
         addressLabel.setVisibility(ready ? View.GONE : View.VISIBLE);
         disconnect.setVisibility(ready && !connecting ? View.VISIBLE : View.GONE);
         cancel.setVisibility(busy ? View.VISIBLE : View.GONE);
-        Ui.set(cancel, scanning ? "Stop search" : "Cancel connection");
+        Ui.set(cancel, scanning ? "Stop Search" : "Cancel Connection");
         progress.setVisibility(busy ? View.VISIBLE : View.GONE);
     }
 

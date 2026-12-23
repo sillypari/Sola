@@ -1,9 +1,19 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:4DB2BA24FE | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.Arrays;
 
 /** Receive-side ISO-TP assembly for classic CAN. The caller owns flow control. */
 final class IsoTpReceiver {
+    // SOLA-PROV:4DB2BA24FE | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private byte[] payload;
     private int filled;
     private int nextSequence;

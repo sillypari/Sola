@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:384AEACF96 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.AlertDialog;
@@ -35,6 +44,7 @@ import dev.sola.core.Provision;
 public final class AdbTab implements Tab {
 
     private static final String PREFS = "ola";
+    // SOLA-PROV:384AEACF96 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private static final String KEY_PREVIOUS = "adb_previous_mode";
 
     private final MainActivity activity;
@@ -51,114 +61,80 @@ public final class AdbTab implements Tab {
 
         body.addView(provisioning(), topMargin(0));
 
-        // Quick Preset Chips for Common Diagnostics
-        TextView tvPresetsLabel = Ui.text(activity, "QUICK DIAGNOSTIC PRESETS", 9.5f, Ui.MUTED);
-        tvPresetsLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvPresetsLabel.setLetterSpacing(0.08f);
-        tvPresetsLabel.setPadding(0, Ui.dp(activity, 14), 0, Ui.dp(activity, 6));
-        body.addView(tvPresetsLabel);
-
-        android.widget.HorizontalScrollView hScroll = new android.widget.HorizontalScrollView(activity);
-        hScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout presets = Ui.row(activity);
-        presets.setPadding(0, 0, 0, Ui.dp(activity, 8));
-
-        String[][] quickCmds = {
-                {"MoveOS Version", "getprop ro.build.version.release"},
-                {"System Uptime", "uptime"},
-                {"CAN Bus vcan0", "candump -n 10 vcan0"},
-                {"Reboot Head Unit", "reboot"},
-                {"Kernel Dmesg", "dmesg | tail -n 25"}
-        };
-        for (int i = 0; i < quickCmds.length; i++) {
-            final String cmd = quickCmds[i][1];
-            TextView chip = new TextView(activity);
-            chip.setText(quickCmds[i][0]);
-            chip.setTextSize(11);
-            chip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            chip.setGravity(Gravity.CENTER);
-            chip.setIncludeFontPadding(false);
-            chip.setTextColor(Ui.PRIMARY);
-            chip.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-            chip.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0);
-            chip.setOnClickListener(v -> {
-                input.setText(cmd);
-                run();
-            });
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 30));
-            if (i > 0) clp.leftMargin = Ui.dp(activity, 8);
-            presets.addView(chip, clp);
-        }
-        hScroll.addView(presets);
-        body.addView(hScroll);
-
-        // Terminal Command Input Container
+        // Terminal Command Input Container (Quick Presets removed for cleaner focus)
         LinearLayout inputCard = Ui.column(activity);
-        inputCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        inputCard.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+        inputCard.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 14, 0));
+        inputCard.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 12), Ui.dp(activity, 12));
 
-        TextView tvInputPrompt = Ui.text(activity, "ROOT COMMAND PROMPT ($ sh -c)", 9.5f, Ui.MUTED);
+        TextView tvInputPrompt = Ui.text(activity, "Command", 12f, Ui.MUTED);
         tvInputPrompt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvInputPrompt.setLetterSpacing(0.06f);
+        tvInputPrompt.setPadding(Ui.dp(activity, 2), 0, 0, Ui.dp(activity, 8));
         inputCard.addView(tvInputPrompt);
 
-        input = new EditText(activity);
-        input.setText("getprop ro.build.version.release");
-        input.setTextSize(13);
-        input.setTextColor(Ui.TEXT);
-        input.setHintTextColor(Ui.DIM);
-        input.setTypeface(android.graphics.Typeface.MONOSPACE);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setMinLines(2);
-        input.setGravity(Gravity.TOP | Gravity.START);
-        input.setBackground(null);
-        input.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
-        inputCard.addView(input);
+        // Distinct recessed/white input box with subtle border so it clearly looks editable
+        input = Ui.inputField(activity, "Type shell command…", true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setBackground(Ui.round(activity, Ui.isDarkTheme() ? Ui.BG : Ui.SURFACE, 10, Ui.LINE));
+        input.setPadding(Ui.dp(activity, 12), 0, Ui.dp(activity, 12), 0);
+        LinearLayout.LayoutParams inputLp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46));
+        inputCard.addView(input, inputLp);
 
         // Action Buttons Row inside inputCard
         LinearLayout buttons = Ui.row(activity);
-        buttons.setPadding(0, Ui.dp(activity, 6), 0, 0);
+        buttons.setPadding(0, Ui.dp(activity, 10), 0, 0);
 
         Button btnRun = Ui.accent(activity, "Run Command", v -> run());
-        btnRun.setMinHeight(Ui.dp(activity, 34));
-        btnRun.setMinimumHeight(Ui.dp(activity, 34));
-        btnRun.setTextSize(11);
-        btnRun.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnRun.setMinHeight(Ui.dp(activity, 44));
+        btnRun.setMinimumHeight(Ui.dp(activity, 44));
 
         Button btnClear = Ui.button(activity, "Clear", v -> {
             input.setText("");
-            output.setText("");
+            output.setText("No output yet.");
+            output.setTextColor(Ui.DIM);
         });
-        btnClear.setMinHeight(Ui.dp(activity, 34));
-        btnClear.setMinimumHeight(Ui.dp(activity, 34));
-        btnClear.setTextSize(11);
-        btnClear.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnClear.setBackground(Ui.rippleRound(activity, Ui.isDarkTheme() ? Ui.SURFACE_MID : Ui.SURFACE, 10, Ui.alpha(Ui.TEXT, 0x10)));
+        btnClear.setMinHeight(Ui.dp(activity, 44));
+        btnClear.setMinimumHeight(Ui.dp(activity, 44));
 
-        buttons.addView(btnRun, weight());
-        LinearLayout.LayoutParams gap = weight();
+        buttons.addView(btnRun, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
         gap.leftMargin = Ui.dp(activity, 8);
         buttons.addView(btnClear, gap);
 
         inputCard.addView(buttons);
-        body.addView(inputCard, topMargin(4));
+        body.addView(inputCard, topMargin(12));
 
         // Shell Output Terminal Card
-        TextView tvOutputLabel = Ui.text(activity, "SHELL CONSOLE OUTPUT", 9.5f, Ui.MUTED);
+        LinearLayout outHeader = Ui.row(activity);
+        outHeader.setPadding(0, Ui.dp(activity, 14), 0, Ui.dp(activity, 6));
+        TextView tvOutputLabel = Ui.text(activity, "Output", 12f, Ui.MUTED);
         tvOutputLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvOutputLabel.setLetterSpacing(0.08f);
-        tvOutputLabel.setPadding(0, Ui.dp(activity, 14), 0, Ui.dp(activity, 6));
-        body.addView(tvOutputLabel);
+        outHeader.addView(tvOutputLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView copyBtn = Ui.text(activity, "Copy", 12f, Ui.PRIMARY);
+        copyBtn.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        copyBtn.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 4), Ui.dp(activity, 2), Ui.dp(activity, 4));
+        copyBtn.setOnClickListener(v -> {
+            CharSequence txt = output.getText();
+            if (txt == null || txt.length() == 0 || "No output yet.".contentEquals(txt)) {
+                android.widget.Toast.makeText(activity, "No output to copy", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("SOLA shell output", txt));
+                android.widget.Toast.makeText(activity, "Output copied", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        outHeader.addView(copyBtn);
+        body.addView(outHeader);
 
-        output = Ui.text(activity, "Ready. Tap any preset above or type a command to execute on Android SOM.", 11.5f, Ui.DIM);
-        output.setTypeface(android.graphics.Typeface.MONOSPACE);
-        output.setTextIsSelectable(true);
-        output.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
-        output.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10),
-                Ui.dp(activity, 12), Ui.dp(activity, 10));
-        output.setMinLines(5);
-        body.addView(output);
+        output = Ui.terminalBox(activity, "No output yet.", 5);
+        LinearLayout outTray = Ui.column(activity);
+        outTray.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 14, 0));
+        outTray.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 8), Ui.dp(activity, 8));
+        outTray.addView(Ui.terminalViewport(activity, output, 340), new LinearLayout.LayoutParams(-1, -2));
+        body.addView(outTray);
     }
 
     // ---------------------------------------------------------- provisioning
@@ -166,44 +142,34 @@ public final class AdbTab implements Tab {
     private View provisioning() {
         LinearLayout card = Ui.column(activity);
         card.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
-        card.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+        card.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
 
-        TextView tvTitle = Ui.text(activity, "Wireless ADB Provisioning", 13.5f, Ui.TEXT);
+        TextView tvTitle = Ui.text(activity, "Wireless ADB Provisioning", 14f, Ui.TEXT);
         tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvTitle.setPadding(0, 0, 0, Ui.dp(activity, 10));
         card.addView(tvTitle);
-
-        TextView note = Ui.note(activity,
-                "Temporarily mounts public key into /adb_keys and switches network mode to mfg. Zero flash writes; reverts cleanly on reboot.");
-        note.setPadding(0, Ui.dp(activity, 2), 0, Ui.dp(activity, 10));
-        card.addView(note);
 
         LinearLayout row = Ui.row(activity);
 
         Button btnUnlock = Ui.accent(activity, "Unlock ADB", v -> confirmProvision());
-        btnUnlock.setMinHeight(Ui.dp(activity, 34));
-        btnUnlock.setMinimumHeight(Ui.dp(activity, 34));
-        btnUnlock.setTextSize(10.5f);
-        btnUnlock.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnUnlock.setMinHeight(Ui.dp(activity, 44));
+        btnUnlock.setMinimumHeight(Ui.dp(activity, 44));
 
         Button btnUndo = Ui.button(activity, "Undo", v -> confirmUndo());
-        btnUndo.setMinHeight(Ui.dp(activity, 34));
-        btnUndo.setMinimumHeight(Ui.dp(activity, 34));
-        btnUndo.setTextSize(10.5f);
-        btnUndo.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnUndo.setMinHeight(Ui.dp(activity, 44));
+        btnUndo.setMinimumHeight(Ui.dp(activity, 44));
 
         Button btnStatus = Ui.button(activity, "Status", v -> status());
-        btnStatus.setMinHeight(Ui.dp(activity, 34));
-        btnStatus.setMinimumHeight(Ui.dp(activity, 34));
-        btnStatus.setTextSize(10.5f);
-        btnStatus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnStatus.setMinHeight(Ui.dp(activity, 44));
+        btnStatus.setMinimumHeight(Ui.dp(activity, 44));
 
-        row.addView(btnUnlock, new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f));
+        row.addView(btnUnlock, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1.3f));
 
-        LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f);
+        LinearLayout.LayoutParams g1 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
         g1.leftMargin = Ui.dp(activity, 6);
         row.addView(btnUndo, g1);
 
-        LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 34), 1f);
+        LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
         g2.leftMargin = Ui.dp(activity, 6);
         row.addView(btnStatus, g2);
 
@@ -219,15 +185,15 @@ public final class AdbTab implements Tab {
     }
 
     private void confirmProvision() {
-        Ui.reviewVehicleChange(activity, conn, "Change ADB authorization",
+        Ui.reviewVehicleChange(activity, conn, "Change ADB Authorization",
                 "Authorize the SOLA key and enable wireless debugging on this scooter.",
-                "Authorize key", this::provision);
+                "Authorize Key", this::provision);
     }
 
     private void confirmUndo() {
-        Ui.reviewVehicleChange(activity, conn, "Revoke ADB authorization",
+        Ui.reviewVehicleChange(activity, conn, "Revoke ADB Authorization",
                 "Remove the SOLA key and restore the previous network mode.",
-                "Revoke key", this::undo);
+                "Revoke Key", this::undo);
     }
 
     private void provision(Rpc target) {
@@ -236,7 +202,7 @@ public final class AdbTab implements Tab {
             adbResult.setTextColor(Ui.WARN);
             return;
         }
-        adbResult.setText("Writing the key ...");
+        adbResult.setText("Writing key…");
         adbResult.setTextColor(Ui.DIM);
         conn.run(rpc -> {
             if (rpc != target) throw new IllegalStateException("Scooter connection changed.");
@@ -263,7 +229,7 @@ public final class AdbTab implements Tab {
             adbResult.setTextColor(Ui.WARN);
             return;
         }
-        adbResult.setText("Undoing ...");
+        adbResult.setText("Undoing…");
         adbResult.setTextColor(Ui.DIM);
         String previous = prefs().getString(KEY_PREVIOUS, "");
         conn.run(rpc -> {
@@ -286,7 +252,7 @@ public final class AdbTab implements Tab {
             adbResult.setTextColor(Ui.WARN);
             return;
         }
-        adbResult.setText("Checking ...");
+        adbResult.setText("Checking…");
         adbResult.setTextColor(Ui.DIM);
         conn.run(rpc -> rpc.runScript("olatool-status.sh",
                 Provision.statusScript(), 30_000), (value, error) -> {
@@ -335,14 +301,17 @@ public final class AdbTab implements Tab {
             output.setText("Connect to the scooter first.");
             return;
         }
-        output.setText("...");
+        output.setText("Running…");
+        output.setTextColor(Ui.PRIMARY);
         conn.run(rpc -> rpc.shell(command, 60_000), (text, error) -> {
             if (error != null) {
-                output.setText("Failed: " + error.getMessage());
+                output.setText(Ui.formatLogText("ERROR: " + error.getMessage()));
             } else if (text == null || text.trim().isEmpty()) {
                 output.setText("(no output)");
+                output.setTextColor(Ui.DIM);
             } else {
-                output.setText(text);
+                output.setText(Ui.formatLogText("$ " + command + "\n" + text.trim()));
+                output.setTextColor(Ui.TEXT);
             }
         });
     }

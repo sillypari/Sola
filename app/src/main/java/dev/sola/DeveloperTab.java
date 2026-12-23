@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:1BA0162E35 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Activity;
@@ -19,6 +28,7 @@ public final class DeveloperTab implements Tab {
     private final PanelDeck deck;
     private final PanelDeck.Page appSettings;
     private final ScreenshotTab screenshot;
+    // SOLA-PROV:1BA0162E35 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private final LogTab canSessions;
     private final SharedPreferences prefs;
 
@@ -32,21 +42,21 @@ public final class DeveloperTab implements Tab {
         screenshot = new ScreenshotTab(activity, conn);
         canSessions = new LogTab(activity, conn, bus);
 
-        Ui.RouteGroup capture = deck.home.group("Capture & logs");
-        tool(capture, "Scooter screencast", R.drawable.fit_screen_24).attach(screenshot);
-        tool(capture, "CAN Logger and Report", R.drawable.doorbell_chime_24).attach(canSessions);
+        Ui.RouteGroup capture = deck.home.group("Capture & Logs");
+        tool(capture, "Scooter Screencast", R.drawable.fit_screen_24).attach(screenshot);
+        tool(capture, "CAN Logger", R.drawable.doorbell_chime_24).attach(canSessions);
 
-        Ui.RouteGroup scooter = deck.home.group("Scooter tools");
-        tool(scooter, "Display & MoveOS settings", R.drawable.ic_display_monitor).attach(new SettingsTab(activity, conn));
-        tool(scooter, "Diagnostic session", R.drawable.diagnosis_24).add(createDiagnosticModeCard());
+        Ui.RouteGroup scooter = deck.home.group("Scooter Tools");
+        tool(scooter, "Display & MoveOS Settings", R.drawable.ic_display_monitor).attach(new SettingsTab(activity, conn));
+        tool(scooter, "Diagnostic Session", R.drawable.diagnosis_24).add(createDiagnosticModeCard());
 
-        Ui.RouteGroup service = deck.home.group("Service actions");
-        tool(service, "Vehicle operation mode", R.drawable.ic_vehicle_wrench).attach(new ModeTab(activity, conn));
+        Ui.RouteGroup service = deck.home.group("Service Actions");
+        tool(service, "Vehicle Operation Mode", R.drawable.ic_vehicle_wrench).attach(new ModeTab(activity, conn));
         tool(service, "Drive Mode Sim Fix", R.drawable.ic_lte_fix).attach(new DriveLteTab(activity, conn));
-        tool(service, "ADB authorization & terminal", R.drawable.ic_usb_port).attach(new AdbTab(activity, conn));
-        tool(service, "VIN, reset & backup", R.drawable.ic_service_chip).attach(new ResetTab(activity, conn, bus));
+        tool(service, "ADB Authorization & Terminal", R.drawable.ic_usb_port).attach(new AdbTab(activity, conn));
+        tool(service, "VIN, Reset & Backup", R.drawable.ic_service_chip).attach(new ResetTab(activity, conn, bus));
 
-        appSettings = tool(deck.home.group("App"), "SOLA settings", R.drawable.ic_settings_suggest);
+        appSettings = tool(deck.home.group("App"), "SOLA Settings", R.drawable.ic_settings_suggest);
         appSettings.add(createThemeCard());
         appSettings.add(createHapticsCard());
         appSettings.add(createSoftwareUpdatesCard());
@@ -78,10 +88,10 @@ public final class DeveloperTab implements Tab {
     private View createSoftwareUpdatesCard() {
         LinearLayout card = Ui.card(activity);
 
-        card.addView(Ui.cardHeader(activity, R.drawable.ic_system_update, "Software updates"));
+        card.addView(Ui.cardHeader(activity, R.drawable.ic_system_update, "Software Updates"));
         TextView tvSub = Ui.note(activity, "");
         card.addView(tvSub);
-        card.addView(Ui.space(activity, 10));
+        card.addView(Ui.space(activity, 12));
 
         // Updates Button
         android.widget.Button btnCheckUpdate = Ui.button(activity, "Check for Updates", null);
@@ -107,26 +117,26 @@ public final class DeveloperTab implements Tab {
             btn.setBackground(Ui.round(activity, Ui.SURFACE_MID, 10, 0));
             btn.setTextColor(Ui.TEXT);
             btn.setOnClickListener(v -> {
-                btn.setEnabled(false);
-                btn.setText("Checking...");
+                Ui.setButtonEnabled(btn, false);
+                btn.setText("Checking…");
                 UpdateManager.checkForUpdates(activity, false, new UpdateManager.CheckCallback() {
                     @Override
                     public void onUpdateAvailable(UpdateManager.ReleaseInfo info) {
-                        btn.setEnabled(true);
+                        Ui.setButtonEnabled(btn, true);
                         applyUpdateStatus(tvSub, btn, info);
                         UpdateManager.promptUpdate(activity, info);
                     }
 
                     @Override
                     public void onAlreadyLatest(String currentVersion) {
-                        btn.setEnabled(true);
+                        Ui.setButtonEnabled(btn, true);
                         applyUpdateStatus(tvSub, btn, null);
                         android.widget.Toast.makeText(activity, "Sola is up to date (v" + currentVersion + ")", android.widget.Toast.LENGTH_SHORT).show();
                     }
 
                     @Override
                     public void onError(String message) {
-                        btn.setEnabled(true);
+                        Ui.setButtonEnabled(btn, true);
                         btn.setText("Check for Updates");
                         android.widget.Toast.makeText(activity, "Update check failed: " + message, android.widget.Toast.LENGTH_SHORT).show();
                     }
@@ -140,7 +150,7 @@ public final class DeveloperTab implements Tab {
 
         card.addView(Ui.cardHeader(activity, R.drawable.ic_about_sola, "About SOLA"));
         card.addView(Ui.note(activity, "Developed by @sillypari"));
-        card.addView(Ui.space(activity, 10));
+        card.addView(Ui.space(activity, 12));
 
         // Action Buttons Row: [GitHub Profile] [Project Repo]
         LinearLayout btnRow = Ui.row(activity);
@@ -152,7 +162,7 @@ public final class DeveloperTab implements Tab {
         btnProfile.setTextColor(Ui.TEXT);
         btnProfile.setBackground(Ui.round(activity, Ui.SURFACE_MID, 10, 0));
 
-        android.widget.Button btnRepo = Ui.accent(activity, "Project Repository", v -> {
+        android.widget.Button btnRepo = Ui.button(activity, "Project Repository", v -> {
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/sillypari/Sola"));
             activity.startActivity(intent);
         });
@@ -168,82 +178,69 @@ public final class DeveloperTab implements Tab {
 
     private View createDiagnosticModeCard() {
         LinearLayout card = Ui.card(activity);
-        card.addView(Ui.cardHeader(activity, R.drawable.diagnosis_24, "CAN connection"));
         final SharedPreferences modePrefs = activity.getSharedPreferences("sola_can_mode", Context.MODE_PRIVATE);
         String savedMode = modePrefs.getString("can_diagnostic_mode", "normal");
-        boolean wakeEnabled = "wake".equalsIgnoreCase(savedMode) || "uds".equalsIgnoreCase(savedMode);
-        android.widget.Button passive = Ui.button(activity, "Passive", null);
-        android.widget.Button wake = Ui.button(activity, "Wake assist", null);
-        styleDiagnosticChoices(passive, wake, wakeEnabled);
-        LinearLayout choices = Ui.row(activity);
-        choices.addView(passive, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
-        LinearLayout.LayoutParams wakeParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1);
-        wakeParams.setMarginStart(Ui.dp(activity, 8));
-        choices.addView(wake, wakeParams);
+        boolean extendedEnabled = "uds".equalsIgnoreCase(savedMode) || "wake".equalsIgnoreCase(savedMode);
+        TextView badge = Ui.pill(activity, extendedEnabled ? "Extended" : "Passive",
+                extendedEnabled ? Ui.WARNING : Ui.MUTED);
+        card.addView(Ui.cardHeader(activity, R.drawable.diagnosis_24, "CAN Connection", badge));
+
+        android.widget.Button passive = Ui.segmentButton(activity, "Passive", null);
+        android.widget.Button extended = Ui.segmentButton(activity, "Extended Session", null);
+        styleDiagnosticChoices(passive, extended, extendedEnabled);
+        LinearLayout choices = Ui.segmentedContainer(activity);
+        choices.addView(passive, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1));
+        choices.addView(extended, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1));
         card.addView(choices);
-        card.addView(Ui.space(activity, 8));
-        card.addView(Ui.note(activity,
-                "Passive only listens. Wake assist sends CAN network management 0x003 when the scooter is silent; diagnostic sessions run only when you start a test."));
+        card.addView(Ui.space(activity, 12));
+        TextView note = Ui.note(activity, diagnosticNote(extendedEnabled));
+        card.addView(note);
+
         passive.setOnClickListener(v -> {
             setDiagnosticMode(modePrefs, false);
-            styleDiagnosticChoices(passive, wake, false);
+            styleDiagnosticChoices(passive, extended, false);
+            Ui.pill(badge, "Passive", Ui.MUTED);
+            note.setText(diagnosticNote(false));
         });
-        wake.setOnClickListener(v -> {
-            if (bus.isWakeAssistEnabled()) return;
-            Ui.dialog(activity)
-                    .setTitle("Enable wake assist?")
-                    .setMessage("When CAN is silent, SOLA may send network-management frame 0x003. It will not keep a UDS session open or poll ECUs in the background.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Enable", (dialog, which) -> {
+        extended.setOnClickListener(v -> {
+            if (bus.isExtendedUdsMode()) return;
+            Ui.confirmDialog(activity, "Enable Extended Session?",
+                    "SOLA will send wake frame 0x003, enter Extended Diagnostic Session (10 03), keep VCU and BMS awake with Tester Present (3E 80), and poll battery data when silent. MoveOS may pause AC charging while active.",
+                    "Cancel", "Enable", false, () -> {
                         setDiagnosticMode(modePrefs, true);
-                        styleDiagnosticChoices(passive, wake, true);
-                    }).show();
+                        styleDiagnosticChoices(passive, extended, true);
+                        Ui.pill(badge, "Extended", Ui.WARNING);
+                        note.setText(diagnosticNote(true));
+                    });
         });
         return card;
     }
 
-    private void styleDiagnosticChoices(android.widget.Button passive, android.widget.Button wake, boolean wakeEnabled) {
-        Ui.styleChoice(passive, !wakeEnabled);
-        Ui.styleChoice(wake, wakeEnabled);
+    private static String diagnosticNote(boolean extendedEnabled) {
+        return extendedEnabled
+                ? "Sends 0x003 wake, 10 03 Extended Session, and 3E 80 keep-alive to VCU and BMS. AC charging pauses while active."
+                : "Passive listens only. Charging and riding are never interrupted.";
     }
 
-    private void setDiagnosticMode(SharedPreferences modePrefs, boolean wakeEnabled) {
-        modePrefs.edit().putString("can_diagnostic_mode", wakeEnabled ? "wake" : "passive").apply();
-        bus.setWakeAssistEnabled(wakeEnabled);
+    private void styleDiagnosticChoices(android.widget.Button passive, android.widget.Button extended, boolean extendedEnabled) {
+        Ui.styleSegment(passive, !extendedEnabled);
+        Ui.styleSegment(extended, extendedEnabled);
+    }
+
+    private void setDiagnosticMode(SharedPreferences modePrefs, boolean extendedEnabled) {
+        modePrefs.edit().putString("can_diagnostic_mode", extendedEnabled ? "uds" : "passive").apply();
+        bus.setExtendedUdsMode(extendedEnabled);
     }
 
     private View createHapticsCard() {
         LinearLayout card = Ui.card(activity);
-        card.addView(Ui.cardHeader(activity, R.drawable.ic_vibration, "Haptic feedback"));
+        card.addView(Ui.cardHeader(activity, R.drawable.ic_vibration, "Haptic Feedback"));
         boolean enabled = prefs.getBoolean("app_haptics", true);
-        android.widget.Button onBtn = Ui.button(activity, "On", null);
-        android.widget.Button offBtn = Ui.button(activity, "Off", null);
-        Ui.styleChoice(onBtn, enabled);
-        Ui.styleChoice(offBtn, !enabled);
-
-        LinearLayout choices = Ui.row(activity);
-        choices.addView(onBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1));
-        LinearLayout.LayoutParams offParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1);
-        offParams.setMarginStart(Ui.dp(activity, 8));
-        choices.addView(offBtn, offParams);
-        card.addView(choices);
-        card.addView(Ui.space(activity, 8));
-        card.addView(Ui.note(activity,
-                "Tactile clicks when switching tabs, modes, and expandable cards."));
-
-        onBtn.setOnClickListener(v -> {
-            if (Ui.isHapticsEnabled()) return;
-            prefs.edit().putBoolean("app_haptics", true).apply();
-            Ui.setHapticsEnabled(true);
-            Ui.styleChoice(onBtn, true);
-            Ui.styleChoice(offBtn, false);
-        });
-        offBtn.setOnClickListener(v -> {
-            if (!Ui.isHapticsEnabled()) return;
-            prefs.edit().putBoolean("app_haptics", false).apply();
-            Ui.setHapticsEnabled(false);
-            Ui.styleChoice(onBtn, false);
-            Ui.styleChoice(offBtn, true);
+        android.widget.Switch sw = Ui.toggleRow(card, activity, "Enable Haptics", enabled);
+        sw.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (Ui.isHapticsEnabled() == isChecked) return;
+            prefs.edit().putBoolean("app_haptics", isChecked).apply();
+            Ui.setHapticsEnabled(isChecked);
         });
         return card;
     }
@@ -252,19 +249,17 @@ public final class DeveloperTab implements Tab {
         LinearLayout card = Ui.card(activity);
         card.addView(Ui.cardHeader(activity, R.drawable.ic_theme, "Appearance"));
         String current = prefs.getString("app_theme", "dark");
-        LinearLayout choices = Ui.row(activity);
+        LinearLayout choices = Ui.segmentedContainer(activity);
         for (String label : new String[]{"System", "Light", "Dark"}) {
             String mode = label.toLowerCase(java.util.Locale.ROOT);
             boolean selected = mode.equalsIgnoreCase(current);
-            android.widget.Button button = Ui.button(activity, label, v -> {
+            android.widget.Button button = Ui.segmentButton(activity, label, v -> {
                 if (selected) return;
                 prefs.edit().putString("app_theme", mode).apply();
                 activity.recreate();
             });
-            Ui.styleChoice(button, selected);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
-            if (choices.getChildCount() > 0) params.setMarginStart(Ui.dp(activity, 6));
-            choices.addView(button, params);
+            Ui.styleSegment(button, selected);
+            choices.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1));
         }
         card.addView(choices);
         return card;

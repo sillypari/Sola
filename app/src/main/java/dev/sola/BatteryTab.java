@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:42E7D06AD8 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.view.View;
@@ -19,6 +28,7 @@ import dev.sola.core.Live;
  */
 public final class BatteryTab implements Tab {
 
+    // SOLA-PROV:42E7D06AD8 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private final MainActivity activity;
     private final Bus bus;
     private final ScrollView page;
@@ -79,7 +89,7 @@ public final class BatteryTab implements Tab {
         hint.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 10));
         body.addView(hint);
 
-        liveButton = Ui.accent(activity, "Stop live", v -> toggle());
+        liveButton = Ui.accent(activity, "Stop Live", v -> toggle());
         body.addView(liveButton);
 
         LinearLayout pack = Ui.card(activity);
@@ -119,7 +129,7 @@ public final class BatteryTab implements Tab {
         body.addView(charge, margin());
 
         LinearLayout safety = Ui.card(activity);
-        safety.addView(Ui.heading(activity, "Safety state (0x683)"));
+        safety.addView(Ui.heading(activity, "Safety State"));
         fall = add(safety, "Fall detection");
         tow = add(safety, "Tow / theft");
         regen = add(safety, "Regen");

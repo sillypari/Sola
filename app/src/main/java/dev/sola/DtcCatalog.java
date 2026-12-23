@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:3B530B9C9D | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -33,6 +42,7 @@ public final class DtcCatalog {
             {"115DF0", "84"}, {"115EF0", "85"}, {"115FF0", "86"}
     };
 
+    // SOLA-PROV:3B530B9C9D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public static final class DtcItem {
         public final String code;          // e.g. "0x920711"
         public final String rawCode;       // e.g. "920711"

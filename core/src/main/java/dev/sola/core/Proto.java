@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:231403DC7F | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.ByteArrayOutputStream;
@@ -13,6 +22,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class Proto {
 
+    // SOLA-PROV:231403DC7F | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     public static final int WIRE_VARINT = 0;
     public static final int WIRE_64BIT = 1;
     public static final int WIRE_LENGTH = 2;

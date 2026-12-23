@@ -1,5 +1,47 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:8CFF73265A | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 plugins {
     id("com.android.application")
+}
+
+// Load local .env key/value pairs without requiring a Gradle plugin.
+// Precedence: environment variable > Gradle property (-P) > root .env file.
+val localEnv: Map<String, String> = run {
+    val envFile = rootProject.file(".env")
+    if (!envFile.exists()) return@run emptyMap()
+    buildMap {
+        envFile.forEachLine(Charsets.UTF_8) { raw ->
+            val line = raw.trim()
+            if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+            val eq = line.indexOf('=')
+            if (eq <= 0) return@forEachLine
+            val key = line.substring(0, eq).trim()
+            var value = line.substring(eq + 1).trim()
+            if (value.length >= 2 &&
+                ((value.startsWith("\"") && value.endsWith("\"")) ||
+                    (value.startsWith("'") && value.endsWith("'")))
+            ) {
+                value = value.substring(1, value.length - 1)
+            }
+            if (key.isNotEmpty()) put(key, value)
+        }
+    }
+}
+
+fun secretOrNull(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: (project.findProperty(name) as String?)?.takeIf { it.isNotBlank() }
+        ?: localEnv[name]?.takeIf { it.isNotBlank() }
+
+val releaseRequested = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
 }
 
 android {
@@ -11,22 +53,38 @@ android {
         applicationId = "dev.sola"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
     }
 
+    // SOLA-PROV:8CFF73265A | Sola proprietary code; reuse requires written permission (see LICENSE).
     signingConfigs {
         create("release") {
-            val keystoreFile = rootProject.file("keystore/sola-release.jks")
-            if (!keystoreFile.exists()) {
-                throw GradleException("Missing release keystore at ${keystoreFile.absolutePath}")
+            val keystorePath = secretOrNull("SOLA_KEYSTORE_PATH")
+            val storePass = secretOrNull("SOLA_KEYSTORE_PASSWORD")
+            val alias = secretOrNull("SOLA_KEY_ALIAS")
+            val keyPass = secretOrNull("SOLA_KEY_PASSWORD")
+            val keystoreFile = keystorePath?.let { path ->
+                val f = file(path)
+                if (f.isAbsolute) f else rootProject.file(path)
             }
-            storeFile = keystoreFile
-            storePassword = "sola2026release"
-            keyAlias = "sola"
-            keyPassword = "sola2026release"
-            enableV1Signing = true
-            enableV2Signing = true
+
+            if (keystoreFile != null && keystoreFile.exists() &&
+                storePass != null && alias != null && keyPass != null
+            ) {
+                storeFile = keystoreFile
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+                enableV1Signing = true
+                enableV2Signing = true
+            } else if (releaseRequested) {
+                throw GradleException(
+                    "Missing release signing config. Set SOLA_KEYSTORE_PATH, " +
+                        "SOLA_KEYSTORE_PASSWORD, SOLA_KEY_ALIAS, and SOLA_KEY_PASSWORD " +
+                        "in environment variables or root .env (see .env.example)."
+                )
+            }
         }
     }
 
@@ -56,7 +114,8 @@ android {
 
     buildTypes {
         getByName("debug") {
-            signingConfig = signingConfigs.getByName("release")
+            // Uses the default Android debug keystore so contributors can build
+            // and test without release signing credentials.
         }
         getByName("release") {
             isMinifyEnabled = true

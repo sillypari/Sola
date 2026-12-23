@@ -8,3 +8,8 @@ captures/
 .cxx/
 .DS_Store
 docs/ota-release-guide.md
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore

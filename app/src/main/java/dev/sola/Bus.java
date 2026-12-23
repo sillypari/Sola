@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:3373E477B2 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -74,6 +83,7 @@ public final class Bus {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final List<FrameObserver> frameObservers = new CopyOnWriteArrayList<>();
+    // SOLA-PROV:3373E477B2 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private final CanRecorder recorder = new CanRecorder();
 
     private volatile Live live;
@@ -84,6 +94,10 @@ public final class Bus {
     private volatile boolean running;
     private volatile boolean foreground;
     private volatile boolean loading;
+    private volatile long persistedHistoryRevision = -1L;
+
+    private static final String FAULT_HISTORY_PREFS = "sola_fault_history";
+    private static final String KEY_FAULT_HISTORY = "fault_history";
 
     /**
      * When the last stream ended, the ticker waits until this time before
@@ -101,7 +115,7 @@ public final class Bus {
     private final java.util.concurrent.ExecutorService wakeExecutor = java.util.concurrent.Executors.newSingleThreadExecutor();
     private final AtomicBoolean wakeInFlight = new AtomicBoolean(false);
     private final Object diagnosticTraffic = new Object();
-    private volatile boolean wakeAssistEnabled;
+    private volatile boolean extendedUdsMode;
     private volatile boolean udsPaused = false;
 
     private final Runnable wakeAssist = new Runnable() {
@@ -109,22 +123,35 @@ public final class Bus {
         public void run() {
             if (!running || !foreground) return;
             final Rpc rpc = conn.rpc();
-            if (wakeAssistEnabled && rpc != null && conn.ready() && !udsPaused) {
+            if (extendedUdsMode && rpc != null && conn.ready() && !udsPaused) {
                 long now = System.currentTimeMillis();
                 Live l = live;
                 Live.Snapshot snap = l == null ? null : l.snapshot();
-                final boolean isQuiet = snap == null || snap.pps <= 5 || (snap.lastFrameMs > 0 && now - snap.lastFrameMs > 3000);
+                final boolean isQuiet = snap == null || snap.pps <= 5
+                        || (snap.lastFrameMs > 0 && now - snap.lastFrameMs > 3000);
 
-                if (isQuiet && wakeInFlight.compareAndSet(false, true)) {
+                if (wakeInFlight.compareAndSet(false, true)) {
                     wakeExecutor.submit(() -> {
                         try {
                             synchronized (diagnosticTraffic) {
-                                if (!running || !foreground || conn.rpc() != rpc || udsPaused) return;
-                                // Wake assist is deliberately limited to CAN network management.
-                                // UDS sessions, Tester Present, DID polling and ECU commands are
-                                // owned only by the explicit action that requested them.
-                                rpc.writeCanFrame(0x003,
-                                        new byte[]{1, 0, 0, 0, 0, 0, 0, 0}, 1500);
+                                if (!running || !foreground || conn.rpc() != rpc || udsPaused || !extendedUdsMode) {
+                                    return;
+                                }
+                                if (isQuiet) {
+                                    // Extended UDS Session & Battery Polling when vehicle is asleep/quiet
+                                    rpc.writeCanFrame(0x003, new byte[]{0x01, 0, 0, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x786, new byte[]{0x02, 0x10, 0x03, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x02, 0x10, 0x03, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x02, 0x3E, (byte) 0x80, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x786, new byte[]{0x02, 0x3E, (byte) 0x80, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x03, 0x22, (byte) 0xE1, 0x00, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x03, 0x22, (byte) 0xE1, 0x03, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x03, 0x22, (byte) 0xE3, 0x01, 0, 0, 0, 0}, 1500);
+                                } else {
+                                    // Vehicle is awake: send lightweight Tester Present keep-alive
+                                    rpc.writeCanFrame(0x786, new byte[]{0x02, 0x3E, (byte) 0x80, 0, 0, 0, 0, 0}, 1500);
+                                    rpc.writeCanFrame(0x78E, new byte[]{0x02, 0x3E, (byte) 0x80, 0, 0, 0, 0, 0}, 1500);
+                                }
                             }
                         } catch (Exception ignored) {
                         } finally {
@@ -144,19 +171,31 @@ public final class Bus {
         this.conn = conn;
         android.content.SharedPreferences prefs = context.getSharedPreferences("sola_can_mode", Context.MODE_PRIVATE);
         String mode = prefs.getString("can_diagnostic_mode", "normal");
-        this.wakeAssistEnabled = "wake".equalsIgnoreCase(mode) || "uds".equalsIgnoreCase(mode);
+        this.extendedUdsMode = "uds".equalsIgnoreCase(mode) || "wake".equalsIgnoreCase(mode);
     }
 
-    public void setWakeAssistEnabled(boolean enabled) {
-        this.wakeAssistEnabled = enabled;
+    public void setExtendedUdsMode(boolean enabled) {
+        this.extendedUdsMode = enabled;
+        ui.removeCallbacks(wakeAssist);
+        if (enabled && running && foreground) {
+            ui.post(wakeAssist);
+        }
     }
 
-    public boolean isWakeAssistEnabled() {
-        return wakeAssistEnabled;
+    public boolean isExtendedUdsMode() {
+        return extendedUdsMode;
     }
 
     public void setUdsPaused(boolean paused) {
         this.udsPaused = paused;
+    }
+
+    /** Pauses wake-assist frames and waits until any in-flight wake frame completes. */
+    public void pauseDiagnosticAndWait() {
+        this.udsPaused = true;
+        synchronized (diagnosticTraffic) {
+            // Drain any active wakeAssist RPC before multi-frame UDS begins.
+        }
     }
 
     public boolean isStreaming() {
@@ -270,6 +309,7 @@ public final class Bus {
         foreground = false;
         ui.removeCallbacks(checkResumedStream);
         ui.removeCallbacks(wakeAssist);
+        saveFaultHistory(true);
     }
 
     private final Runnable checkResumedStream = this::recoverResumedStream;
@@ -289,6 +329,7 @@ public final class Bus {
         ui.removeCallbacks(tick);
         ui.removeCallbacks(wakeAssist);
         closeStream();
+        saveFaultHistory(true);
         if (recorder.isRecording()) {
             recorder.stop();
         }
@@ -335,14 +376,38 @@ public final class Bus {
         Live l = live;
         if (l != null) {
             l.clearLatched();
+            persistedHistoryRevision = l.faultHistoryRevision();
         }
+        context.getSharedPreferences(FAULT_HISTORY_PREFS, Context.MODE_PRIVATE)
+                .edit().remove(KEY_FAULT_HISTORY).apply();
     }
 
     public void reset() {
         Live l = live;
         if (l != null) {
             l.reset();
+            saveFaultHistory(true);
         }
+    }
+
+    private void loadFaultHistory(Live target) {
+        String saved = context.getSharedPreferences(FAULT_HISTORY_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_FAULT_HISTORY, "");
+        if (saved != null && !saved.isEmpty()) {
+            target.importFaultHistoryJson(saved);
+        }
+        persistedHistoryRevision = target.faultHistoryRevision();
+    }
+
+    private void saveFaultHistory(boolean force) {
+        Live l = live;
+        if (l == null) return;
+        long rev = l.faultHistoryRevision();
+        if (!force && rev == persistedHistoryRevision) return;
+        persistedHistoryRevision = rev;
+        String json = l.exportFaultHistoryJson();
+        context.getSharedPreferences(FAULT_HISTORY_PREFS, Context.MODE_PRIVATE)
+                .edit().putString(KEY_FAULT_HISTORY, json).apply();
     }
 
     // ------------------------------------------------------------ simulation
@@ -389,7 +454,9 @@ public final class Bus {
         try {
             Dbc dbc = Dbc.parse(readAsset("can_database.json"));
             Faults faults = Faults.parse(readAsset("faults.json"));
-            live = new Live(dbc, faults);
+            Live loaded = new Live(dbc, faults);
+            loadFaultHistory(loaded);
+            live = loaded;
             state = "table " + dbc.size() + " messages, " + dbc.signalCount()
                     + " signals, " + faults.size() + " faults";
             open();
@@ -474,6 +541,7 @@ public final class Bus {
         if (old != null) {
             old.close();
         }
+        saveFaultHistory(true);
     }
 
     private final Runnable tick = new Runnable() {
@@ -483,6 +551,7 @@ public final class Bus {
                 return;
             }
             Live l = live;
+            saveFaultHistory(false);
             Live.Snapshot snapshot = l == null ? null : l.snapshot();
             long now = System.currentTimeMillis();
 
@@ -501,9 +570,9 @@ public final class Bus {
                 retryAt = now + RETRY_MS;
             } else if (streamedOn != null && snapshot != null) {
                 if (snapshot.pps <= 5 && "streaming".equals(state)) {
-                    state = wakeAssistEnabled ? "wake assist active (vehicle in sleep standby)"
+                    state = extendedUdsMode ? "extended session active (vehicle in sleep standby)"
                             : "vehicle in sleep standby";
-                } else if (snapshot.pps > 5 && ("wake assist active (vehicle in sleep standby)".equals(state)
+                } else if (snapshot.pps > 5 && ("extended session active (vehicle in sleep standby)".equals(state)
                         || "vehicle in sleep standby".equals(state))) {
                     state = "streaming";
                 }

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:DC539CFBD8 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.media.MediaCodec;
@@ -30,6 +39,7 @@ final class ScrcpyVideoPlayer {
     }
 
     private static final long PACKET_FLAG_CONFIG = 1L << 62;
+    // SOLA-PROV:DC539CFBD8 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final long PACKET_FLAG_KEY_FRAME = 1L << 61;
     private static final long PACKET_PTS_MASK = PACKET_FLAG_KEY_FRAME - 1;
     private static final int MAX_GOP_PACKETS = 240;

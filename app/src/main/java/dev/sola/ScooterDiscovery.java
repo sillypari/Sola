@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:57F21193F9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -43,6 +52,7 @@ final class ScooterDiscovery {
         void onComplete(boolean found);
     }
 
+    // SOLA-PROV:57F21193F9 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static final int PORT = Rpc.DEFAULT_PORT;
     private static final int PORT_TIMEOUT_MS = 850;
     private static final int MAX_NEIGHBORS = 96;

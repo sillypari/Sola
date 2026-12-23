@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:9CC0BEB3D4 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayList;
@@ -9,6 +18,7 @@ import java.util.function.BooleanSupplier;
 
 /** One completed ECU report for the Ola diagnostic application's status filter. */
 public final class DtcReport {
+    // SOLA-PROV:9CC0BEB3D4 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public static final int STATUS_FILTER = 0x09;
     static final int SERVICE = 0x19;
     static final int SUBFUNCTION = 0x02;
@@ -48,6 +58,17 @@ public final class DtcReport {
         /** UDS confirmedDTC: the ECU has promoted the event to a confirmed stored DTC. */
         public boolean isConfirmed() {
             return (status & 0x08) != 0;
+        }
+
+        /**
+         * A short state derived only from the UDS {@code testFailed} bit.
+         *
+         * <p>This is deliberately independent of {@link #isConfirmed()}. A confirmed DTC can be
+         * either failing now ({@code 0x09}) or retained in history without a current failure
+         * ({@code 0x08}, {@code 0x28}, and similar combinations).</p>
+         */
+        public String currentStateLabel() {
+            return isCurrent() ? "Failed now" : "Not failed now";
         }
     }
 

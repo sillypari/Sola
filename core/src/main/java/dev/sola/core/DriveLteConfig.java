@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:BA3F5B5496 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayList;
@@ -38,6 +47,7 @@ public final class DriveLteConfig {
 
     public static final String CONNECTIVITY_PKG = "com.olaelectric.connectivityservice";
     public static final String BROADCAST_ACTION = "com.olaelectric.configUpdated";
+    // SOLA-PROV:BA3F5B5496 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public static final String KEY_DRIVE_LTE = "Drive_Mode_LTE_Disable";
     public static final String KEY_PREF_LTE = "com.olaelectric.connectivityservice.LTE_FLAG";
 

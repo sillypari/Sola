@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:1795B053F9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.AlertDialog;
@@ -20,6 +29,7 @@ import dev.sola.core.Msg;
  */
 public final class ModeTab implements Tab {
 
+    // SOLA-PROV:1795B053F9 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public interface ModeListener {
         void onModeChanged(String networkMode, String vehicleMode);
     }
@@ -57,15 +67,15 @@ public final class ModeTab implements Tab {
         this.conn = conn;
         this.body = Ui.column(activity);
 
-        // 1. IPv4 Safety Guard Callout (shown only when connected via IPv4)
+        // 1. Connection Safety Callout (borderless soft tint)
         ipv4AlertBox = Ui.column(activity);
-        ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x18), 10, Ui.alpha(Ui.WARNING, 0x44)));
-        ipv4AlertBox.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 10), Ui.dp(activity, 14), Ui.dp(activity, 10));
+        ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x1A), 14, 0));
+        ipv4AlertBox.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 12), Ui.dp(activity, 14), Ui.dp(activity, 12));
         ipv4AlertBox.setVisibility(View.GONE);
 
         tvIpv4Title = Ui.text(activity, "IPv4 CONNECTION GUARD ACTIVE", 9.5f, Ui.WARNING);
         tvIpv4Title.setTypeface(Typeface.DEFAULT_BOLD);
-        tvIpv4Title.setLetterSpacing(0.08f);
+        tvIpv4Title.setLetterSpacing(0f);
         ipv4AlertBox.addView(tvIpv4Title);
 
         tvIpv4Warning = Ui.text(activity,
@@ -81,41 +91,30 @@ public final class ModeTab implements Tab {
         // 2. MoveOS Vehicle Operation Mode Card (Primary Controller)
         LinearLayout vehCard = Ui.card(activity);
         tvVehPin = Ui.pin(activity, "Checking", Ui.MUTED);
-        vehCard.addView(Ui.cardHeader(activity, R.drawable.ic_operation_mode, "Vehicle operation mode", tvVehPin));
+        vehCard.addView(Ui.cardHeader(activity, R.drawable.ic_operation_mode, "Vehicle Operation Mode", tvVehPin));
 
-        tvVehState = Ui.text(activity, "Checking current mode", 16, Ui.TEXT);
+        tvVehState = Ui.text(activity, "Checking Current Mode", 16, Ui.TEXT);
         tvVehState.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         tvVehState.setPadding(0, 0, 0, Ui.dp(activity, 2));
         vehCard.addView(tvVehState);
 
-        tvVehMeta = Ui.text(activity, "MoveOS lifecycle state", 11, Ui.MUTED);
+        tvVehMeta = Ui.text(activity, "MoveOS Lifecycle State", 11, Ui.MUTED);
         vehCard.addView(tvVehMeta);
 
-        tvVehDetail = Ui.note(activity, "Choose the operating profile used by MoveOS and diagnostic access.");
+        tvVehDetail = Ui.note(activity, "Select MoveOS operating mode.");
         tvVehDetail.setPadding(0, Ui.dp(activity, 5), 0, Ui.dp(activity, 10));
         vehCard.addView(tvVehDetail);
 
         // Vehicle Mode Action Buttons: Customer (2), Service (3), MFG (1)
-        LinearLayout btnRow = Ui.row(activity);
+        LinearLayout btnRow = Ui.segmentedContainer(activity);
 
-        btnCustomer = Ui.button(activity, "Customer", v -> confirm(Msg.OpMode.CUSTOMER, "cust"));
-        btnCustomer.setTypeface(Typeface.DEFAULT_BOLD);
+        btnCustomer = Ui.segmentButton(activity, "Customer", v -> confirm(Msg.OpMode.CUSTOMER, "cust"));
+        btnService = Ui.segmentButton(activity, "Service", v -> confirm(Msg.OpMode.SERVICE, "serv"));
+        btnMfg = Ui.segmentButton(activity, "MFG", v -> confirm(Msg.OpMode.MFG, "mfg"));
 
-        btnService = Ui.button(activity, "Service", v -> confirm(Msg.OpMode.SERVICE, "serv"));
-        btnService.setTypeface(Typeface.DEFAULT_BOLD);
-
-        btnMfg = Ui.button(activity, "MFG", v -> confirm(Msg.OpMode.MFG, "mfg"));
-        btnMfg.setTypeface(Typeface.DEFAULT_BOLD);
-
-        btnRow.addView(btnCustomer, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
-
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
-        spLp.leftMargin = Ui.dp(activity, 6);
-        btnRow.addView(btnService, spLp);
-
-        LinearLayout.LayoutParams mfgLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
-        mfgLp.leftMargin = Ui.dp(activity, 6);
-        btnRow.addView(btnMfg, mfgLp);
+        btnRow.addView(btnCustomer, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f));
+        btnRow.addView(btnService, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f));
+        btnRow.addView(btnMfg, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f));
 
         vehCard.addView(btnRow);
         body.addView(vehCard);
@@ -125,7 +124,7 @@ public final class ModeTab implements Tab {
         // 3. Network Firewall & Scooter Security Mode Card (Status & Sync)
         LinearLayout netCard = Ui.card(activity);
         tvNetPin = Ui.pin(activity, "Checking", Ui.MUTED);
-        netCard.addView(Ui.cardHeader(activity, R.drawable.ic_shield, "Network access", tvNetPin));
+        netCard.addView(Ui.cardHeader(activity, R.drawable.ic_shield, "Network Access", tvNetPin));
 
         tvNetDetail = Ui.text(activity,
                 "Customer restricts IPv4 diagnostics; Service and MFG enable workshop access.",
@@ -145,9 +144,10 @@ public final class ModeTab implements Tab {
         tvResult.setVisibility(View.GONE);
         body.addView(tvResult);
 
-        // 5. Refresh State Control
-        btnRefresh = Ui.button(activity, "Refresh mode state", v -> refresh());
-        btnRefresh.setTextSize(12);
+        // 5. Refresh State Control (crisp surface button so it stands out from page bg)
+        btnRefresh = Ui.button(activity, "Refresh", v -> refresh());
+        btnRefresh.setBackground(Ui.rippleRound(activity, Ui.isDarkTheme() ? Ui.SURFACE_HIGH : Ui.SURFACE, 12, Ui.alpha(Ui.TEXT, 0x10)));
+        btnRefresh.setTextSize(13);
         btnRefresh.setTypeface(Typeface.DEFAULT_BOLD);
         body.addView(btnRefresh, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
     }
@@ -177,41 +177,31 @@ public final class ModeTab implements Tab {
 
     public void refresh() {
         if (!conn.ready()) {
-            tvNetPin.setText("DISCONNECTED");
-            tvNetPin.setTextColor(Ui.DIM);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
+            Ui.pill(tvNetPin, "DISCONNECTED", Ui.DIM);
             tvNetDetail.setText("Connect to scooter to inspect firewall status and vehicle operation mode.");
             tvVehState.setText("Scooter disconnected");
-            tvVehPin.setText("OFFLINE");
-            tvVehPin.setTextColor(Ui.DIM);
-            tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
-            btnCustomer.setEnabled(false);
-            btnService.setEnabled(false);
-            btnMfg.setEnabled(false);
-            btnCustomer.setAlpha(0.4f);
-            btnService.setAlpha(0.4f);
-            btnMfg.setAlpha(0.4f);
+            Ui.pill(tvVehPin, "OFFLINE", Ui.DIM);
+            Ui.setButtonEnabled(btnCustomer, false);
+            Ui.setButtonEnabled(btnService, false);
+            Ui.setButtonEnabled(btnMfg, false);
             ipv4AlertBox.setVisibility(View.GONE);
             return;
         }
 
         boolean ipv6 = conn.ipv6();
-        btnCustomer.setEnabled(ipv6);
-        btnService.setEnabled(true);
-        btnMfg.setEnabled(true);
-        btnCustomer.setAlpha(ipv6 ? 1f : 0.4f);
-        btnService.setAlpha(1f);
-        btnMfg.setAlpha(1f);
+        Ui.setButtonEnabled(btnCustomer, ipv6);
+        Ui.setButtonEnabled(btnService, true);
+        Ui.setButtonEnabled(btnMfg, true);
 
         if (!ipv6) {
             ipv4AlertBox.setVisibility(View.VISIBLE);
-            ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x18), 10, Ui.alpha(Ui.WARNING, 0x44)));
+            ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x1A), 14, 0));
             tvIpv4Title.setText("IPv4 CONNECTION GUARD ACTIVE");
             tvIpv4Title.setTextColor(Ui.WARNING);
             tvIpv4Warning.setText("Customer mode closes this IPv4 diagnostic link. Reconnect over IPv6 before switching.");
         } else {
             ipv4AlertBox.setVisibility(View.VISIBLE);
-            ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.POSITIVE, 0x18), 10, Ui.alpha(Ui.POSITIVE, 0x44)));
+            ipv4AlertBox.setBackground(Ui.round(activity, Ui.alpha(Ui.POSITIVE, 0x1A), 14, 0));
             tvIpv4Title.setText("SAFE SWITCHING ACTIVE • IPv6 LINK");
             tvIpv4Title.setTextColor(Ui.POSITIVE);
             tvIpv4Warning.setText("IPv6 diagnostic link remains available when switching operation modes.");
@@ -228,12 +218,8 @@ public final class ModeTab implements Tab {
             return new Object[]{netMode, opMode};
         }, (value, error) -> {
             if (error != null) {
-                tvNetPin.setText("RPC ERROR");
-                tvNetPin.setTextColor(Ui.BAD);
-                tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.BAD, 0x22), 12, 0));
-                tvVehPin.setText("RPC ERROR");
-                tvVehPin.setTextColor(Ui.BAD);
-                tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.BAD, 0x22), 12, 0));
+                Ui.pill(tvNetPin, "RPC ERROR", Ui.BAD);
+                Ui.pill(tvVehPin, "RPC ERROR", Ui.BAD);
                 tvResult.setText("RPC error: " + error.getMessage());
                 tvResult.setTextColor(Ui.BAD);
                 tvResult.setVisibility(View.VISIBLE);
@@ -255,13 +241,13 @@ public final class ModeTab implements Tab {
 
         // 1. Reset default button states
         btnCustomer.setText("Customer");
-        Ui.styleChoice(btnCustomer, false);
+        Ui.styleSegment(btnCustomer, false);
 
         btnService.setText("Service");
-        Ui.styleChoice(btnService, false);
+        Ui.styleSegment(btnService, false);
 
         btnMfg.setText("MFG");
-        Ui.styleChoice(btnMfg, false);
+        Ui.styleSegment(btnMfg, false);
 
         // 2. Vehicle Operation Mode card updates
         if (op != null) {
@@ -270,62 +256,46 @@ public final class ModeTab implements Tab {
             tvVehState.setText(vName.substring(0, 1) + vName.substring(1).toLowerCase());
             String meta = (!TextUtils.isEmpty(op.modifiedBy) ? "Set By: " + op.modifiedBy : "")
                     + (!TextUtils.isEmpty(op.modifiedTsStr) ? "  ·  " + op.modifiedTsStr : "");
-            tvVehMeta.setText(meta.isEmpty() ? "MoveOS lifecycle state" : meta);
+            tvVehMeta.setText(meta.isEmpty() ? "MoveOS Lifecycle State" : meta);
 
             switch (op.mode) {
                 case Msg.OpMode.CUSTOMER:
-                    tvVehPin.setTextColor(Ui.POSITIVE);
-                    tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.POSITIVE, 0x22), 12, 0));
-                    Ui.styleChoice(btnCustomer, true);
+                    Ui.pill(tvVehPin, vName, Ui.POSITIVE);
+                    Ui.styleSegment(btnCustomer, true);
                     break;
                 case Msg.OpMode.SERVICE:
-                    tvVehPin.setTextColor(Ui.WARNING);
-                    tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 12, 0));
-                    Ui.styleChoice(btnService, true);
+                    Ui.pill(tvVehPin, vName, Ui.WARNING);
+                    Ui.styleSegment(btnService, true);
                     break;
                 case Msg.OpMode.MFG:
-                    tvVehPin.setTextColor(Ui.WARNING);
-                    tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 12, 0));
-                    Ui.styleChoice(btnMfg, true);
+                    Ui.pill(tvVehPin, vName, Ui.WARNING);
+                    Ui.styleSegment(btnMfg, true);
                     break;
                 default:
-                    tvVehPin.setTextColor(Ui.MUTED);
-                    tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
+                    Ui.pill(tvVehPin, vName, Ui.MUTED);
                     break;
             }
         } else {
-            tvVehPin.setText("UNAVAILABLE");
-            tvVehPin.setTextColor(Ui.DIM);
-            tvVehPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
-            tvVehState.setText("Mode unavailable");
-            tvVehMeta.setText("MoveOS lifecycle state");
+            Ui.pill(tvVehPin, "UNAVAILABLE", Ui.DIM);
+            tvVehState.setText("Mode Unavailable");
+            tvVehMeta.setText("MoveOS Lifecycle State");
         }
 
         // 3. Network Firewall & Scooter Security card updates
         if ("cust".equals(netMode)) {
-            tvNetPin.setText("CUSTOMER (LOCKED)");
-            tvNetPin.setTextColor(Ui.POSITIVE);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.POSITIVE, 0x22), 12, 0));
+            Ui.pill(tvNetPin, "CUSTOMER", Ui.POSITIVE);
             tvNetDetail.setText("IPv4 diagnostics and untrusted ADB keys are blocked.");
         } else if ("serv".equals(netMode)) {
-            tvNetPin.setText("SERVICE (ADB UNLOCKED)");
-            tvNetPin.setTextColor(Ui.WARNING);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 12, 0));
+            Ui.pill(tvNetPin, "SERVICE", Ui.WARNING);
             tvNetDetail.setText("Workshop diagnostics and authorized ADB access are enabled.");
         } else if ("mfg".equals(netMode)) {
-            tvNetPin.setText("MFG (OPEN ENGINEERING)");
-            tvNetPin.setTextColor(Ui.WARNING);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x22), 12, 0));
+            Ui.pill(tvNetPin, "MFG", Ui.WARNING);
             tvNetDetail.setText("Factory engineering diagnostics and ADB access are enabled.");
         } else if (netMode.isEmpty()) {
-            tvNetPin.setText("NOT SET");
-            tvNetPin.setTextColor(Ui.DIM);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
+            Ui.pill(tvNetPin, "NOT SET", Ui.DIM);
             tvNetDetail.setText("Android property persist.ola.security.scootermode is not set.");
         } else {
-            tvNetPin.setText(netMode.toUpperCase());
-            tvNetPin.setTextColor(Ui.TEXT);
-            tvNetPin.setBackground(Ui.round(activity, Ui.alpha(Ui.MUTED, 0x22), 12, 0));
+            Ui.pill(tvNetPin, netMode.toUpperCase(), Ui.TEXT);
             tvNetDetail.setText("Android property persist.ola.security.scootermode = " + netMode);
         }
     }
@@ -363,17 +333,13 @@ public final class ModeTab implements Tab {
 
         final int modeToApply = targetMode;
         final String netToApply = netMode;
-        new AlertDialog.Builder(activity)
-                .setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("Switch", (d, w) -> apply(modeToApply, netToApply))
-                .setNegativeButton("Cancel", null)
-                .show();
+        Ui.confirmDialog(activity, title, message,
+                "Cancel", "Switch", false, () -> apply(modeToApply, netToApply));
     }
 
     private void apply(int targetMode, String netMode) {
         tvResult.setVisibility(View.VISIBLE);
-        tvResult.setText("Switching Vehicle Operation Mode to " + modeName(targetMode).toUpperCase() + " via gRPC...");
+        tvResult.setText("Switching Vehicle Operation Mode to " + modeName(targetMode).toUpperCase() + " via gRPC…");
         tvResult.setTextColor(Ui.DIM);
         conn.run(rpc -> {
             // 1. Send gRPC SetVehicleOperationMode

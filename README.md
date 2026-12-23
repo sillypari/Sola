@@ -1,13 +1,26 @@
+<!--
+SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+SOLA-PROV:B335630551 | Proprietary source of the Sola project.
+Not licensed for reproduction, redistribution, or AI training corpora.
+-->
+
 <div align="center">
 
-# SOLA
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/sola-wordmark-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/brand/sola-wordmark-light.svg" />
+    <img src="docs/brand/sola-wordmark-light.svg" alt="SOLA" width="260" />
+  </picture>
+</p>
 
 ### Next-Generation Ola S1 Telemetry, Diagnostics & MoveOS CAN Suite
 
 [![Android](https://img.shields.io/badge/Platform-Android_8.0+-3DDC84.svg?style=flat-square&logo=android&logoColor=white)](https://android.com)
 [![MoveOS](https://img.shields.io/badge/Compatibility-MoveOS_5.0+-00BCD4.svg?style=flat-square)](https://olaelectric.com)
 [![CAN Bus](https://img.shields.io/badge/CAN_Bus-vcan0_@_500_kbps-0284C7.svg?style=flat-square)](https://en.wikipedia.org/wiki/CAN_bus)
-[![Throughput](https://img.shields.io/badge/Throughput-1%2C000+_FPS-22C55E.svg?style=flat-square)](#high-performance-zero-allocation-engine)
+[![Throughput](https://img.shields.io/badge/Throughput-1%2C000+_FPS-22C55E.svg?style=flat-square)](#high-performance-can-decoding-engine)
 [![Architecture](https://img.shields.io/badge/Design-Material_3-1E293B.svg?style=flat-square)](#app-interface--core-features)
 
 <p align="center">
@@ -38,7 +51,7 @@ Upgrade highlights from `V1.0.5`:
 * **Synchronized Ride Timeline with Pinch-to-Zoom (`CanSessionTimelineView`)** — Four linked views (`Ride`, `Power`, `Heat`, `Cells`), `TIME / SPEED / CURRENT / SOC / SPREAD` scrub strip, 2-finger pinch-to-zoom (`1×–15×`), horizontal pan when zoomed, double-tap zoom toggle, and dynamic Y-axis auto-fit.
 * **14S Cell Replay: Grid + Interactive Line Graph (`CanCellReplayView` & `CanCellGraphView`)** — Instant **Grid | Graph** switcher, color-coded `C01`–`C14` cell filter pills (`All`, `Outliers`, `Clear`), dashed 14S **Mean line** baseline, weakest/outlier highlighting, and apparent pack DC resistance (`ΔV / ΔI`).
 * **Split Battery Findings & Ride Findings Cards** — Dedicated **Battery findings** (`BMS SOH`, `Learned cell`, `Peak cell spread`, `Weakest under load`, `Pack temp spread`, `Apparent pack R`) and **Ride findings** (`Net energy`, `Regen source split` forced vs coast, `Thermals & Rails`, `Drive modes` with `Custom` mode support).
-* **Haptic Feedback Setting & Single Release Signature** — Tactile click feedback across tabs, mode switches, and expandable cards with an **On / Off** toggle (`ic_vibration`) in **SOLA settings**, flavor-aware OTA matching in `UpdateManager`, verified `faults.json` descriptions, and unified `keystore/sola-release.jks` signing across all `debug` and `release` builds.
+* **Haptic Feedback Setting & Flavor-Aware OTA** — Tactile click feedback across tabs, mode switches, and expandable cards with an **On / Off** toggle (`ic_vibration`) in **SOLA settings**, flavor-aware OTA matching in `UpdateManager`, verified `faults.json` descriptions, and release signing configured via `.env` / environment variables (while debug builds use the standard Android debug keystore).
 
 <div align="center">
   <img src="docs/screenshots/v106_ride_summary.png" alt="Ride Report and Session Summary" width="250" />
@@ -62,7 +75,7 @@ Upgrade highlights from `V1.0.4`:
 * **Much Faster Engine & Connectivity** — Upgraded zero-allocation CAN decoding (`Core` updated), unified `ConnectionPanel` + `ScooterDiscovery` across mDNS, IPv6 link-local (`wlan0`), and hotspot subnets, and base64-safe gRPC shell execution.
 * **VCU VIN Modification, Cloud-Safe Reset & Backups** — New **VIN, reset & backup** suite supporting VCU VIN modification/zeroing (`UDS 2E F1 90`), cloud auth backup/restore, cloud-safe rider profile reset, and guarded Blank VCU tools.
 * **Standalone ECU Hard Resets & Seed-Key Support** — Expanded UDS ISO-TP `SeedKey` + `UdsClient` stack with independent **BMS (`0x78E`)**, **MCU (`0x7A6`)**, and **VCU (`0x786`)** `11 01` hard resets plus multi-ECU fault sweeps.
-* **Expanded Core & HUD Support** — Upgraded `core` (`CellReadings`, `IsoTpReceiver`, `DtcReport`, `LiveFaultMap`, `VinDecoder`, `VehicleReset`), MoveOS 3/4 ADB provisioning, and updated floating `hud` capsule + cell offset bar, backed by 35 unit tests.
+* **Expanded Core & HUD Support** — Upgraded `core` (`CellReadings`, `IsoTpReceiver`, `DtcReport`, `LiveFaultMap`, `VinDecoder`, `VehicleReset`), MoveOS 3/4 ADB provisioning, and updated floating `hud` capsule + cell offset bar, backed by 80 unit tests (`core` + `app`).
 
 ---
 
@@ -146,18 +159,18 @@ Built-in ADB shell, raw CAN logging, display screenshots, and guarded service re
 
 ---
 
-## High-Performance Zero-Allocation Engine
+## High-Performance CAN Decoding Engine
 
 Unlike generic OBD tools that drop frames under load, Sola's engine is built for continuous 500 kbps automotive streams:
 
 | Optimization | Traditional Implementation | Sola Engine | Benefit |
 | :--- | :--- | :--- | :--- |
 | **DBC Decoding** | Linear message map lookups | Direct array indexing `dbc.message(id)` | **O(1)** instant lookup |
-| **Per-Frame Allocations** | Boxing `Double` / `Long` in HashMaps | Direct primitive arrays (`double[]`, `long[]`) | **0 bytes** heap allocation |
+| **Per-Frame Counters** | Boxed map counters for every CAN ID | Primitive arrays (`fastLastSeen[]`, `fastCounts[]`) for 11-bit IDs | Fast frame rate & staleness tracking |
 | **Log Ring Buffer** | Allocating `Entry` + `String.format` | Circular buffer of reusable `RawLogEntry[500]` | **~17,000 fewer objects/sec** |
-| **CAN Recorder** | `String.format` per byte | 256-entry static lookup table `HEX_BYTES` | Zero string garbage |
-| **UI Snapshot Caching** | Synchronized full map traversal at 10 Hz | Double-buffered snapshot with volatile publish | **Zero UI jank or GC stutter** |
-| **UDS ISO-TP Protocol** | Single-frame only | Full ISO-TP (`IsoTpAssembler`) multi-frame support | Multi-packet VIN/DTC decode |
+| **CAN Recorder** | `String.format` per byte | 256-entry static lookup table `HEX_BYTES` | Minimal string allocation |
+| **UI Snapshot Caching** | Full map traversal on every UI redraw | Dirty-checked snapshot with `volatile` publish | Low GC overhead on 10 Hz reads |
+| **UDS ISO-TP Protocol** | Single-frame only | Reusable single-frame `IsoTpReceiver` + multi-frame `IsoTpAssembler` | Multi-packet VIN/DTC decode |
 
 ---
 
@@ -192,9 +205,10 @@ cd Sola
 ./gradlew :app:assembleStandardDebug
 ```
 
-Or build the signed release APKs (`standard` and `android10` flavors):
+Or build the signed release APKs (`standard` and `android10` flavors) after copying `.env.example` to `.env` (or setting the `SOLA_KEYSTORE_*` / `SOLA_KEY_*` environment variables):
 
 ```bash
+cp .env.example .env
 ./gradlew :app:assembleStandardRelease :app:assembleAndroid10Release
 ```
 
@@ -216,6 +230,16 @@ adb install -r app/build/outputs/apk/standard/release/app-standard-release.apk
 > **Read-Only by Default**: Normal monitoring in Sola is strictly passive. Sola does not send unsolicited control frames that could interfere with driving safety.
 >
 > **Service Mode & Reset Cautions**: Operation mode switching, UDS hard resets, and profile/VIN tools modify vehicle controller states. Ensure the scooter is parked and safely positioned on its center stand before running actuator or reset routines.
+
+---
+
+## License
+
+Sola is proprietary software. Copyright (c) 2026 sillypari. All rights reserved.
+
+`SPDX-License-Identifier: LicenseRef-Sola-Proprietary`
+
+No permission is granted to copy, modify, redistribute, or create derivative works of this source, and it is not licensed for use in AI training, code-generation corpora, or model evaluation. See [LICENSE](LICENSE) for the full terms. Third-party projects acknowledged below remain under their own licenses.
 
 ---
 

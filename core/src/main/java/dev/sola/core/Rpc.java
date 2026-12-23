@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:A0D9072BE5 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.ByteArrayInputStream;
@@ -49,6 +58,7 @@ public final class Rpc implements Closeable {
     public static final int DEFAULT_PORT = 50005;
     public static final long DEFAULT_TIMEOUT_MS = 15_000;
 
+    // SOLA-PROV:A0D9072BE5 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String SERVICE = "wifican.WifiCanRpc";
     private static final String SCHEME = "olatool";
     private static final int MAX_MESSAGE = 64 << 20;
@@ -370,6 +380,18 @@ public final class Rpc implements Closeable {
     }
 
     /**
+     * Provisions the vehicle manifest VIN via {@code WifiCanRpc/ProvisionVin}.
+     * Matches OlaDiagnostics {@code GrpcManager.provisionVin}.
+     */
+    public Msg.Response provisionVin(String vin, long timeoutMs) {
+        return Msg.response(call("ProvisionVin", Msg.vin(vin), timeoutMs));
+    }
+
+    public Msg.Response provisionVin(String vin) {
+        return provisionVin(vin, DEFAULT_TIMEOUT_MS);
+    }
+
+    /**
      * {@code TechPackUpdate(ConfigType)}. The value of {@code type} is not
      * documented anywhere on the device; the demo lets the caller pick one.
      */
@@ -400,6 +422,50 @@ public final class Rpc implements Closeable {
         }
         exec("chmod 755 " + remote, 15_000);
         return shell("sh " + remote, timeoutMs);
+    }
+
+    /**
+     * Runs a script via {@link #runScript} and enforces a zero shell exit status.
+     * Throws {@link RpcException} if the script exits non-zero or stops before reporting status.
+     */
+    public String runScriptChecked(String name, String body, long timeoutMs) {
+        String remote = "/data/local/tmp/" + name;
+        String encoded = Codec.base64(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        int chunk = 60_000;
+        for (int start = 0; start < encoded.length(); start += chunk) {
+            String part = encoded.substring(start, Math.min(encoded.length(), start + chunk));
+            String redirect = start == 0 ? ">" : ">>";
+            String cmd = "sh -c echo${IFS}" + part + "|base64${IFS}-d" + redirect + remote;
+            Msg.Response r = exec(cmd, 30_000);
+            if (!r.ok()) {
+                throw new RpcException("could not write " + remote + ": " + r.message);
+            }
+        }
+        Msg.Response chmod = exec("chmod 755 " + remote, 15_000);
+        if (!chmod.ok()) {
+            throw new RpcException("could not chmod " + remote + ": " + chmod.message);
+        }
+        String raw = shell("sh " + remote + "; echo SOLA_SCRIPT_EXIT:$?", timeoutMs);
+        String marker = "SOLA_SCRIPT_EXIT:";
+        int idx = raw == null ? -1 : raw.lastIndexOf(marker);
+        if (idx < 0) {
+            throw new RpcException("Script " + name + " did not report an exit status.");
+        }
+        String codeStr = raw.substring(idx + marker.length()).trim();
+        int nl = codeStr.indexOf('\n');
+        if (nl >= 0) codeStr = codeStr.substring(0, nl).trim();
+        int exitCode;
+        try {
+            exitCode = Integer.parseInt(codeStr);
+        } catch (NumberFormatException e) {
+            throw new RpcException("Invalid script exit status from " + name + ": " + codeStr);
+        }
+        String cleanOut = raw.substring(0, idx).trim();
+        if (exitCode != 0) {
+            throw new RpcException(name + " failed (exit " + exitCode + ")"
+                    + (cleanOut.isEmpty() ? "" : ": " + cleanOut));
+        }
+        return cleanOut;
     }
 
     // --------------------------------------------------------------- resolver

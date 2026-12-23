@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:FE589F0CD7 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.text.InputType;
@@ -18,6 +27,7 @@ import android.widget.TextView;
  */
 public final class TechPackTab implements Tab {
 
+    // SOLA-PROV:FE589F0CD7 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final String[] CANDIDATES = {
             "on", "off", "ON", "OFF", "enable", "disable",
             "techpack_on", "techpack_off", "true", "false", "1", "0"
@@ -48,18 +58,10 @@ public final class TechPackTab implements Tab {
         LinearLayout card = Ui.card(activity);
         card.addView(Ui.heading(activity, "ConfigType.type"));
 
-        type = new EditText(activity);
+        type = Ui.inputField(activity, "Configuration type", true);
         type.setText("techpack_on");
-        type.setTextSize(14);
-        type.setTextColor(Ui.TEXT);
-        type.setHintTextColor(Ui.DIM);
-        type.setTypeface(android.graphics.Typeface.MONOSPACE);
         type.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        type.setSingleLine(true);
-        type.setBackground(Ui.round(activity, Ui.BG, 8, Ui.LINE));
-        type.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
-                Ui.dp(activity, 12), Ui.dp(activity, 8));
         card.addView(type);
 
         TextView pick = Ui.note(activity, "Try one of these:");
@@ -119,7 +121,7 @@ public final class TechPackTab implements Tab {
             show("Connect to the scooter first.", Ui.WARN);
             return;
         }
-        show("sending type=\"" + value + "\" ...", Ui.DIM);
+        show("Sending type=\"" + value + "\"…", Ui.DIM);
         conn.run(rpc -> rpc.techPackUpdate(value), (update, error) -> {
             if (error != null) {
                 show("Call failed:\n" + error.getMessage(), Ui.BAD);

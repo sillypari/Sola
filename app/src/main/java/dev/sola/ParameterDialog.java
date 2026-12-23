@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:2C84788F40 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Dialog;
@@ -37,31 +46,12 @@ public final class ParameterDialog {
 
         LinearLayout root = Ui.column(context);
         root.setPadding(Ui.dp(context, 20), Ui.dp(context, 18), Ui.dp(context, 20), Ui.dp(context, 20));
-        root.setBackground(Ui.round(context, Ui.SURFACE, 20, Ui.LINE));
+        root.setBackground(Ui.round(context, Ui.SURFACE, 24, 0));
 
-        // 1. Header Row (Category pill + CAN ID pill)
-        LinearLayout headerRow = Ui.row(context);
-        headerRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        String catText = (category != null && !category.isEmpty()) ? category.toUpperCase(Locale.ROOT) : "DIAGNOSTIC SIGNAL";
-        TextView catPill = Ui.pin(context, catText, Ui.PRIMARY);
-        headerRow.addView(catPill);
-
-        if (canId != null && !canId.isEmpty()) {
-            View s = new View(context);
-            s.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(context, 8), 1));
-            headerRow.addView(s);
-
-            String canText = canId.startsWith("0x") ? canId : "0x" + canId;
-            TextView canPill = Ui.pin(context, "CAN " + canText, Ui.MUTED);
-            headerRow.addView(canPill);
-        }
-        root.addView(headerRow);
-
-        // 2. Title
+        // 1. Title (redundant category & CAN ID pills removed; both appear in Technical Details)
         TextView tvTitle = Ui.text(context, title, 18, Ui.TEXT);
         tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, Ui.dp(context, 12), 0, Ui.dp(context, 6));
+        tvTitle.setPadding(0, 0, 0, Ui.dp(context, 4));
         root.addView(tvTitle);
 
         // 3. Live Value Hero Row
@@ -90,7 +80,7 @@ public final class ParameterDialog {
         // 4. "What This Measures" Section
         TextView lblDesc = Ui.text(context, "WHAT THIS MEASURES", 10, Ui.DIM);
         lblDesc.setTypeface(Typeface.DEFAULT_BOLD);
-        lblDesc.setLetterSpacing(0.06f);
+        lblDesc.setLetterSpacing(0f);
         lblDesc.setPadding(0, Ui.dp(context, 14), 0, Ui.dp(context, 6));
         root.addView(lblDesc);
 
@@ -101,10 +91,10 @@ public final class ParameterDialog {
         tvDesc.setLineSpacing(Ui.dp(context, 3), 1.0f);
         root.addView(tvDesc);
 
-        // 5. Technical Specifications Box
-        TextView lblTech = Ui.text(context, "TECHNICAL SPECIFICATIONS", 10, Ui.DIM);
+        // 5. Compact Technical Details Box
+        TextView lblTech = Ui.text(context, "TECHNICAL DETAILS", 10, Ui.DIM);
         lblTech.setTypeface(Typeface.DEFAULT_BOLD);
-        lblTech.setLetterSpacing(0.06f);
+        lblTech.setLetterSpacing(0f);
         lblTech.setPadding(0, Ui.dp(context, 16), 0, Ui.dp(context, 8));
         root.addView(lblTech);
 
@@ -112,23 +102,18 @@ public final class ParameterDialog {
         techBox.setPadding(Ui.dp(context, 12), Ui.dp(context, 10), Ui.dp(context, 12), Ui.dp(context, 10));
         techBox.setBackground(Ui.round(context, Ui.SURFACE_HIGH, 12, 0));
 
-        addSpecRow(context, techBox, "DBC Signal Name", (dbcName != null && !dbcName.isEmpty()) ? dbcName : title);
-        addSpecRow(context, techBox, "CAN Message ID", (canId != null && !canId.isEmpty()) ? canId : "Proprietary Bus");
-        addSpecRow(context, techBox, "Safe Operating Range", (safeRange != null && !safeRange.isEmpty()) ? safeRange : "OEM Calibrated");
-        addSpecRow(context, techBox, "Source Controller", (category != null && !category.isEmpty()) ? category + " ECU" : "Vehicle Bus");
+        addSpecRow(context, techBox, "Normal Range", (safeRange != null && !safeRange.isEmpty()) ? safeRange : "OEM Calibrated");
+        String ctrlText = (category != null && !category.isEmpty()) ? category : "Vehicle Bus";
+        String idText = (canId != null && !canId.isEmpty()) ? (canId.startsWith("0x") ? canId : "0x" + canId) : "";
+        addSpecRow(context, techBox, "Controller · Frame", idText.isEmpty() ? ctrlText : ctrlText + " · " + idText);
+        addSpecRow(context, techBox, "DBC Signal", (dbcName != null && !dbcName.isEmpty()) ? dbcName : title);
         root.addView(techBox);
 
         // 6. Close Button
-        Button btnClose = new Button(context);
-        btnClose.setText("CLOSE");
-        btnClose.setTextSize(13);
-        btnClose.setTextColor(Ui.TEXT);
-        btnClose.setTypeface(Typeface.DEFAULT_BOLD);
-        btnClose.setBackground(Ui.round(context, Ui.SURFACE_HIGH, 12, Ui.LINE));
+        Button btnClose = Ui.button(context, "Close", v -> dialog.dismiss());
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(context, 44));
         clp.topMargin = Ui.dp(context, 18);
         btnClose.setLayoutParams(clp);
-        btnClose.setOnClickListener(v -> dialog.dismiss());
         root.addView(btnClose);
 
         scroll.addView(root);
@@ -145,6 +130,7 @@ public final class ParameterDialog {
         dialog.show();
     }
 
+    // SOLA-PROV:2C84788F40 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static void addSpecRow(Context context, LinearLayout parent, String key, String val) {
         LinearLayout row = Ui.row(context);
         row.setPadding(0, Ui.dp(context, 3), 0, Ui.dp(context, 3));

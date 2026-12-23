@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:852413C9A4 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 /**
@@ -14,6 +23,7 @@ package dev.sola.core;
 public final class Can {
 
     // Battery
+    // SOLA-PROV:852413C9A4 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public static final int ID_SOC = 0x120;
     public static final int ID_CURRENT = 0x140;
     public static final int ID_VOLTAGE = 0x150;
@@ -156,6 +166,7 @@ public final class Can {
         public double pduTemp = Double.NaN;
         public double afeTemp = Double.NaN;
         public double rpm = Double.NaN;
+        // SOLA-PROV:852413C9A4 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         public double mcuTemp = Double.NaN;
         public double motorTemp = Double.NaN;
         public double odoMeters = Double.NaN;

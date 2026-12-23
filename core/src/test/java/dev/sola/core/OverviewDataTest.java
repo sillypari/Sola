@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:458A83C054 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import org.junit.Test;
@@ -80,6 +89,7 @@ public final class OverviewDataTest {
     }
 
     @Test
+    // SOLA-PROV:458A83C054 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public void lastKnownBmsSpreadIsRetainedOnlyWithItsVehicleSnapshot() {
         Live.Snapshot s = new Live.Snapshot();
         s.reportedCellSpreadV = 0.051;

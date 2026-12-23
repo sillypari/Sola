@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:21B1C9113C | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -23,6 +32,10 @@ final class CanSessionTimelineView extends View {
     static final int POWER = 1;
     static final int THERMAL = 2;
     static final int CELLS = 3;
+    static final int CHARGE = 4;
+    static final int CHARGE_TAPER = 5;
+    static final int CHARGE_THERMAL = 6;
+    static final int CHARGE_DIVERGENCE = 7;
 
     interface SelectionListener {
         void onSelected(int index);
@@ -38,6 +51,7 @@ final class CanSessionTimelineView extends View {
     private final DashPathEffect zeroDash = new DashPathEffect(new float[]{10f, 8f}, 0f);
     private final TimeViewport viewport = new TimeViewport();
     private final TimeChartTouchHandler touchHandler;
+    // SOLA-PROV:21B1C9113C | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private CanDumpAnalyzer.Session session;
     private int mode = RIDE;
     private int selectedIndex;
@@ -47,11 +61,16 @@ final class CanSessionTimelineView extends View {
         super(context);
         setMinimumHeight(Ui.dp(context, 272));
         setFocusable(true);
-        setContentDescription("Recorded ride timeline");
+        setContentDescription("Recorded session timeline");
         touchHandler = new TimeChartTouchHandler(this, viewport, new TimeChartTouchHandler.Callback() {
             @Override public float plotLeft() { return CanSessionTimelineView.this.plotLeft(); }
             @Override public float plotRight() { return CanSessionTimelineView.this.plotRight(); }
             @Override public CanDumpAnalyzer.Session session() { return session; }
+            @Override public boolean allowZoom() { return !isSocMode(); }
+            @Override public int nearestIndexAtPixel(float x) {
+                if (isSocMode()) return nearestIndexForSocPixel(x, plotLeft(), plotRight());
+                return viewport.nearestIndexAtPixel(session, x, plotLeft(), plotRight());
+            }
             @Override public void onSelectIndex(int index) {
                 selectedIndex = index;
                 invalidate();
@@ -68,6 +87,9 @@ final class CanSessionTimelineView extends View {
     }
 
     void setMode(int mode) {
+        if (isSocMode(this.mode) != isSocMode(mode)) {
+            viewport.reset();
+        }
         this.mode = mode;
         invalidate();
     }
@@ -111,7 +133,15 @@ final class CanSessionTimelineView extends View {
     }
 
     private boolean isDualMode() {
-        return mode != THERMAL;
+        return mode != THERMAL && mode != CHARGE_TAPER;
+    }
+
+    private boolean isSocMode() {
+        return isSocMode(mode);
+    }
+
+    private static boolean isSocMode(int chartMode) {
+        return chartMode == CHARGE_TAPER || chartMode == CHARGE_DIVERGENCE;
     }
 
     private float plotLeft() {
@@ -123,6 +153,7 @@ final class CanSessionTimelineView extends View {
     }
 
     @Override
+    // SOLA-PROV:21B1C9113C | Sola proprietary code; reuse requires written permission (see LICENSE).
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (session == null || session.points.size() < 2) {
@@ -145,6 +176,22 @@ final class CanSessionTimelineView extends View {
         float markerX = viewport.elapsedToX(selected.elapsedMs, duration, left, right);
 
         switch (mode) {
+            case CHARGE:
+                drawDual(canvas, left, top, right, bottom, selected, markerX,
+                        p -> p.packV, Ui.PRIMARY, "Pack", "V", 2, false,
+                        p -> p.packA, Ui.POSITIVE, "Current", "A", 1);
+                break;
+            case CHARGE_TAPER:
+                drawChargeTaper(canvas, left, top, right, bottom, selected);
+                return;
+            case CHARGE_THERMAL:
+                drawDual(canvas, left, top, right, bottom, selected, markerX,
+                        p -> p.packC, Ui.POSITIVE, "Pack", "°C", 1, false,
+                        p -> p.packTempSpreadC, Ui.WARNING, "Temp Δ", "°C", 1);
+                break;
+            case CHARGE_DIVERGENCE:
+                drawChargeDivergence(canvas, left, top, right, bottom, selected);
+                return;
             case POWER:
                 drawDual(canvas, left, top, right, bottom, selected, markerX,
                         p -> p.powerKw, Ui.PRIMARY, "Power", "kW", 2, true,
@@ -372,6 +419,243 @@ final class CanSessionTimelineView extends View {
         return bottom - (float) ((v - range.min) / range.span()) * (bottom - top);
     }
 
+    private void drawChargeTaper(Canvas canvas, float left, float top, float right, float bottom,
+                                 CanDumpAnalyzer.Point selected) {
+        Range socRange = socRange();
+        Range kwRange = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (finite(point.soc) && finite(point.powerKw)) kwRange.add(point.powerKw);
+        }
+        kwRange.add(0.0);
+        kwRange.pad();
+
+        float markerX = finite(selected.soc) ? socToX(selected.soc, socRange, left, right) : left;
+
+        canvas.save();
+        canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+        if (kwRange.min < 0.0 && kwRange.max > 0.0) {
+            float zeroY = valueToY(0.0, kwRange, top, bottom);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(Ui.alpha(Ui.MUTED, 0x88));
+            paint.setPathEffect(zeroDash);
+            canvas.drawLine(left, zeroY, right, zeroY, paint);
+            paint.setPathEffect(null);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        drawSocSeries(canvas, p -> p.powerKw, socRange, kwRange, Ui.PRIMARY, dp(2.0f), left, top, right, bottom);
+        if (finite(selected.soc)) {
+            drawScrubberLine(canvas, markerX, top, bottom);
+            drawSelectionDot(canvas, markerX, selected.powerKw, kwRange, Ui.PRIMARY, top, bottom);
+        }
+        canvas.restore();
+
+        drawAxis(canvas, kwRange, "kW", 2, Ui.PRIMARY, left, top, bottom, true);
+        drawLegendItem(canvas, "Charge", formatLegendValue(selected.powerKw, 2, "kW"), Ui.PRIMARY, left);
+        drawLegendItemRight(canvas, "SoC", formatLegendValue(selected.soc, 1, "%"), Ui.POSITIVE, right);
+        drawSocAxis(canvas, socRange, left, right, getHeight() - dp(7));
+    }
+
+    private void drawChargeDivergence(Canvas canvas, float left, float top, float right, float bottom,
+                                      CanDumpAnalyzer.Point selected) {
+        Range socRange = socRange();
+        Range vRange = new Range();
+        Range sRange = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (!finite(point.soc)) continue;
+            vRange.add(minCell(point));
+            vRange.add(maxCell(point));
+            vRange.add(meanCell(point.cells));
+            sRange.add(spreadCellMv(point));
+        }
+        vRange.padWithMinSpan(0.05);
+        sRange.add(0.0);
+        sRange.pad();
+
+        float markerX = finite(selected.soc) ? socToX(selected.soc, socRange, left, right) : left;
+
+        canvas.save();
+        canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+        drawSocSeries(canvas, CanSessionTimelineView::spreadCellMv, socRange, sRange,
+                Ui.alpha(Ui.ERROR, 0xCC), dp(1.5f), left, top, right, bottom);
+        drawSocSeries(canvas, p -> meanCell(p.cells), socRange, vRange,
+                Ui.PRIMARY, dp(1.8f), left, top, right, bottom);
+        drawSocSeries(canvas, CanSessionTimelineView::minCell, socRange, vRange,
+                Ui.POSITIVE, dp(1.7f), left, top, right, bottom);
+        drawSocSeries(canvas, CanSessionTimelineView::maxCell, socRange, vRange,
+                Ui.WARNING, dp(1.7f), left, top, right, bottom);
+
+        if (finite(selected.soc)) {
+            drawScrubberLine(canvas, markerX, top, bottom);
+            drawSelectionDot(canvas, markerX, spreadCellMv(selected), sRange, Ui.ERROR, top, bottom);
+            drawSelectionDot(canvas, markerX, meanCell(selected.cells), vRange, Ui.PRIMARY, top, bottom);
+            drawSelectionDot(canvas, markerX, minCell(selected), vRange, Ui.POSITIVE, top, bottom);
+            drawSelectionDot(canvas, markerX, maxCell(selected), vRange, Ui.WARNING, top, bottom);
+        }
+        canvas.restore();
+
+        drawAxis(canvas, vRange, "V", 3, Ui.PRIMARY, left, top, bottom, true);
+        drawAxis(canvas, sRange, "mV", 0, Ui.ERROR, right, top, bottom, false);
+
+        String[] names = {"Max", "Mean", "Min", "Δ"};
+        String[] vals = {
+                finite(maxCell(selected)) ? String.format(Locale.ROOT, "%.3f", maxCell(selected)) : "-",
+                finite(meanCell(selected.cells)) ? String.format(Locale.ROOT, "%.3f", meanCell(selected.cells)) : "-",
+                finite(minCell(selected)) ? String.format(Locale.ROOT, "%.3f", minCell(selected)) : "-",
+                finite(spreadCellMv(selected)) ? String.format(Locale.ROOT, "%.0f mV", spreadCellMv(selected)) : "-"
+        };
+        int[] colors = {Ui.WARNING, Ui.PRIMARY, Ui.POSITIVE, Ui.ERROR};
+        drawCompactLegendRow(canvas, names, vals, colors, left, right);
+        drawSocAxis(canvas, socRange, left, right, getHeight() - dp(7));
+    }
+
+    private void drawCompactLegendRow(Canvas canvas, String[] labels, String[] vals, int[] colors,
+                                      float left, float right) {
+        float slot = (right - left) / labels.length;
+        for (int i = 0; i < labels.length; i++) {
+            paint.setTextSize(sp(9.5f));
+            paint.setFakeBoldText(true);
+            float lw = paint.measureText(labels[i] + " ");
+            paint.setFakeBoldText(false);
+            paint.setFontFeatureSettings("tnum");
+            float vw = paint.measureText(vals[i]);
+            paint.setFontFeatureSettings(null);
+            float total = lw + vw;
+            float x = i == 0 ? left : (i == labels.length - 1 ? right - total : left + slot * (i + 0.5f) - total * 0.5f);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setFakeBoldText(true);
+            paint.setColor(colors[i]);
+            canvas.drawText(labels[i], x, dp(14f), paint);
+            paint.setFakeBoldText(false);
+            paint.setFontFeatureSettings("tnum");
+            paint.setColor(Ui.TEXT);
+            canvas.drawText(vals[i], x + lw, dp(14f), paint);
+            paint.setFontFeatureSettings(null);
+        }
+    }
+
+    private void drawSocSeries(Canvas canvas, Value value, Range socRange, Range yRange, int color,
+                               float strokeWidth, float left, float top, float right, float bottom) {
+        path.reset();
+        boolean started = false;
+        for (CanDumpAnalyzer.Point point : session.points) {
+            double soc = point.soc;
+            double v = value.get(point);
+            if (!finite(soc) || !finite(v)) {
+                started = false;
+                continue;
+            }
+            float x = socToX(soc, socRange, left, right);
+            float y = valueToY(v, yRange, top, bottom);
+            if (!started) {
+                path.moveTo(x, y);
+                started = true;
+            } else {
+                path.lineTo(x, y);
+            }
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(strokeWidth);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(color);
+        canvas.drawPath(path, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawSocAxis(Canvas canvas, Range socRange, float left, float right, float y) {
+        double mid = (socRange.min + socRange.max) * 0.5;
+        paint.setColor(Ui.MUTED);
+        paint.setTextSize(sp(10));
+        paint.setFontFeatureSettings("tnum");
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%%", socRange.min), left, y, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%% SoC", mid), (left + right) / 2f, y, paint);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%%", socRange.max), right, y, paint);
+        paint.setTextAlign(Paint.Align.LEFT);
+        paint.setFontFeatureSettings(null);
+    }
+
+    private Range socRange() {
+        Range range = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (finite(point.soc)) range.add(point.soc);
+        }
+        if (!finite(range.min) || !finite(range.max)) {
+            range.min = 0.0;
+            range.max = 100.0;
+            return range;
+        }
+        double lo = Math.max(0.0, Math.floor(range.min));
+        double hi = Math.min(100.0, Math.ceil(range.max));
+        if (hi - lo < 1.0) {
+            lo = Math.max(0.0, Math.min(99.0, lo));
+            hi = Math.min(100.0, lo + 1.0);
+        }
+        range.min = lo;
+        range.max = hi;
+        return range;
+    }
+
+    private float socToX(double soc, Range socRange, float left, float right) {
+        double t = (soc - socRange.min) / socRange.span();
+        t = Math.max(0.0, Math.min(1.0, t));
+        return left + (float) t * (right - left);
+    }
+
+    private int nearestIndexForSocPixel(float x, float left, float right) {
+        if (session == null || session.points.isEmpty()) return 0;
+        Range range = socRange();
+        double frac = Math.max(0.0, Math.min(1.0, (x - left) / Math.max(1f, right - left)));
+        double wantedSoc = range.min + frac * range.span();
+        int best = selectedIndex;
+        double bestDist = Double.MAX_VALUE;
+        for (int i = 0; i < session.points.size(); i++) {
+            double soc = session.points.get(i).soc;
+            if (!finite(soc)) continue;
+            double d = Math.abs(soc - wantedSoc);
+            if (d < bestDist || (d == bestDist && Math.abs(i - selectedIndex) < Math.abs(best - selectedIndex))) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static double minCell(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        double min = Double.NaN;
+        if (point.cells != null) {
+            for (double v : point.cells) {
+                if (finite(v) && v > 1.5 && v < 5.0 && (!finite(min) || v < min)) min = v;
+            }
+        }
+        return finite(min) ? min : point.cellMinV;
+    }
+
+    private static double maxCell(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        double max = Double.NaN;
+        if (point.cells != null) {
+            for (double v : point.cells) {
+                if (finite(v) && v > 1.5 && v < 5.0 && (!finite(max) || v > max)) max = v;
+            }
+        }
+        return finite(max) ? max : point.cellMaxV;
+    }
+
+    private static double spreadCellMv(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        if (finite(point.cellSpreadMv)) return point.cellSpreadMv;
+        double lo = minCell(point);
+        double hi = maxCell(point);
+        return finite(lo) && finite(hi) ? (hi - lo) * 1000.0 : Double.NaN;
+    }
+
     private void drawSeries(Canvas canvas, Value value, Range range, int color,
                             float left, float top, float right, float bottom) {
         List<CanDumpAnalyzer.Point> points = session.points;
@@ -517,7 +801,7 @@ final class CanSessionTimelineView extends View {
 
     private static String formatAxis(double value, String unit, int decimals) {
         if (!finite(value)) return "-";
-        if ("V".equals(unit)) return String.format(Locale.ROOT, "%.2f", value);
+        if ("V".equals(unit)) return String.format(Locale.ROOT, decimals >= 3 ? "%.3f" : "%.2f", value);
         double abs = Math.abs(value);
         if (abs >= 100 || decimals == 0) return String.format(Locale.ROOT, "%.0f", value);
         return String.format(Locale.ROOT, "%.1f", value);
@@ -538,7 +822,7 @@ final class CanSessionTimelineView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }
 
@@ -982,7 +1266,7 @@ final class CanCellGraphView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }
 
@@ -1170,6 +1454,8 @@ final class TimeChartTouchHandler {
         float plotLeft();
         float plotRight();
         CanDumpAnalyzer.Session session();
+        default boolean allowZoom() { return true; }
+        default int nearestIndexAtPixel(float x) { return -1; }
         void onSelectIndex(int index);
     }
 
@@ -1236,10 +1522,12 @@ final class TimeChartTouchHandler {
             handledDoubleTap = false;
         }
 
-        scaleDetector.onTouchEvent(event);
-        doubleTapDetector.onTouchEvent(event);
+        if (cb.allowZoom()) {
+            scaleDetector.onTouchEvent(event);
+            doubleTapDetector.onTouchEvent(event);
+        }
 
-        if (event.getPointerCount() > 1 || scaleDetector.isInProgress()) {
+        if (cb.allowZoom() && (event.getPointerCount() > 1 || scaleDetector.isInProgress())) {
             wasMultiTouch = true;
             dragging = false;
             if (host.getParent() != null) host.getParent().requestDisallowInterceptTouchEvent(true);
@@ -1263,11 +1551,12 @@ final class TimeChartTouchHandler {
                 if (host.getParent() != null) host.getParent().requestDisallowInterceptTouchEvent(true);
             }
             if (dragging) {
-                if (viewport.isZoomed()) {
+                if (cb.allowZoom() && viewport.isZoomed()) {
                     viewport.panByPixels(x - lastX, cb.plotLeft(), cb.plotRight());
                     host.invalidate();
                 } else {
-                    int best = viewport.nearestIndexAtPixel(session, x, cb.plotLeft(), cb.plotRight());
+                    int best = cb.nearestIndexAtPixel(x);
+                    if (best < 0) best = viewport.nearestIndexAtPixel(session, x, cb.plotLeft(), cb.plotRight());
                     cb.onSelectIndex(best);
                 }
                 lastX = x;
@@ -1276,12 +1565,13 @@ final class TimeChartTouchHandler {
         }
         if (action == MotionEvent.ACTION_UP) {
             if (!wasMultiTouch && !handledDoubleTap && !dragging && Math.abs(event.getX() - downX) <= touchSlop) {
-                if (viewport.hitResetBadge(event.getX(), event.getY())) {
+                if (cb.allowZoom() && viewport.hitResetBadge(event.getX(), event.getY())) {
                     viewport.reset();
                     Ui.haptic(host);
                     host.invalidate();
                 } else {
-                    int best = viewport.nearestIndexAtPixel(session, event.getX(), cb.plotLeft(), cb.plotRight());
+                    int best = cb.nearestIndexAtPixel(event.getX());
+                    if (best < 0) best = viewport.nearestIndexAtPixel(session, event.getX(), cb.plotLeft(), cb.plotRight());
                     cb.onSelectIndex(best);
                 }
             }
@@ -1450,7 +1740,7 @@ final class CanCellReplayView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }
 
@@ -1557,6 +1847,6 @@ final class CanSessionBreakdownView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }

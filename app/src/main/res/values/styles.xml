@@ -13,10 +13,22 @@
     <style name="SolaDialogDark" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#55D6F5</item>
         <item name="android:colorBackground">#151C22</item>
+        <item name="android:windowBackground">@drawable/sola_dialog_bg_dark</item>
+        <item name="android:windowElevation">16dp</item>
+        <item name="android:textColorPrimary">#E6EDF3</item>
+        <item name="android:textColorSecondary">#94A3B8</item>
+        <item name="android:windowMinWidthMajor">84%</item>
+        <item name="android:windowMinWidthMinor">88%</item>
     </style>
     <style name="SolaDialogLight" parent="android:Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#0284C7</item>
         <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:windowBackground">@drawable/sola_dialog_bg_light</item>
+        <item name="android:windowElevation">16dp</item>
+        <item name="android:textColorPrimary">#0F172A</item>
+        <item name="android:textColorSecondary">#64748B</item>
+        <item name="android:windowMinWidthMajor">84%</item>
+        <item name="android:windowMinWidthMinor">88%</item>
     </style>
 </resources>
 

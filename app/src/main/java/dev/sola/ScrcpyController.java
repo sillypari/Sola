@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:081525DA63 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.os.Process;
@@ -14,6 +23,7 @@ import okio.BufferedSink;
 
 /** Sends scrcpy touch and keycode packets over the control ADB stream. */
 final class ScrcpyController {
+    // SOLA-PROV:081525DA63 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static final byte TYPE_INJECT_KEYCODE = 0;
     private static final byte TYPE_INJECT_TOUCH_EVENT = 2;
 

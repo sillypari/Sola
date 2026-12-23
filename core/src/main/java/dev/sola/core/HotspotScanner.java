@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:B4DF62B3AF | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.BufferedReader;
@@ -24,6 +33,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class HotspotScanner {
 
+    // SOLA-PROV:B4DF62B3AF | Sola proprietary code; reuse requires written permission (see LICENSE).
     public interface ScanCallback {
         void onProgress(int scanned, int total);
         void onFound(String ipAddress);
@@ -77,6 +87,7 @@ public final class HotspotScanner {
         int total = 254;
 
         for (int i = 1; i <= 254; i++) {
+            // SOLA-PROV:B4DF62B3AF | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
             final String targetIp = subnetPrefix + "." + i;
             final int index = i;
 

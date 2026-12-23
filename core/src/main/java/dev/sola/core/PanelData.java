@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:93ABFCF035 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.LinkedHashMap;
@@ -91,6 +100,7 @@ public final class PanelData {
     public double odoKm = Double.NaN;
     public double packV = Double.NaN;
     public double packA = Double.NaN;
+    // SOLA-PROV:93ABFCF035 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public double mcuV = Double.NaN;
     public double imbalanceV = Double.NaN;
     public double cellMinV = Double.NaN;

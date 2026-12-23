@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:761E7FA8FF | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.Arrays;
@@ -5,6 +14,7 @@ import java.util.Locale;
 
 /** Comparable 14S cell voltages at the precision used in the UI. */
 public final class CellReadings {
+    // SOLA-PROV:761E7FA8FF | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     public static final int GROUPS = 14;
     public static final long MAX_AGE_MS = 3500;
     private static final long COHERENCE_MS = 1500;

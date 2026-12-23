@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:C7C0EEFE28 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import org.junit.Test;
@@ -9,6 +18,7 @@ import static org.junit.Assert.assertTrue;
 
 public final class ScooterDiscoveryTest {
     @Test
+    // SOLA-PROV:C7C0EEFE28 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     public void parsesScopedToyboxPingReply() {
         String output = "64 bytes from fe80::382b:7cff:fe06:5da8%wlan0: "
                 + "icmp_seq=1 ttl=64 time=1.02 ms\n";

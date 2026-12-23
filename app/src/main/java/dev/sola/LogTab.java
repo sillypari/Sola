@@ -1,7 +1,17 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:062071BB58 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.content.res.ColorStateList;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +31,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -53,7 +64,9 @@ public final class LogTab implements Tab {
 
     static final int IMPORT_REQUEST = 4317;
     private static final String PREFS = "sola";
+    // SOLA-PROV:062071BB58 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private static final String PREF_PROFILE = "can_recording_profile";
+    private static final String PREF_CHARGING_INTENT = "can_charging_intent";
     private static final int PAGE_CAPTURE = 0;
     private static final int PAGE_SESSIONS = 1;
     private static final int PAGE_ANALYZE = 2;
@@ -65,6 +78,8 @@ public final class LogTab implements Tab {
     private final Conn conn;
     private final Bus bus;
     private final SharedPreferences prefs;
+    private int currentWorkspace = PAGE_CAPTURE;
+    private int reportOrigin = PAGE_CAPTURE;
     private final LinearLayout root;
     private final LinearLayout capturePage;
     private final LinearLayout sessionsPage;
@@ -78,6 +93,7 @@ public final class LogTab implements Tab {
     private final TextView rideProfile;
     private final TextView rawProfile;
     private final TextView profileDescription;
+    private final Switch chargingIntentSwitch;
     private final Button recordButton;
     private final TextView recordStats;
     private ObjectAnimator recordPulse;
@@ -89,6 +105,7 @@ public final class LogTab implements Tab {
     private final Metric liveRpm;
     private final Metric liveSpread;
     private final Metric liveTemp;
+    private final TextView liveSnapshotTitle;
     private final TextView busStatus;
     private final TextView busiest;
     private final TextView rawLog;
@@ -98,6 +115,7 @@ public final class LogTab implements Tab {
     private final LinearLayout savedList;
 
     private final TextView analysisBadge;
+    private final TextView analysisHeaderTitle;
     private final TextView analysisTitle;
     private final TextView analysisState;
     private final LinearLayout analysisStatsStrip;
@@ -117,6 +135,7 @@ public final class LogTab implements Tab {
     private final Metric reportEnergy;
     private final Metric reportSpeed;
     private final Metric reportEfficiency;
+    private final TextView reportSummaryTitle;
     private final TextView chartRide;
     private final TextView chartPower;
     private final TextView chartThermal;
@@ -127,12 +146,14 @@ public final class LogTab implements Tab {
     private final ScrubStrip scrubStrip;
     private final CanCellReplayView cellReplay;
     private final CanCellGraphView cellGraph;
+    private final CellFingerprintView cellFingerprint;
     private final TextView cellViewGrid;
     private final TextView cellViewGraph;
+    private final TextView cellViewFingerprint;
     private final LinearLayout cellFilterPanel;
     private final TextView[] cellFilterChips = new TextView[14];
     private final TextView cellMeanToggle;
-    private boolean cellGraphMode;
+    private int cellViewMode;
     private final SeekBar cellScrubber;
     private final TextView cellReplayTime;
     private final TextView cellReplayLoad;
@@ -147,6 +168,10 @@ public final class LogTab implements Tab {
     private final ChipStrip rideFindingsSummary;
     private final TextView faultsCardSummary;
     private final ChipStrip coverageCardSummary;
+    private final LinearLayout efficiencyCard;
+    private final LinearLayout timelineCard;
+    private final LinearLayout rideFindingsCard;
+    private final Button shareReport;
 
     private static final android.graphics.Typeface MONO_FONT = loadMonoFont();
 
@@ -162,7 +187,7 @@ public final class LogTab implements Tab {
 
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
     private final SimpleDateFormat fileDate = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT);
-    private final SimpleDateFormat sessionDate = new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.ROOT);
+    private final SimpleDateFormat sessionDate = new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US);
 
     private boolean visible;
     private boolean rawVisible;
@@ -171,6 +196,7 @@ public final class LogTab implements Tab {
     private File analyzedFile;
     private CanDumpAnalyzer.Session analyzedSession;
     private int analysisGeneration;
+    private boolean chargingAnalysis;
 
     private final Bus.Listener listener = snapshot -> {
         if (visible) render(snapshot);
@@ -185,19 +211,15 @@ public final class LogTab implements Tab {
                 ? CanRecorder.Profile.RAW : CanRecorder.Profile.RIDE_REPORT;
         this.root = Ui.column(activity);
 
-        LinearLayout tabs = Ui.row(activity);
-        tabs.setPadding(Ui.dp(activity, 4), Ui.dp(activity, 4), Ui.dp(activity, 4), Ui.dp(activity, 4));
-        tabs.setBackground(Ui.round(activity, Ui.SURFACE, 14, 0));
+        LinearLayout tabs = Ui.segmentedContainer(activity);
         tabCapture = workspaceTab("Capture", PAGE_CAPTURE);
         tabSessions = workspaceTab("Logs", PAGE_SESSIONS);
         tabAnalyze = workspaceTab("Report", PAGE_ANALYZE);
         tabs.addView(tabCapture, equalTabParams());
-        addGap(tabs, 6);
         tabs.addView(tabSessions, equalTabParams());
-        addGap(tabs, 6);
         tabs.addView(tabAnalyze, equalTabParams());
         root.addView(tabs);
-        root.addView(Ui.space(activity, 10));
+        root.addView(Ui.space(activity, 12));
 
         capturePage = Ui.column(activity);
         sessionsPage = Ui.column(activity);
@@ -206,82 +228,113 @@ public final class LogTab implements Tab {
         LinearLayout recordCard = Ui.card(activity);
         recordPill = Ui.pill(activity, "IDLE", Ui.MUTED);
         recordIcon = Ui.sectionIcon(activity, R.drawable.ic_rec_pulse, Ui.SURFACE_HIGH);
-        recordCard.addView(Ui.cardHeader(activity, recordIcon, "CAN logger", recordPill));
+        recordCard.addView(Ui.cardHeader(activity, recordIcon, "CAN Logger", recordPill));
         TextView modeLabel = Ui.text(activity, "Recording profile", 11, Ui.MUTED);
         modeLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         recordCard.addView(modeLabel);
 
         LinearLayout profileRow = choiceRow();
-        rideProfile = choice("Ride log", v -> chooseProfile(CanRecorder.Profile.RIDE_REPORT));
+        rideProfile = choice("Ride Log", v -> chooseProfile(CanRecorder.Profile.RIDE_REPORT));
         rawProfile = choice("Raw CAN", v -> chooseProfile(CanRecorder.Profile.RAW));
         profileRow.addView(rideProfile, equalChoiceParams());
-        addGap(profileRow, 6);
         profileRow.addView(rawProfile, equalChoiceParams());
-        LinearLayout.LayoutParams profileParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46));
+        LinearLayout.LayoutParams profileParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
         profileParams.topMargin = Ui.dp(activity, 7);
         recordCard.addView(profileRow, profileParams);
 
-        profileDescription = Ui.note(activity, "");
-        profileDescription.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 10));
-        recordCard.addView(profileDescription);
-        recordButton = Ui.accent(activity, "Start ride log", v -> toggleRecording());
-        recordCard.addView(recordButton, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46)));
+        recordCard.addView(Ui.space(activity, 12));
+        chargingIntentSwitch = Ui.toggleRow(recordCard, activity, "Treat This as Charging Log",
+                prefs.getBoolean(PREF_CHARGING_INTENT, false));
 
-        recordStats = Ui.text(activity, "Ready", 11, Ui.MUTED);
+        profileDescription = Ui.note(activity, "");
+        profileDescription.setVisibility(View.GONE);
+        recordCard.addView(profileDescription);
+        recordCard.addView(Ui.space(activity, 8));
+        recordButton = Ui.accent(activity, "Start Ride Log", v -> toggleRecording());
+        recordCard.addView(recordButton, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
+
+        recordStats = Ui.text(activity, "Ready to record", 11.5f, Ui.MUTED);
         recordStats.setFontFeatureSettings("tnum");
-        recordStats.setMinHeight(Ui.dp(activity, 54));
-        recordStats.setGravity(Gravity.CENTER_VERTICAL);
-        recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
-        recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+        recordStats.setGravity(Gravity.CENTER);
+        recordStats.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 4), Ui.dp(activity, 8), Ui.dp(activity, 2));
+        recordStats.setBackground(null);
         LinearLayout.LayoutParams statsParams = new LinearLayout.LayoutParams(-1, -2);
         statsParams.topMargin = Ui.dp(activity, 8);
         recordCard.addView(recordStats, statsParams);
         capturePage.addView(recordCard);
-        capturePage.addView(Ui.space(activity, 10));
+        capturePage.addView(Ui.space(activity, 12));
 
         LinearLayout snapshotCard = Ui.card(activity);
-        snapshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_signal_trace, "Live ride snapshot"));
+        LinearLayout liveSnapshotHeader = Ui.cardHeader(activity, R.drawable.ic_signal_trace, "Live Snapshot");
+        liveSnapshotTitle = (TextView) liveSnapshotHeader.getChildAt(1);
+        snapshotCard.addView(liveSnapshotHeader);
         liveSpeed = new Metric("Speed", "-", Ui.PRIMARY);
         liveSoc = new Metric("Battery", "-", Ui.POSITIVE);
-        livePower = new Metric("Pack power", "-", Ui.PRIMARY);
+        livePower = new Metric("Pack Power", "-", Ui.PRIMARY);
         liveRpm = new Metric("Motor", "-", Ui.TEXT);
-        liveSpread = new Metric("Cell spread", "-", Ui.WARNING);
+        liveSpread = new Metric("Cell Spread", "-", Ui.WARNING);
         liveTemp = new Metric("Hottest", "-", Ui.TEXT);
         snapshotCard.addView(metricRow(liveSpeed, liveSoc));
         snapshotCard.addView(metricRow(livePower, liveRpm), spacedRowParams());
         snapshotCard.addView(metricRow(liveSpread, liveTemp), spacedRowParams());
         capturePage.addView(snapshotCard);
-        capturePage.addView(Ui.space(activity, 10));
+        capturePage.addView(Ui.space(activity, 12));
 
         LinearLayout activityCard = Ui.card(activity);
-        activityCard.addView(Ui.cardHeader(activity, R.drawable.ic_can_router, "CAN activity"));
+        activityCard.addView(Ui.cardHeader(activity, R.drawable.ic_can_router, "CAN Activity"));
         busStatus = Ui.text(activity, "Waiting for frames", 12, Ui.MUTED);
         busStatus.setFontFeatureSettings("tnum");
         activityCard.addView(busStatus);
+        activityCard.addView(Ui.space(activity, 10));
+
+        LinearLayout feedTabs = Ui.segmentedContainer(activity);
+        Button topIdsTab = Ui.segmentButton(activity, "Top IDs", null);
+        rawToggle = Ui.segmentButton(activity, "Recent Frames", null);
+        Ui.styleSegment(topIdsTab, !rawVisible);
+        Ui.styleSegment(rawToggle, rawVisible);
+        feedTabs.addView(topIdsTab, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f));
+        feedTabs.addView(rawToggle, new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f));
+        activityCard.addView(feedTabs);
+
         busiest = Ui.text(activity, "", 11, Ui.PRIMARY);
-        busiest.setTypeface(MONO_FONT);
-        busiest.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        busiest.setVisibility(View.GONE);
         activityCard.addView(busiest);
-        rawToggle = Ui.button(activity, "Show recent frames", v -> toggleRawFeed());
-        LinearLayout.LayoutParams rawButtonParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 40));
-        rawButtonParams.topMargin = Ui.dp(activity, 8);
-        activityCard.addView(rawToggle, rawButtonParams);
-        rawLog = Ui.text(activity, "", 10, Ui.TEXT);
-        rawLog.setTypeface(MONO_FONT);
-        rawLog.setTextIsSelectable(true);
-        rawLog.setMaxLines(MAX_LOG_LINES);
-        rawLog.setEllipsize(TextUtils.TruncateAt.END);
-        rawLog.setPadding(0, Ui.dp(activity, 8), 0, 0);
-        rawLog.setVisibility(View.GONE);
-        activityCard.addView(rawLog);
+
+        rawLog = Ui.terminalBox(activity, "Waiting for frames…", 0);
+        rawLog.setTextColor(Ui.TEXT);
+        android.widget.ScrollView rawLogScroll = Ui.terminalViewport(activity, rawLog, 230);
+        LinearLayout.LayoutParams rawLogParams = new LinearLayout.LayoutParams(-1, -2);
+        rawLogParams.topMargin = Ui.dp(activity, 8);
+        activityCard.addView(rawLogScroll, rawLogParams);
+        topIdsTab.setOnClickListener(v -> {
+            rawVisible = false;
+            Ui.styleSegment(topIdsTab, true);
+            Ui.styleSegment(rawToggle, false);
+            Live live = bus.live();
+            if (live != null) rawLog.setText(Ui.formatLogText(topIds(live)));
+        });
+        rawToggle.setOnClickListener(v -> {
+            rawVisible = true;
+            Ui.styleSegment(topIdsTab, false);
+            Ui.styleSegment(rawToggle, true);
+            Live live = bus.live();
+            if (live != null) rawLog.setText(Ui.formatLogText(recentFrames(live)));
+        });
         capturePage.addView(activityCard);
 
+        chargingIntentSwitch.setOnCheckedChangeListener((button, checked) -> {
+            prefs.edit().putBoolean(PREF_CHARGING_INTENT, checked).apply();
+            Ui.haptic(button);
+            updateCaptureLabels();
+            render(bus.snapshot());
+        });
+
         LinearLayout sessionActions = Ui.card(activity);
-        sessionActions.addView(Ui.cardHeader(activity, R.drawable.ic_storage, "Recorded logs"));
-        sessionsSummary = Ui.note(activity, "No recordings saved yet");
+        sessionActions.addView(Ui.cardHeader(activity, R.drawable.ic_storage, "Recorded Logs"));
+        sessionsSummary = Ui.note(activity, "0 recordings · 0 B stored");
         sessionActions.addView(sessionsSummary);
         LinearLayout importRow = Ui.row(activity);
-        Button importButton = Ui.accent(activity, "Import CAN dump", v -> requestImport());
+        Button importButton = Ui.accent(activity, "Import CAN Dump", v -> requestImport());
         Button refreshButton = Ui.button(activity, "Refresh", v -> refreshSavedRecordings());
         importRow.addView(importButton, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1.4f));
         addGap(importRow, 8);
@@ -290,13 +343,16 @@ public final class LogTab implements Tab {
         actionParams.topMargin = Ui.dp(activity, 12);
         sessionActions.addView(importRow, actionParams);
         sessionsPage.addView(sessionActions);
-        sessionsPage.addView(Ui.space(activity, 10));
+        sessionsPage.addView(Ui.space(activity, 12));
         savedList = Ui.column(activity);
         sessionsPage.addView(savedList);
 
         LinearLayout analysisHeader = Ui.card(activity);
-        analysisBadge = Ui.pill(activity, "OFFLINE", Ui.PRIMARY);
-        analysisHeader.addView(Ui.cardHeader(activity, R.drawable.ic_pulse, "Ride report", analysisBadge));
+        analysisBadge = Ui.text(activity, "", 11, Ui.MUTED);
+        analysisBadge.setVisibility(View.GONE);
+        LinearLayout analysisHeaderLine = Ui.cardHeader(activity, R.drawable.ic_pulse, "Session Report", analysisBadge);
+        analysisHeaderTitle = (TextView) analysisHeaderLine.getChildAt(1);
+        analysisHeader.addView(analysisHeaderLine);
         analysisTitle = Ui.text(activity, "Choose or import a recording", 15, Ui.TEXT);
         analysisTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         analysisState = Ui.note(activity, "Saved logs can be analyzed without connecting to the scooter.");
@@ -340,10 +396,10 @@ public final class LogTab implements Tab {
         analysisProgressRow.addView(analysisPercent);
 
         analysisProgressTrack = Ui.row(activity);
-        analysisProgressTrack.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 4, 0));
+        analysisProgressTrack.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
         analysisProgressTrack.setVisibility(View.GONE);
         analysisProgressFill = new View(activity);
-        analysisProgressFill.setBackground(Ui.round(activity, Ui.PRIMARY, 4, 0));
+        analysisProgressFill.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
         analysisProgressRemain = new View(activity);
         analysisProgressTrack.addView(analysisProgressFill, new LinearLayout.LayoutParams(0, Ui.dp(activity, 6), 0f));
         analysisProgressTrack.addView(analysisProgressRemain, new LinearLayout.LayoutParams(0, Ui.dp(activity, 6), 1f));
@@ -356,38 +412,45 @@ public final class LogTab implements Tab {
         analysisHeader.addView(analysisProgressRow);
         analysisHeader.addView(analysisProgressTrack, trackParams);
         analyzePage.addView(analysisHeader);
-        analyzePage.addView(Ui.space(activity, 10));
+        analyzePage.addView(Ui.space(activity, 12));
 
         analysisContent = Ui.column(activity);
         analysisContent.setVisibility(View.GONE);
         LinearLayout summaryCard = Ui.card(activity);
-        summaryCard.addView(Ui.cardHeader(activity, R.drawable.ic_dashboard_grid, "Ride summary"));
+        LinearLayout reportSummaryHeader = Ui.cardHeader(activity, R.drawable.ic_dashboard_grid, "Session Summary");
+        reportSummaryTitle = (TextView) reportSummaryHeader.getChildAt(1);
+        summaryCard.addView(reportSummaryHeader);
         reportDuration = new Metric("Duration", "-", Ui.TEXT);
         reportDistance = new Metric("Distance", "-", Ui.PRIMARY);
-        reportSoc = new Metric("SoC change", "-", Ui.POSITIVE);
-        reportEnergy = new Metric("Energy used", "-", Ui.WARNING);
-        reportSpeed = new Metric("Peak speed", "-", Ui.PRIMARY);
+        reportSoc = new Metric("SoC Change", "-", Ui.POSITIVE);
+        reportEnergy = new Metric("Energy Used", "-", Ui.WARNING);
+        reportSpeed = new Metric("Peak Speed", "-", Ui.PRIMARY);
         reportEfficiency = new Metric("Efficiency", "-", Ui.TEXT);
         summaryCard.addView(metricRow(reportDuration, reportDistance));
         summaryCard.addView(metricRow(reportSoc, reportEnergy), spacedRowParams());
         summaryCard.addView(metricRow(reportSpeed, reportEfficiency), spacedRowParams());
         analysisContent.addView(summaryCard);
-        analysisContent.addView(Ui.space(activity, 10));
+        analysisContent.addView(Ui.space(activity, 12));
 
         LinearLayout breakdownDetails = Ui.column(activity);
         breakdown = new CanSessionBreakdownView(activity);
         breakdownDetails.addView(breakdown, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 236)));
         efficiencyCardSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_electric_meter, "Efficiency breakdown",
-                efficiencyCardSummary, breakdownDetails));
-        analysisContent.addView(Ui.space(activity, 10));
+        efficiencyCard = disclosureCard(R.drawable.ic_electric_meter, "Efficiency Breakdown",
+                efficiencyCardSummary, breakdownDetails);
+        analysisContent.addView(efficiencyCard);
+        analysisContent.addView(Ui.space(activity, 12));
 
         LinearLayout trendDetails = Ui.column(activity);
         LinearLayout chartModes = choiceRow();
-        chartRide = choice("Ride", v -> setChartMode(CanSessionTimelineView.RIDE));
-        chartPower = choice("Power", v -> setChartMode(CanSessionTimelineView.POWER));
-        chartThermal = choice("Heat", v -> setChartMode(CanSessionTimelineView.THERMAL));
-        chartCells = choice("Cells", v -> setChartMode(CanSessionTimelineView.CELLS));
+        chartRide = choice("Ride", v -> setChartMode(
+                chargingAnalysis ? CanSessionTimelineView.CHARGE : CanSessionTimelineView.RIDE));
+        chartPower = choice("Power", v -> setChartMode(
+                chargingAnalysis ? CanSessionTimelineView.CHARGE_TAPER : CanSessionTimelineView.POWER));
+        chartThermal = choice("Heat", v -> setChartMode(
+                chargingAnalysis ? CanSessionTimelineView.CHARGE_THERMAL : CanSessionTimelineView.THERMAL));
+        chartCells = choice("Cells", v -> setChartMode(
+                chargingAnalysis ? CanSessionTimelineView.CHARGE_DIVERGENCE : CanSessionTimelineView.CELLS));
         chartModes.addView(chartRide, equalChoiceParams());
         chartModes.addView(chartPower, equalChoiceParams());
         chartModes.addView(chartThermal, equalChoiceParams());
@@ -422,22 +485,26 @@ public final class LogTab implements Tab {
         scrubberParams.topMargin = Ui.dp(activity, 4);
         trendDetails.addView(scrubber, scrubberParams);
         timelineCardSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_signal_trace, "Ride timeline",
-                timelineCardSummary, trendDetails));
-        analysisContent.addView(Ui.space(activity, 10));
+        timelineCard = disclosureCard(R.drawable.ic_signal_trace, "Ride Timeline",
+                timelineCardSummary, trendDetails);
+        analysisContent.addView(timelineCard);
+        analysisContent.addView(Ui.space(activity, 12));
 
         cellReplay = new CanCellReplayView(activity);
         cellGraph = new CanCellGraphView(activity);
+        cellFingerprint = new CellFingerprintView(activity);
         cellGraph.setSelectionListener(index -> {
             timeline.setSelectedIndex(index);
             updateSelectedPoint(index, null);
         });
         LinearLayout cellDetails = Ui.column(activity);
         LinearLayout cellViewModes = choiceRow();
-        cellViewGrid = choice("Grid", v -> setCellViewMode(false));
-        cellViewGraph = choice("Graph", v -> setCellViewMode(true));
+        cellViewGrid = choice("Grid", v -> setCellViewMode(0));
+        cellViewGraph = choice("Graph", v -> setCellViewMode(1));
+        cellViewFingerprint = choice("Fingerprint", v -> setCellViewMode(2));
         cellViewModes.addView(cellViewGrid, equalChoiceParams());
         cellViewModes.addView(cellViewGraph, equalChoiceParams());
+        cellViewModes.addView(cellViewFingerprint, equalChoiceParams());
         LinearLayout.LayoutParams cellModeParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
         cellModeParams.bottomMargin = Ui.dp(activity, 10);
         cellDetails.addView(cellViewModes, cellModeParams);
@@ -445,6 +512,7 @@ public final class LogTab implements Tab {
         cellDetails.addView(cellReplay, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 196)));
         LinearLayout.LayoutParams cellGraphParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 260));
         cellDetails.addView(cellGraph, cellGraphParams);
+        cellDetails.addView(cellFingerprint, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 340)));
 
         LinearLayout cellMetaRow = Ui.row(activity);
         cellMetaRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -532,44 +600,45 @@ public final class LogTab implements Tab {
             cellFilterPanel.addView(chipRow, rowParams);
         }
         cellDetails.addView(cellFilterPanel, filterPanelParams);
-        setCellViewMode(false);
+        setCellViewMode(0);
         refreshCellFilterUi();
 
         cellsCardSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_cell_grid, "14S cell replay",
+        analysisContent.addView(disclosureCard(R.drawable.ic_cell_grid, "14S Cell Replay",
                 cellsCardSummary, cellDetails));
-        analysisContent.addView(Ui.space(activity, 10));
+        analysisContent.addView(Ui.space(activity, 12));
 
         batteryFindingsHost = Ui.column(activity);
         batteryFindingsSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_battery_health, "Battery findings",
+        analysisContent.addView(disclosureCard(R.drawable.ic_battery_health, "Battery Findings",
                 batteryFindingsSummary, batteryFindingsHost));
-        analysisContent.addView(Ui.space(activity, 10));
+        analysisContent.addView(Ui.space(activity, 12));
 
         LinearLayout rideDetails = Ui.column(activity);
         rideFindingsHost = Ui.column(activity);
         rideDetails.addView(rideFindingsHost);
-        Button shareReport = Ui.button(activity, "Share ride report", v -> shareAnalysisReport());
-        LinearLayout.LayoutParams reportButtonParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 42));
+        shareReport = Ui.button(activity, "Share Report", v -> shareAnalysisReport());
+        LinearLayout.LayoutParams reportButtonParams = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
         reportButtonParams.topMargin = Ui.dp(activity, 8);
         rideDetails.addView(shareReport, reportButtonParams);
         rideFindingsSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_ride_mode, "Ride findings",
-                rideFindingsSummary, rideDetails));
-        analysisContent.addView(Ui.space(activity, 10));
+        rideFindingsCard = disclosureCard(R.drawable.ic_ride_mode, "Ride Findings",
+                rideFindingsSummary, rideDetails);
+        analysisContent.addView(rideFindingsCard);
+        analysisContent.addView(Ui.space(activity, 12));
 
         faultSummary = Ui.text(activity, "", 12, Ui.TEXT);
         faultSummary.setLineSpacing(0, 1.18f);
         LinearLayout faultDetails = Ui.column(activity);
         faultDetails.addView(faultSummary);
         faultsCardSummary = disclosureSummary("No decoded fault evidence yet");
-        analysisContent.addView(disclosureCard(R.drawable.ic_khola_warning, "Fault correlation",
+        analysisContent.addView(disclosureCard(R.drawable.ic_khola_warning, "Fault Correlation",
                 faultsCardSummary, faultDetails));
-        analysisContent.addView(Ui.space(activity, 10));
+        analysisContent.addView(Ui.space(activity, 12));
 
         busCoverageHost = Ui.column(activity);
         coverageCardSummary = new ChipStrip(activity);
-        analysisContent.addView(disclosureCard(R.drawable.ic_can_router, "Bus coverage",
+        analysisContent.addView(disclosureCard(R.drawable.ic_can_router, "Bus Coverage",
                 coverageCardSummary, busCoverageHost));
         analyzePage.addView(analysisContent);
 
@@ -626,6 +695,22 @@ public final class LogTab implements Tab {
         return card;
     }
 
+    private void setDisclosureTitle(LinearLayout card, String title) {
+        if (card == null || card.getChildCount() == 0) return;
+        View triggerView = card.getChildAt(0);
+        if (!(triggerView instanceof LinearLayout)) return;
+        LinearLayout trigger = (LinearLayout) triggerView;
+        if (trigger.getChildCount() == 0 || !(trigger.getChildAt(0) instanceof LinearLayout)) return;
+        LinearLayout header = (LinearLayout) trigger.getChildAt(0);
+        if (header.getChildCount() > 1 && header.getChildAt(1) instanceof TextView) {
+            ((TextView) header.getChildAt(1)).setText(title);
+        }
+        View trailing = header.getChildAt(header.getChildCount() - 1);
+        if (trailing instanceof ImageView) {
+            trailing.setContentDescription("Show " + title.toLowerCase(Locale.ROOT));
+        }
+    }
+
     @Override public View view() { return root; }
 
     @Override public void onShow() {
@@ -643,10 +728,36 @@ public final class LogTab implements Tab {
         setRecordingPulse(false);
     }
 
+    @Override public boolean onBack() {
+        if (currentWorkspace == PAGE_ANALYZE) {
+            showWorkspace(reportOrigin == PAGE_ANALYZE ? PAGE_CAPTURE : reportOrigin);
+            scrollParentToTop();
+            return true;
+        }
+        if (currentWorkspace == PAGE_SESSIONS) {
+            showWorkspace(PAGE_CAPTURE);
+            scrollParentToTop();
+            return true;
+        }
+        return false;
+    }
+
+    private void scrollParentToTop() {
+        android.view.ViewParent p = root.getParent();
+        while (p != null) {
+            if (p instanceof ScrollView) {
+                ScrollView sv = (ScrollView) p;
+                sv.post(() -> sv.scrollTo(0, 0));
+                return;
+            }
+            p = p.getParent();
+        }
+    }
+
     void importResult(boolean accepted, Uri uri) {
         if (!accepted || uri == null) return;
         showWorkspace(PAGE_SESSIONS);
-        sessionsSummary.setText("Importing recording...");
+        sessionsSummary.setText("Importing recording…");
         final int generation = ++analysisGeneration;
         new Thread(() -> {
             try {
@@ -674,46 +785,32 @@ public final class LogTab implements Tab {
     }
 
     private void showWorkspace(int page) {
+        currentWorkspace = page;
         capturePage.setVisibility(page == PAGE_CAPTURE ? View.VISIBLE : View.GONE);
         sessionsPage.setVisibility(page == PAGE_SESSIONS ? View.VISIBLE : View.GONE);
         analyzePage.setVisibility(page == PAGE_ANALYZE ? View.VISIBLE : View.GONE);
-        Ui.styleChoice(tabCapture, page == PAGE_CAPTURE);
-        Ui.styleChoice(tabSessions, page == PAGE_SESSIONS);
-        Ui.styleChoice(tabAnalyze, page == PAGE_ANALYZE);
+        Ui.styleSegment(tabCapture, page == PAGE_CAPTURE);
+        Ui.styleSegment(tabSessions, page == PAGE_SESSIONS);
+        Ui.styleSegment(tabAnalyze, page == PAGE_ANALYZE);
     }
 
     private TextView workspaceTab(String label, int page) {
-        TextView tab = Ui.text(activity, label, 13, Ui.MUTED);
-        tab.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tab.setGravity(Gravity.CENTER);
-        tab.setMinHeight(Ui.dp(activity, 44));
-        tab.setOnClickListener(v -> showWorkspace(page));
-        return tab;
+        return Ui.segmentButton(activity, label, v -> showWorkspace(page));
     }
 
     private LinearLayout.LayoutParams equalTabParams() {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
-        params.setMarginEnd(Ui.dp(activity, 2));
-        return params;
+        return new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f);
     }
 
     private LinearLayout choiceRow() {
-        LinearLayout row = Ui.row(activity);
-        row.setPadding(Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3), Ui.dp(activity, 3));
-        row.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
-        return row;
+        return Ui.segmentedContainer(activity);
     }
 
     private TextView choice(String label, View.OnClickListener listener) {
-        TextView view = Ui.text(activity, label, 12, Ui.MUTED);
-        view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        view.setGravity(Gravity.CENTER);
-        view.setMinHeight(Ui.dp(activity, 38));
-        view.setOnClickListener(listener);
-        return view;
+        return Ui.segmentButton(activity, label, listener);
     }
 
-    private LinearLayout.LayoutParams equalChoiceParams() { return new LinearLayout.LayoutParams(0, -1, 1f); }
+    private LinearLayout.LayoutParams equalChoiceParams() { return new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f); }
 
     private void chooseProfile(CanRecorder.Profile profile) {
         if (bus.recorder().isRecording()) return;
@@ -721,24 +818,24 @@ public final class LogTab implements Tab {
         prefs.edit().putString(PREF_PROFILE, profile == CanRecorder.Profile.RAW ? "raw" : "ride").apply();
         styleProfileChoice(rideProfile, Ui.POSITIVE, profile == CanRecorder.Profile.RIDE_REPORT);
         styleProfileChoice(rawProfile, Ui.WARNING, profile == CanRecorder.Profile.RAW);
-        if (profile == CanRecorder.Profile.RIDE_REPORT) {
-            profileDescription.setText("Keeps ride, battery, cell, thermal, interlock and fault frames. Best for reports and routine rides.");
-            recordButton.setText("Start ride log");
+        updateCaptureLabels();
+    }
+
+    private void updateCaptureLabels() {
+        boolean charging = chargingIntentSwitch.isChecked();
+        if (selectedProfile == CanRecorder.Profile.RIDE_REPORT) {
+            recordButton.setText(charging ? "Start Charging Log" : "Start Ride Log");
         } else {
-            profileDescription.setText("Keeps every bus frame for engineering and replay. Typical storage is about 45 MB per 10 minutes.");
-            recordButton.setText("Start raw log");
+            recordButton.setText("Start Raw Log");
         }
+        liveSnapshotTitle.setText(charging ? "Live Charging Snapshot" : "Live Ride Snapshot");
+        liveSpeed.setLabel(charging ? "Pack Voltage" : "Speed");
+        livePower.setLabel(charging ? "Charge Power" : "Pack Power");
+        liveRpm.setLabel(charging ? "Pack Current" : "Motor");
     }
 
     private void styleProfileChoice(TextView choice, int accent, boolean selected) {
-        boolean changed = choice.isSelected() != selected;
-        choice.setSelected(selected);
-        choice.setTextColor(selected ? Ui.ACCENT_TEXT : Ui.MUTED);
-        int fill = selected ? accent : Ui.SURFACE_HIGH;
-        choice.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.alpha(accent, 0x26)),
-                Ui.round(activity, fill, 10, 0), null));
-        if (changed && selected) Ui.haptic(choice);
+        Ui.styleSegment(choice, selected);
     }
 
     private File getRecordingsDir() {
@@ -759,10 +856,12 @@ public final class LogTab implements Tab {
             refreshSavedRecordings();
             return;
         }
-        String prefix = selectedProfile == CanRecorder.Profile.RAW ? "candump_" : "ride_";
+        boolean chargingIntent = chargingIntentSwitch.isChecked();
+        String prefix = selectedProfile == CanRecorder.Profile.RAW ? "candump_"
+                : chargingIntent ? "charge_" : "ride_";
         File target = new File(getRecordingsDir(), prefix + fileDate.format(new Date()) + ".log");
         int[] important = selectedProfile == CanRecorder.Profile.RIDE_REPORT ? rideReportIds() : null;
-        if (!recorder.start(target, selectedProfile, important)) {
+        if (!recorder.start(target, selectedProfile, important, chargingIntent)) {
             Toast.makeText(activity, "Could not start CAN capture", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -778,9 +877,10 @@ public final class LogTab implements Tab {
     private int[] rideReportIds() {
         Set<Integer> ids = new LinkedHashSet<>();
         for (int id : Can.BATTERY_IDS) ids.add(id);
-        int[] base = {0x113, 0x115, 0x11C, 0x120, 0x140, 0x143, 0x150, 0x15B,
+        int[] base = {0x113, 0x115, 0x11C, 0x120, 0x121, 0x130, 0x140, 0x143, 0x150, 0x153, 0x15B,
                 0x160, 0x170, 0x1A4, 0x1A5, 0x1A6, 0x1A7, 0x1A8, 0x1A9, 0x1AA,
-                0x223, 0x313, 0x352, 0x353, 0x356, 0x683, 0x6AC, 0x6AD};
+                0x213, 0x223, 0x313, 0x352, 0x353, 0x356, 0x62D, 0x682, 0x683, 0x684,
+                0x6AC, 0x6AD, 0x6BE, 0x6D0};
         for (int id : base) ids.add(id);
         Live live = bus.live();
         if (live != null && live.dbc() != null) {
@@ -810,42 +910,50 @@ public final class LogTab implements Tab {
     private void updateRecordingUi() {
         CanRecorder recorder = bus.recorder();
         boolean recording = recorder.isRecording();
-        rideProfile.setEnabled(!recording);
-        rawProfile.setEnabled(!recording);
-        rideProfile.setAlpha(recording ? 0.55f : 1f);
-        rawProfile.setAlpha(recording ? 0.55f : 1f);
+        Ui.setButtonEnabled(rideProfile, !recording);
+        Ui.setButtonEnabled(rawProfile, !recording);
+        Ui.setButtonEnabled(chargingIntentSwitch, !recording);
         if (!recording) {
             setRecordingPulse(false);
             recordButton.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
             recordButton.setTextColor(Ui.ACCENT_TEXT);
-            recordButton.setText(selectedProfile == CanRecorder.Profile.RAW ? "Start raw log" : "Start ride log");
+            updateCaptureLabels();
             if (lastSavedFile != null && lastSavedFile.exists()) {
                 Ui.pill(recordPill, "SAVED", Ui.POSITIVE);
+                recordStats.setGravity(Gravity.CENTER_VERTICAL);
+                recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
+                recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
                 recordStats.setText(lastSavedFile.getName() + "\n" + CanRecorder.formatBytes(lastSavedFile.length()) + " saved locally");
             } else if (!recorder.lastError().isEmpty()) {
                 Ui.pill(recordPill, "ERROR", Ui.ERROR);
+                recordStats.setGravity(Gravity.CENTER_VERTICAL);
+                recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
+                recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
                 recordStats.setText("Recording stopped: " + recorder.lastError());
             } else {
                 Ui.pill(recordPill, "IDLE", Ui.MUTED);
-                recordStats.setText("Ready · Files remain on this device until exported or deleted");
+                recordStats.setGravity(Gravity.CENTER);
+                recordStats.setPadding(Ui.dp(activity, 8), Ui.dp(activity, 4), Ui.dp(activity, 8), Ui.dp(activity, 2));
+                recordStats.setBackground(null);
+                recordStats.setText("Ready to record");
             }
             return;
         }
         setRecordingPulse(true);
-        recordButton.setText("Stop and save");
+        recordButton.setText("Stop and Save");
         recordButton.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x24), 10, 0));
         recordButton.setTextColor(Ui.ERROR);
         Ui.pill(recordPill, "RECORDING", Ui.ERROR);
+        recordStats.setGravity(Gravity.CENTER_VERTICAL);
+        recordStats.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 12), Ui.dp(activity, 8));
+        recordStats.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
         long elapsed = recorder.elapsedMs();
         long frames = recorder.frameCount();
-        double fps = elapsed > 0 ? frames * 1000.0 / elapsed : 0.0;
-        String secondLine = String.format(Locale.ROOT, "%,d frames · %.0f/s · %s",
-                frames, fps, CanRecorder.formatBytes(recorder.bytesWritten()));
-        if (recorder.profile() == CanRecorder.Profile.RIDE_REPORT) {
-            secondLine += String.format(Locale.ROOT, " · %,d omitted", recorder.filteredFrames());
-        }
+        String secondLine = String.format(Locale.ROOT, "%,d frames · %s",
+                frames, CanRecorder.formatBytes(recorder.bytesWritten()));
         if (recorder.droppedFrames() > 0) secondLine += " · " + recorder.droppedFrames() + " dropped";
-        recordStats.setText(recorder.profile().label + " · " + CanRecorder.formatDuration(elapsed) + "\n" + secondLine);
+        String activeLabel = recorder.chargingIntent() ? "Charging Log" : recorder.profile().label;
+        recordStats.setText(activeLabel + " · " + CanRecorder.formatDuration(elapsed) + "\n" + secondLine);
     }
 
     private void setRecordingPulse(boolean recording) {
@@ -870,8 +978,10 @@ public final class LogTab implements Tab {
 
     private void toggleRawFeed() {
         rawVisible = !rawVisible;
-        rawLog.setVisibility(rawVisible ? View.VISIBLE : View.GONE);
-        rawToggle.setText(rawVisible ? "Hide recent frames" : "Show recent frames");
+        Live live = bus.live();
+        if (live != null) {
+            rawLog.setText(Ui.formatLogText(rawVisible ? recentFrames(live) : topIds(live)));
+        }
     }
 
     private void render(Live.Snapshot snapshot) {
@@ -884,20 +994,26 @@ public final class LogTab implements Tab {
             busStatus.setText("Waiting for CAN data");
             return;
         }
-        liveSpeed.set(value(snapshot.speedKph, 1, " km/h"), Ui.PRIMARY);
+        boolean chargingView = chargingIntentSwitch.isChecked();
+        liveSpeed.set(chargingView
+                        ? value(snapshot.packV, 2, " V")
+                        : value(snapshot.speedKph, 1, " km/h"),
+                Ui.PRIMARY);
         liveSoc.set(value(snapshot.soc, 1, " %"), socColor(snapshot.soc));
         double power = snapshot.powerW();
         livePower.set(value(finite(power) ? power / 1000.0 : Double.NaN, 2, " kW"), powerColor(power));
-        liveRpm.set(value(snapshot.rpm, 0, " RPM"), Ui.TEXT);
+        liveRpm.set(chargingView
+                        ? value(snapshot.packA, 2, " A")
+                        : value(snapshot.rpm, 0, " RPM"),
+                Ui.TEXT);
         double spreadMv = finite(snapshot.cellSpreadV()) ? snapshot.cellSpreadV() * 1000.0 : Double.NaN;
         liveSpread.set(value(spreadMv, 0, " mV"), spreadColor(spreadMv));
         double hottest = maxFinite(snapshot.packC, snapshot.mcuC, snapshot.motorC);
         liveTemp.set(value(hottest, 1, " C"), tempColor(hottest));
         busStatus.setText(String.format(Locale.ROOT,
-                "%,d frames · %,d/s · %d IDs · %d signals\n%s",
-                snapshot.frames, snapshot.pps, snapshot.messagesSeen, snapshot.signalsSeen, bus.state()));
-        busiest.setText(topIds(live));
-        if (rawVisible) rawLog.setText(recentFrames(live));
+                "%,d frames · %,d/s · %d IDs · %d signals",
+                snapshot.frames, snapshot.pps, snapshot.messagesSeen, snapshot.signalsSeen));
+        rawLog.setText(Ui.formatLogText(rawVisible ? recentFrames(live) : topIds(live)));
     }
 
     private void refreshSavedRecordings() {
@@ -908,10 +1024,8 @@ public final class LogTab implements Tab {
         sessionsSummary.setText(files.length + (files.length == 1 ? " recording" : " recordings")
                 + " · " + CanRecorder.formatBytes(bytes) + " stored");
         if (files.length == 0) {
-            LinearLayout empty = Ui.card(activity);
-            empty.addView(Ui.cardHeader(activity, R.drawable.ic_storage, "No saved logs"));
-            empty.addView(Ui.note(activity, "Start a recording or import a SocketCAN candump file."));
-            savedList.addView(empty);
+            savedList.addView(Ui.emptyState(activity, R.drawable.ic_storage,
+                    "No Saved Logs", "Start a recording or import a SocketCAN candump file."));
             return;
         }
         Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
@@ -926,48 +1040,44 @@ public final class LogTab implements Tab {
     private void addSessionRow(File file) {
         LinearLayout card = Ui.card(activity);
         String profLabel = recordingProfile(file);
-        int profColor = "Raw CAN".equalsIgnoreCase(profLabel) ? Ui.WARNING : Ui.POSITIVE;
 
-        LinearLayout header = Ui.row(activity);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(Ui.sectionIcon(activity, R.drawable.ic_route, Ui.SURFACE_HIGH));
+        LinearLayout row = Ui.row(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.sectionIcon(activity, R.drawable.ic_route, Ui.SURFACE_HIGH));
 
         LinearLayout titleCol = Ui.column(activity);
-        TextView title = Ui.text(activity, sessionDate.format(new Date(file.lastModified())), 16f, Ui.TEXT);
+        TextView title = Ui.text(activity, sessionDate.format(new Date(file.lastModified())), 15f, Ui.TEXT);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        TextView size = Ui.text(activity, CanRecorder.formatBytes(file.length()), 12f, Ui.MUTED);
-        size.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-        size.setFontFeatureSettings("tnum");
-        size.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView meta = Ui.text(activity, CanRecorder.formatBytes(file.length()) + " · " + profLabel, 12f, Ui.MUTED);
+        meta.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        meta.setFontFeatureSettings("tnum");
+        meta.setSingleLine(true);
+        meta.setPadding(0, Ui.dp(activity, 2), 0, 0);
         titleCol.addView(title);
-        titleCol.addView(size);
-        header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
-        header.addView(Ui.pill(activity, profLabel.toUpperCase(Locale.ROOT), profColor));
-        card.addView(header);
+        titleCol.addView(meta);
+        row.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        LinearLayout actions = Ui.row(activity);
+        addGap(row, 8);
         Button analyze = Ui.accent(activity, "Analyze", v -> analyze(file));
-        Button share = Ui.button(activity, "Share", v -> shareFile(file));
-        Button export = Ui.button(activity, "Export", v -> exportToDownloads(file));
-        actions.addView(analyze, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1.2f));
-        addGap(actions, 6);
-        actions.addView(share, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f));
-        addGap(actions, 6);
-        actions.addView(export, new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f));
-        LinearLayout delete = Ui.row(activity);
-        delete.setGravity(Gravity.CENTER);
-        delete.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x1E), 10, 0));
-        delete.setContentDescription("Delete recording");
-        ImageView deleteIcon = new ImageView(activity);
-        deleteIcon.setImageResource(R.drawable.ic_trash);
-        deleteIcon.setColorFilter(Ui.ERROR);
-        delete.addView(deleteIcon, new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18)));
-        delete.setOnClickListener(v -> confirmDelete(file));
-        addGap(actions, 6);
-        actions.addView(delete, new LinearLayout.LayoutParams(Ui.dp(activity, 40), Ui.dp(activity, 40)));
-        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
-        actionsParams.topMargin = Ui.dp(activity, 14);
-        card.addView(actions, actionsParams);
+        analyze.setMinWidth(0);
+        analyze.setMinimumWidth(0);
+        analyze.setPadding(Ui.dp(activity, 14), 0, Ui.dp(activity, 14), 0);
+        row.addView(analyze, new LinearLayout.LayoutParams(-2, Ui.dp(activity, 36)));
+
+        addGap(row, 6);
+        TextView more = Ui.text(activity, "⋮", 18f, Ui.TEXT);
+        more.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        more.setGravity(Gravity.CENTER);
+        more.setBackground(Ui.round(activity, Ui.SURFACE_MID, 10, 0));
+        more.setContentDescription("More options");
+        more.setOnClickListener(v -> Ui.actionMenu(activity, more,
+                new Ui.MenuItem(R.drawable.ic_share_24, "Share", false, () -> shareFile(file)),
+                new Ui.MenuItem(R.drawable.ic_download_24, "Export to Downloads", false, () -> exportToDownloads(file)),
+                new Ui.MenuItem(R.drawable.ic_trash, "Delete", true, () -> confirmDelete(file))));
+        row.addView(more, new LinearLayout.LayoutParams(Ui.dp(activity, 36), Ui.dp(activity, 36)));
+        card.addView(row);
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         if (savedList.getChildCount() > 0) params.topMargin = Ui.dp(activity, 8);
@@ -975,15 +1085,14 @@ public final class LogTab implements Tab {
     }
 
     private void confirmDelete(File file) {
-        Ui.dialog(activity).setTitle("Delete recording?")
-                .setMessage(file.getName() + "\n\nThis removes the local file from SOLA.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (dialog, which) -> {
+        Ui.confirmDialog(activity, "Delete Recording?",
+                file.getName() + "\n\nThis removes the local file from SOLA.",
+                "Cancel", "Delete", true, () -> {
                     if (file.delete()) {
                         if (file.equals(analyzedFile)) clearAnalysis();
                         refreshSavedRecordings();
                     } else Toast.makeText(activity, "Could not delete recording", Toast.LENGTH_SHORT).show();
-                }).show();
+                });
     }
 
     private void requestImport() {
@@ -996,7 +1105,9 @@ public final class LogTab implements Tab {
 
     private void analyze(File file) {
         if (file == null || !file.isFile()) return;
+        if (currentWorkspace != PAGE_ANALYZE) reportOrigin = currentWorkspace;
         showWorkspace(PAGE_ANALYZE);
+        scrollParentToTop();
         analyzedFile = file;
         analyzedSession = null;
         analysisContent.setVisibility(View.GONE);
@@ -1005,7 +1116,7 @@ public final class LogTab implements Tab {
         analysisState.setText(CanRecorder.formatBytes(file.length()));
         analysisBadge.setText("PARSING");
         analysisStatsStrip.setVisibility(View.GONE);
-        setAnalysisProgressState(true, "Reading CAN frames...", 0, Ui.PRIMARY);
+        setAnalysisProgressState(true, "Reading CAN frames…", 0, Ui.PRIMARY);
         final int generation = ++analysisGeneration;
         Live live = bus.live();
         if (live == null) {
@@ -1019,7 +1130,7 @@ public final class LogTab implements Tab {
                             int percent = total <= 0 ? 0 : (int) Math.min(99L, read * 100L / total);
                             activity.runOnUiThread(() -> {
                                 if (generation == analysisGeneration) {
-                                    setAnalysisProgressState(true, "Reading CAN frames...", percent, Ui.PRIMARY);
+                                    setAnalysisProgressState(true, "Reading CAN frames…", percent, Ui.PRIMARY);
                                 }
                             });
                         });
@@ -1040,32 +1151,75 @@ public final class LogTab implements Tab {
     private void showAnalysis(File file, CanDumpAnalyzer.Session session) {
         analyzedFile = file;
         analyzedSession = session;
+        chargingAnalysis = session.prefersChargingReport();
+        String sessionKind = session.sessionKind();
         analysisTitle.setText(sessionDate.format(new Date(file.lastModified())));
-        analysisState.setVisibility(View.GONE);
-        analysisBadge.setText(session.profile);
+        if (session.chargingIntentMismatch()) {
+            analysisState.setVisibility(View.VISIBLE);
+            analysisState.setText("Charging log selected, but no charging activity was observed.");
+            analysisState.setTextColor(Ui.WARNING);
+        } else {
+            analysisState.setVisibility(View.GONE);
+            analysisState.setTextColor(Ui.MUTED);
+        }
+        Ui.pill(analysisBadge, sessionKind.toUpperCase(Locale.ROOT),
+                "Mixed".equals(sessionKind) ? Ui.WARNING : Ui.MUTED);
+        analysisHeaderTitle.setText(chargingAnalysis ? "Charging Report"
+                : "Mixed".equals(sessionKind) ? "Mixed Session Report" : "Ride Report");
+        reportSummaryTitle.setText(chargingAnalysis ? "Charging Summary" : "Ride Summary");
+        setDisclosureTitle(timelineCard, chargingAnalysis ? "Charging Timeline" : "Ride Timeline");
+        setDisclosureTitle(rideFindingsCard, chargingAnalysis ? "Charging Findings" : "Ride Findings");
+        shareReport.setText(chargingAnalysis ? "Share Charging Report" : "Share Ride Report");
+        efficiencyCard.setVisibility(chargingAnalysis ? View.GONE : View.VISIBLE);
+        chartRide.setText(chargingAnalysis ? "CC/CV" : "Ride");
+        chartPower.setText(chargingAnalysis ? "Taper" : "Power");
+        chartThermal.setText(chargingAnalysis ? "Thermal" : "Heat");
+        chartCells.setText("Cells");
+        scrubStrip.setCharging(chargingAnalysis);
         analysisStatsStrip.setVisibility(View.VISIBLE);
         analysisSizeVal.setText(CanRecorder.formatBytes(session.sourceBytes));
         analysisFramesVal.setText(String.format(Locale.ROOT, "%,d", session.frames));
         analysisDecodedVal.setText(String.format(Locale.ROOT, "%.1f%%", session.knownPercent()));
         setAnalysisProgressState(false, "", -1, Ui.POSITIVE);
         analysisContent.setVisibility(View.VISIBLE);
-        reportDuration.set(CanRecorder.formatDuration(session.durationMs()), Ui.TEXT);
-        reportDistance.set(value(session.distanceKm, 2, " km"), Ui.PRIMARY);
         double socChange = session.socChange();
-        reportSoc.set(signedValue(socChange, 1, " %"), socChange < -10 ? Ui.WARNING : Ui.POSITIVE);
-        reportEnergy.set(value(session.energyUsedWh, 0, " Wh"), Ui.WARNING);
-        reportSpeed.set(value(session.peakSpeedKph, 1, " km/h"), Ui.PRIMARY);
-        reportEfficiency.set(value(session.netEfficiencyWhPerKm(), 1, " Wh/km"), Ui.TEXT);
-
-        efficiencyCardSummary.setChips(
-                Chip.of(value(session.energyUsedWh, 0, " Wh gross"), Ui.WARNING),
-                Chip.of(value(session.regenWh, 0, " Wh regen"), Ui.POSITIVE),
-                Chip.of(value(session.netEfficiencyWhPerKm(), 1, " Wh/km net"), Ui.PRIMARY));
-
-        timelineCardSummary.setChips(
-                Chip.of(value(session.peakSpeedKph, 1, " km/h peak"), Ui.PRIMARY),
-                Chip.of(CanRecorder.formatDuration(session.movingMs) + " moving", Ui.TEXT),
-                Chip.of(session.points.size() + " samples", Ui.MUTED));
+        reportDuration.setLabel("Duration");
+        reportDuration.set(CanRecorder.formatDuration(session.durationMs()), Ui.TEXT);
+        if (chargingAnalysis) {
+            reportDistance.setLabel("SoC Gained");
+            reportSoc.setLabel("Energy Added");
+            reportEnergy.setLabel("Charge Added");
+            reportSpeed.setLabel("Peak Power");
+            reportEfficiency.setLabel("Average Power");
+            reportDistance.set(signedValue(socChange, 1, " %"), Ui.POSITIVE);
+            reportSoc.set(value(session.chargeInputWh, 0, " Wh"), Ui.POSITIVE);
+            reportEnergy.set(value(session.chargeInputAh, 2, " Ah"), Ui.PRIMARY);
+            reportSpeed.set(value(session.peakChargeKw, 2, " kW"), Ui.PRIMARY);
+            reportEfficiency.set(value(session.averageChargeKw(), 2, " kW"), Ui.TEXT);
+            timelineCardSummary.setChips(
+                    Chip.of(value(session.peakChargeKw, 2, " kW peak"), Ui.MUTED),
+                    Chip.of(value(session.chargeInputWh, 0, " Wh into pack"), Ui.MUTED),
+                    Chip.of(session.points.size() + " samples", Ui.MUTED));
+        } else {
+            reportDistance.setLabel("Distance");
+            reportSoc.setLabel("SoC Change");
+            reportEnergy.setLabel("Energy Used");
+            reportSpeed.setLabel("Peak Speed");
+            reportEfficiency.setLabel("Efficiency");
+            reportDistance.set(value(session.distanceKm, 2, " km"), Ui.PRIMARY);
+            reportSoc.set(signedValue(socChange, 1, " %"), socChange < -10 ? Ui.WARNING : Ui.POSITIVE);
+            reportEnergy.set(value(session.energyUsedWh, 0, " Wh"), Ui.WARNING);
+            reportSpeed.set(value(session.peakSpeedKph, 1, " km/h"), Ui.PRIMARY);
+            reportEfficiency.set(value(session.netEfficiencyWhPerKm(), 1, " Wh/km"), Ui.TEXT);
+            efficiencyCardSummary.setChips(
+                    Chip.of(value(session.energyUsedWh, 0, " Wh gross"), Ui.MUTED),
+                    Chip.of(value(session.regenWh, 0, " Wh regen"), Ui.MUTED),
+                    Chip.of(value(session.netEfficiencyWhPerKm(), 1, " Wh/km net"), Ui.MUTED));
+            timelineCardSummary.setChips(
+                    Chip.of(value(session.peakSpeedKph, 1, " km/h peak"), Ui.MUTED),
+                    Chip.of(CanRecorder.formatDuration(session.movingMs) + " moving", Ui.MUTED),
+                    Chip.of(session.points.size() + " samples", Ui.MUTED));
+        }
 
         int spCol = spreadColor(session.maxCellSpreadMv);
         if (session.mostFrequentLowestCell >= 0) {
@@ -1086,10 +1240,10 @@ public final class LogTab implements Tab {
                 : session.faults.size() + (session.faults.size() == 1 ? " fault flag" : " fault flags")
                 + " observed in the recording");
         String quality = streamQuality(session);
-        int qCol = "Continuous capture".equals(quality) ? Ui.POSITIVE : Ui.WARNING;
+        int qCol = "Continuous capture".equals(quality) ? Ui.MUTED : Ui.WARNING;
         coverageCardSummary.setChips(
-                Chip.of(String.format(Locale.ROOT, "%.1f%% decoded", session.knownPercent()), Ui.PRIMARY),
-                Chip.of(session.uniqueIds + " IDs", Ui.TEXT),
+                Chip.of(String.format(Locale.ROOT, "%.1f%% decoded", session.knownPercent()), Ui.MUTED),
+                Chip.of(session.uniqueIds + " IDs", Ui.MUTED),
                 Chip.of(quality, qCol));
 
         timeline.setSession(session);
@@ -1103,7 +1257,8 @@ public final class LogTab implements Tab {
         scrubber.setMax(1000);
         cellScrubber.setMax(1000);
         updateSelectedPoint(lastIndex, null);
-        setChartMode(CanSessionTimelineView.RIDE);
+        setCellViewMode(0);
+        setChartMode(chargingAnalysis ? CanSessionTimelineView.CHARGE : CanSessionTimelineView.RIDE);
         populateFindings(session);
         faultSummary.setText(buildFaultSummary(session));
         populateBusCoverage(session);
@@ -1111,6 +1266,16 @@ public final class LogTab implements Tab {
     }
 
     private void updateBatteryFindingsChips(CanDumpAnalyzer.Session session) {
+        if (chargingAnalysis) {
+            batteryFindingsSummary.setChips(
+                    Chip.of(value(session.maxCellSpreadMv, 0, " mV peak spread"),
+                            spreadColor(session.maxCellSpreadMv)),
+                    Chip.of(session.balancingObserved
+                                    ? "Up to " + session.maxBalancingCells + " balancing"
+                                    : "No balancing observed",
+                            session.balancingObserved ? Ui.WARNING : Ui.MUTED));
+            return;
+        }
         String cellChip = session.mostFrequentLowestCell >= 0 && session.loadedCellSamples >= 3
                 ? "C" + String.format(Locale.ROOT, "%02d", session.mostFrequentLowestCell + 1) + " lowest under load"
                 : "Needs more load samples";
@@ -1118,13 +1283,26 @@ public final class LogTab implements Tab {
         if (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm)) {
             batteryFindingsSummary.setChips(
                     Chip.of(cellChip, cellCol),
-                    Chip.of(value(session.apparentPackResistanceMilliOhm, 1, " mOhm pack R"), Ui.PRIMARY));
+                    Chip.of(value(session.apparentPackResistanceMilliOhm, 1, " mΩ pack R"), Ui.MUTED));
         } else {
             batteryFindingsSummary.setChips(Chip.of(cellChip, cellCol));
         }
     }
 
     private void updateRideFindingsChips(CanDumpAnalyzer.Session session) {
+        if (chargingAnalysis) {
+            if (session.chargingIntentMismatch()) {
+                rideFindingsSummary.setChips(
+                        Chip.of("No charging activity detected", Ui.WARNING),
+                        Chip.of(value(session.maxPackC, 1, " °C pack peak"), tempColor(session.maxPackC)));
+            } else {
+                rideFindingsSummary.setChips(
+                        Chip.of(value(session.chargeInputWh, 0, " Wh into pack"), Ui.MUTED),
+                        Chip.of(value(session.averageChargeKw(), 2, " kW average"), Ui.MUTED),
+                        Chip.of(value(session.maxPackC, 1, " °C pack peak"), tempColor(session.maxPackC)));
+            }
+            return;
+        }
         String topMode = null;
         long topMs = -1L;
         for (Map.Entry<String, CanDumpAnalyzer.ModeStat> entry : session.modeStats.entrySet()) {
@@ -1137,9 +1315,9 @@ public final class LogTab implements Tab {
         String thirdText = session.railFaultObserved ? "Rail fault"
                 : (topMode != null ? topMode + " mode" : "Rails healthy");
         int thirdColor = session.railFaultObserved ? Ui.ERROR
-                : (topMode != null ? modeColor(topMode) : Ui.POSITIVE);
+                : (topMode != null ? Ui.MUTED : Ui.POSITIVE);
         rideFindingsSummary.setChips(
-                Chip.of(value(session.regenRecoveryPercent(), 1, "% regen"), Ui.POSITIVE),
+                Chip.of(value(session.regenRecoveryPercent(), 1, "% regen"), Ui.MUTED),
                 Chip.of(value(session.maxMotorC, 1, " °C motor"), tempColor(session.maxMotorC)),
                 Chip.of(thirdText, thirdColor));
     }
@@ -1229,26 +1407,32 @@ public final class LogTab implements Tab {
         timeline.setMode(mode);
         scrubber.setPadding(Ui.dp(activity, timeline.plotLeftDp()), 0,
                 Ui.dp(activity, timeline.plotRightDp()), 0);
-        Ui.styleChoice(chartRide, mode == CanSessionTimelineView.RIDE);
-        Ui.styleChoice(chartPower, mode == CanSessionTimelineView.POWER);
-        Ui.styleChoice(chartThermal, mode == CanSessionTimelineView.THERMAL);
-        Ui.styleChoice(chartCells, mode == CanSessionTimelineView.CELLS);
+        Ui.styleSegment(chartRide, mode == CanSessionTimelineView.RIDE
+                || mode == CanSessionTimelineView.CHARGE);
+        Ui.styleSegment(chartPower, mode == CanSessionTimelineView.POWER
+                || mode == CanSessionTimelineView.CHARGE_TAPER);
+        Ui.styleSegment(chartThermal, mode == CanSessionTimelineView.THERMAL
+                || mode == CanSessionTimelineView.CHARGE_THERMAL);
+        Ui.styleSegment(chartCells, mode == CanSessionTimelineView.CELLS
+                || mode == CanSessionTimelineView.CHARGE_DIVERGENCE);
     }
 
-    private void setCellViewMode(boolean graphMode) {
-        cellGraphMode = graphMode;
-        Ui.styleChoice(cellViewGrid, !graphMode);
-        Ui.styleChoice(cellViewGraph, graphMode);
-        cellReplay.setVisibility(graphMode ? View.GONE : View.VISIBLE);
-        cellGraph.setVisibility(graphMode ? View.VISIBLE : View.GONE);
-        cellFilterPanel.setVisibility(graphMode ? View.VISIBLE : View.GONE);
+    private void setCellViewMode(int mode) {
+        cellViewMode = Math.max(0, Math.min(2, mode));
+        Ui.styleSegment(cellViewGrid, cellViewMode == 0);
+        Ui.styleSegment(cellViewGraph, cellViewMode == 1);
+        Ui.styleSegment(cellViewFingerprint, cellViewMode == 2);
+        cellReplay.setVisibility(cellViewMode == 0 ? View.VISIBLE : View.GONE);
+        cellGraph.setVisibility(cellViewMode == 1 ? View.VISIBLE : View.GONE);
+        cellFingerprint.setVisibility(cellViewMode == 2 ? View.VISIBLE : View.GONE);
+        cellFilterPanel.setVisibility(cellViewMode == 1 ? View.VISIBLE : View.GONE);
     }
 
     private TextView filterActionChip(String label, View.OnClickListener listener) {
         TextView view = Ui.text(activity, label, 11f, Ui.TEXT);
         view.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         view.setPadding(Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6));
-        view.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+        view.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
         view.setOnClickListener(listener);
         return view;
     }
@@ -1260,10 +1444,10 @@ public final class LogTab implements Tab {
         int accent = CanCellGraphView.cellColor(index);
         if (on) {
             chip.setTextColor(accent);
-            chip.setBackground(Ui.round(activity, Ui.alpha(accent, 0x26), 8, 0));
+            chip.setBackground(Ui.round(activity, Ui.alpha(accent, 0x26), 10, 0));
         } else {
             chip.setTextColor(Ui.alpha(Ui.MUTED, 0x75));
-            chip.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+            chip.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
         }
     }
 
@@ -1271,10 +1455,10 @@ public final class LogTab implements Tab {
         boolean on = cellGraph.isShowMean();
         if (on) {
             cellMeanToggle.setTextColor(Ui.ACCENT_TEXT);
-            cellMeanToggle.setBackground(Ui.round(activity, Ui.PRIMARY, 8, 0));
+            cellMeanToggle.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
         } else {
             cellMeanToggle.setTextColor(Ui.MUTED);
-            cellMeanToggle.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+            cellMeanToggle.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
         }
     }
 
@@ -1327,10 +1511,12 @@ public final class LogTab implements Tab {
         index = Math.max(0, Math.min(index, analyzedSession.points.size() - 1));
         CanDumpAnalyzer.Point point = analyzedSession.points.get(index);
         cellReplay.setPoint(point);
+        cellFingerprint.setPoint(point);
         cellGraph.setSelectedIndex(index);
         scrubStrip.update(point);
         cellReplayTime.setText(CanRecorder.formatDuration(point.elapsedMs));
-        cellReplayLoad.setText(value(point.packA, 1, " A") + " · " + value(point.speedKph, 1, " km/h"));
+        cellReplayLoad.setText(value(point.packA, 1, " A") + " · "
+                + (chargingAnalysis ? value(point.packV, 2, " V") : value(point.speedKph, 1, " km/h")));
         int progress = timeline.progressForSelected(1000);
         if (source != scrubber) scrubber.setProgress(progress);
         if (source != cellScrubber) cellScrubber.setProgress(progress);
@@ -1340,9 +1526,13 @@ public final class LogTab implements Tab {
         batteryFindingsHost.removeAllViews();
         rideFindingsHost.removeAllViews();
         if (session == null) return;
+        if (chargingAnalysis) {
+            populateChargingFindings(session);
+            return;
+        }
 
         addHeaderTo(batteryFindingsHost, "HEALTH & CELL BALANCE", true);
-        String dcirMedian = value(session.bmsCellDcirMedianMilliOhm, 2, " mOhm");
+        String dcirMedian = value(session.bmsCellDcirMedianMilliOhm, 2, " mΩ");
         String dcirPeak = session.bmsHighestDcirCell >= 0
                 ? cellTag(session.bmsHighestDcirCell) + " ("
                         + value(session.bmsHighestDcirDeviationPercent, 0, "% above med)")
@@ -1379,12 +1569,12 @@ public final class LogTab implements Tab {
                         ? "Observed (up to " + session.maxBalancingCells + " cells)" : "Not observed");
 
         String packRVal = (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm))
-                ? value(session.apparentPackResistanceMilliOhm, 1, " mOhm") : "-";
+                ? value(session.apparentPackResistanceMilliOhm, 1, " mΩ") : "-";
         int packRCol = (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm))
                 ? Ui.PRIMARY : Ui.MUTED;
         String highRCell = (session.resistanceStepSamples >= 3 && session.highestResistanceCell >= 0)
                 ? cellTag(session.highestResistanceCell) + " "
-                        + value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mOhm")
+                        + value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mΩ")
                         + " (" + signedValue(session.highestResistanceDeviationPercent, 0, "% vs med)")
                 : "-";
         View.OnClickListener resDialog = v -> showFindingDialog(
@@ -1405,7 +1595,7 @@ public final class LogTab implements Tab {
         addTileRowTo(batteryFindingsHost,
                 makeFindingTile("Peak cell spread", value(session.maxCellSpreadMv, 0, " mV"),
                         spreadColor(session.maxCellSpreadMv), spreadDialog),
-                makeFindingTile("Weakest under load", weakVal, weakCol, spreadDialog));
+                makeFindingTile("Weakest cell", weakVal, weakCol, spreadDialog));
         addTileRowTo(batteryFindingsHost,
                 makeFindingTile("Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"),
                         session.maxPackTempSpreadC >= 5.0 ? Ui.WARNING : Ui.TEXT, spreadDialog),
@@ -1510,6 +1700,73 @@ public final class LogTab implements Tab {
         }
     }
 
+    private void populateChargingFindings(CanDumpAnalyzer.Session session) {
+        addHeaderTo(batteryFindingsHost, "CELLS & BALANCING", true);
+        View.OnClickListener cellsDialog = v -> showFindingDialog(
+                "CELLS", "Charging cell behaviour", value(session.maxCellSpreadMv, 0, " mV"),
+                spreadColor(session.maxCellSpreadMv),
+                "Uses synchronized 14S samples captured during this recording.",
+                "Peak cell spread", value(session.maxCellSpreadMv, 0, " mV"),
+                "Pack temperature spread", value(session.maxPackTempSpreadC, 1, " °C"),
+                "Balancing", session.balancingObserved
+                        ? "Observed, up to " + session.maxBalancingCells + " cells" : "Not observed",
+                "Balancing time", CanRecorder.formatDuration(session.balancingMs),
+                "BMS cell DCIR median", value(session.bmsCellDcirMedianMilliOhm, 2, " mΩ"));
+        addTileRowTo(batteryFindingsHost,
+                makeFindingTile("Peak cell spread", value(session.maxCellSpreadMv, 0, " mV"),
+                        spreadColor(session.maxCellSpreadMv), cellsDialog),
+                makeFindingTile("Pack temp spread", value(session.maxPackTempSpreadC, 1, " °C"),
+                        session.maxPackTempSpreadC >= 5.0 ? Ui.WARNING : Ui.TEXT, cellsDialog));
+        addTileRowTo(batteryFindingsHost,
+                makeFindingTile("Balancing", session.balancingObserved
+                                ? session.maxBalancingCells + " cells" : "Not observed",
+                        session.balancingObserved ? Ui.WARNING : Ui.MUTED, cellsDialog),
+                makeFindingTile("BMS cell DCIR", value(session.bmsCellDcirMedianMilliOhm, 2, " mΩ"),
+                        Ui.TEXT, cellsDialog));
+
+        addHeaderTo(rideFindingsHost, "CHARGE INPUT", true);
+        View.OnClickListener energyDialog = v -> showFindingDialog(
+                "CHARGING", "Energy accepted by pack", value(session.chargeInputWh, 0, " Wh"), Ui.POSITIVE,
+                "Pack-side DC energy only. Wall energy and charger efficiency require an external AC measurement.",
+                "Energy accepted", value(session.chargeInputWh, 1, " Wh"),
+                "Charge accepted", value(session.chargeInputAh, 3, " Ah"),
+                "Average charge power", value(session.averageChargeKw(), 2, " kW"),
+                "Peak charge power", value(session.peakChargeKw, 2, " kW"),
+                "Peak charge current", value(session.peakChargeA, 2, " A"),
+                "Charging evidence", session.hasChargingEvidence() ? "Observed" : "Not observed");
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Energy into pack", value(session.chargeInputWh, 0, " Wh"),
+                        session.hasChargingEvidence() ? Ui.POSITIVE : Ui.MUTED, energyDialog),
+                makeFindingTile("Charge added", value(session.chargeInputAh, 2, " Ah"),
+                        session.hasChargingEvidence() ? Ui.PRIMARY : Ui.MUTED, energyDialog));
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Average power", value(session.averageChargeKw(), 2, " kW"),
+                        Ui.TEXT, energyDialog),
+                makeFindingTile("Peak power", value(session.peakChargeKw, 2, " kW"),
+                        Ui.PRIMARY, energyDialog));
+
+        addHeaderTo(rideFindingsHost, "CHARGE CONDITIONS", false);
+        View.OnClickListener conditionsDialog = v -> showFindingDialog(
+                "CONDITIONS", "Charging conditions", value(session.maxPackC, 1, " °C"),
+                tempColor(session.maxPackC),
+                "Temperature, voltage and cell spread provide the context needed to compare charging sessions.",
+                "SoC start", value(session.startSoc, 1, "%"),
+                "SoC end", value(session.endSoc, 1, "%"),
+                "SoC gained", signedValue(session.socChange(), 1, "%"),
+                "Pack voltage", value(session.minPackV, 2, " V") + " to "
+                        + value(session.maxPackV, 2, " V"),
+                "Pack temperature peak", value(session.maxPackC, 1, " °C"),
+                "Peak cell spread", value(session.maxCellSpreadMv, 0, " mV"));
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("SoC gained", signedValue(session.socChange(), 1, " %"),
+                        Ui.POSITIVE, conditionsDialog),
+                makeFindingTile("Pack temp peak", value(session.maxPackC, 1, " °C"),
+                        tempColor(session.maxPackC), conditionsDialog));
+        addTileRowTo(rideFindingsHost,
+                makeFindingTile("Pack voltage min", value(session.minPackV, 2, " V"), Ui.TEXT, conditionsDialog),
+                makeFindingTile("Pack voltage max", value(session.maxPackV, 2, " V"), Ui.TEXT, conditionsDialog));
+    }
+
     private LinearLayout clickableSurface(View.OnClickListener clickListener) {
         LinearLayout box = Ui.column(activity);
         box.setBackground(clickableSurfaceBg());
@@ -1532,7 +1789,7 @@ public final class LogTab implements Tab {
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView lbl = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
         lbl.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        lbl.setLetterSpacing(0.04f);
+        lbl.setLetterSpacing(0f);
         lbl.setGravity(Gravity.CENTER_HORIZONTAL);
         TextView val = Ui.text(activity, initial, 16f, Ui.TEXT);
         val.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -1549,7 +1806,7 @@ public final class LogTab implements Tab {
     private void addHeaderTo(LinearLayout target, String title, boolean first) {
         TextView header = Ui.text(activity, title, 11f, Ui.MUTED);
         header.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        header.setLetterSpacing(0.06f);
+        header.setLetterSpacing(0f);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(activity, first ? 2 : 12);
         lp.bottomMargin = Ui.dp(activity, 8);
@@ -1566,19 +1823,10 @@ public final class LogTab implements Tab {
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView name = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
         name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        name.setLetterSpacing(0.04f);
+        name.setLetterSpacing(0f);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-        if (clickListener != null) {
-            ImageView info = new ImageView(activity);
-            info.setImageResource(R.drawable.ic_info);
-            info.setColorFilter(Ui.DIM);
-            info.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Ui.dp(activity, 14), Ui.dp(activity, 14));
-            iLp.leftMargin = Ui.dp(activity, 6);
-            top.addView(info, iLp);
-        }
 
         TextView val = Ui.text(activity, valueText, 16f, valueColor);
         val.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -1667,7 +1915,7 @@ public final class LogTab implements Tab {
             row.setPadding(0, Ui.dp(activity, 6), 0, Ui.dp(activity, 6));
             row.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x1A)),
-                    null, Ui.round(activity, 0xFFFFFFFF, 6, 0)));
+                    null, Ui.round(activity, 0xFFFFFFFF, 10, 0)));
             row.addView(monoCell(stat.hexId(), 11.5f, Ui.PRIMARY, true, Gravity.START),
                     new LinearLayout.LayoutParams(Ui.dp(activity, 56), -2));
             row.addView(monoCell(fullName, 11.5f, Ui.TEXT, false, Gravity.START),
@@ -1726,7 +1974,7 @@ public final class LogTab implements Tab {
         }
         if (activeCount == 0) {
             View empty = new View(activity);
-            empty.setBackground(Ui.round(activity, Ui.alpha(Ui.LINE, 160), 4, 0));
+            empty.setBackground(Ui.round(activity, Ui.alpha(Ui.LINE, 160), 10, 0));
             bar.addView(empty, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 8)));
         } else {
             int seen = 0;
@@ -1735,7 +1983,7 @@ public final class LogTab implements Tab {
                 if (total > 0.0 && w <= 0.0) continue;
                 float weight = total <= 0.0 ? 1f : (float) Math.max(0.025, w / total);
                 View seg = new View(activity);
-                seg.setBackground(Ui.round(activity, colors[i], 4, 0));
+                seg.setBackground(Ui.round(activity, colors[i], 10, 0));
                 LinearLayout.LayoutParams segLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 8), weight);
                 if (seen++ < activeCount - 1) segLp.rightMargin = Ui.dp(activity, 3);
                 bar.addView(seg, segLp);
@@ -1766,13 +2014,6 @@ public final class LogTab implements Tab {
         totalTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         totalTv.setFontFeatureSettings("tnum");
         header.addView(totalTv);
-        ImageView info = new ImageView(activity);
-        info.setImageResource(R.drawable.ic_info);
-        info.setColorFilter(Ui.DIM);
-        info.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(Ui.dp(activity, 14), Ui.dp(activity, 14));
-        iLp.leftMargin = Ui.dp(activity, 6);
-        header.addView(info, iLp);
         card.addView(header);
 
         addHorizontalSegmentBar(card, new double[]{brake, coast}, new int[]{Ui.PRIMARY, Ui.POSITIVE});
@@ -1854,14 +2095,14 @@ public final class LogTab implements Tab {
         if (clickListener != null) {
             row.setBackground(new android.graphics.drawable.RippleDrawable(
                     android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x1A)),
-                    null, Ui.round(activity, 0xFFFFFFFF, 8, 0)));
+                    null, Ui.round(activity, 0xFFFFFFFF, 10, 0)));
             row.setClickable(true);
             row.setFocusable(true);
             row.setOnClickListener(clickListener);
         }
 
         View dot = new View(activity);
-        dot.setBackground(Ui.round(activity, dotColor, 4, 0));
+        dot.setBackground(Ui.round(activity, dotColor, 10, 0));
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(Ui.dp(activity, 8), Ui.dp(activity, 8));
         dotLp.rightMargin = Ui.dp(activity, 8);
         row.addView(dot, dotLp);
@@ -1897,13 +2138,11 @@ public final class LogTab implements Tab {
 
         LinearLayout box = Ui.column(activity);
         box.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 18), Ui.dp(activity, 20), Ui.dp(activity, 20));
-        box.setBackground(Ui.round(activity, Ui.SURFACE, 20, Ui.LINE));
-
-        box.addView(Ui.pin(activity, tag, heroColor), new LinearLayout.LayoutParams(-2, -2));
+        box.setBackground(Ui.round(activity, Ui.SURFACE, 24, 0));
 
         TextView tvTitle = Ui.text(activity, title, 18, Ui.TEXT);
         tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        tvTitle.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 4));
+        tvTitle.setPadding(0, 0, 0, Ui.dp(activity, 4));
         box.addView(tvTitle);
 
         TextView tvHero = Ui.text(activity, heroValue, 26, heroColor);
@@ -1943,7 +2182,7 @@ public final class LogTab implements Tab {
             box.addView(tvNote);
         }
 
-        Button close = Ui.button(activity, "CLOSE", v -> dialog.dismiss());
+        Button close = Ui.button(activity, "Close", v -> dialog.dismiss());
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
         cLp.topMargin = Ui.dp(activity, 16);
         box.addView(close, cLp);
@@ -1976,8 +2215,8 @@ public final class LogTab implements Tab {
         if (upper.contains("HYPER")) return Ui.ERROR;
         if (upper.contains("SPORT")) return Ui.WARNING;
         if (upper.contains("ECO")) return Ui.POSITIVE;
-        if (upper.contains("CUSTOM")) return Ui.isDarkTheme() ? 0xFFF472B6 : 0xFFDB2777;
-        if (upper.contains("REVERSE")) return Ui.isDarkTheme() ? 0xFFC084FC : 0xFF7E22CE;
+        if (upper.contains("CUSTOM")) return Ui.PRIMARY;
+        if (upper.contains("REVERSE")) return Ui.MUTED;
         if (upper.contains("PARKED") || upper.contains("UNKNOWN")) return Ui.MUTED;
         return Ui.PRIMARY;
     }
@@ -2000,7 +2239,7 @@ public final class LogTab implements Tab {
         }
         if (finite(session.bmsCellDcirMedianMilliOhm)) {
             text.append("\n• BMS cell DCIR median: ")
-                    .append(value(session.bmsCellDcirMedianMilliOhm, 2, " mOhm"));
+                    .append(value(session.bmsCellDcirMedianMilliOhm, 2, " mΩ"));
             if (session.bmsHighestDcirCell >= 0) {
                 text.append(" (peak C")
                         .append(String.format(Locale.ROOT, "%02d", session.bmsHighestDcirCell + 1))
@@ -2014,12 +2253,12 @@ public final class LogTab implements Tab {
                 .append("• Pack temp spread: ").append(value(session.maxPackTempSpreadC, 1, " °C"));
         if (session.resistanceStepSamples >= 3 && finite(session.apparentPackResistanceMilliOhm)) {
             text.append("\n• Apparent pack R: ")
-                    .append(value(session.apparentPackResistanceMilliOhm, 1, " mOhm"))
+                    .append(value(session.apparentPackResistanceMilliOhm, 1, " mΩ"))
                     .append(" (").append(session.resistanceStepSamples).append(" steps)");
             if (session.highestResistanceCell >= 0) {
                 text.append("\n• Highest cell R: C")
                         .append(String.format(Locale.ROOT, "%02d", session.highestResistanceCell + 1))
-                        .append(' ').append(value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mOhm"))
+                        .append(' ').append(value(session.apparentCellResistanceMilliOhm[session.highestResistanceCell], 2, " mΩ"))
                         .append(" (").append(signedValue(session.highestResistanceDeviationPercent, 0, "% vs median")).append(')');
             }
         } else {
@@ -2130,19 +2369,46 @@ public final class LogTab implements Tab {
         String base = analyzedFile.getName().replaceAll("(?i)\\.(log|txt|candump)$", "");
         File report = new File(getRecordingsDir(), base + "_report.txt");
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(report))) {
-            writer.write("SOLA Ride Report\nSource: " + analyzedFile.getName() + "\n");
+            writer.write(chargingAnalysis ? "SOLA Charging Report\n" : "SOLA Ride Report\n");
+            writer.write("Source: " + analyzedFile.getName() + "\n");
             writer.write("Profile: " + analyzedSession.profile + "\n");
+            writer.write("Detected session: " + analyzedSession.sessionKind() + "\n");
             writer.write("Duration: " + CanRecorder.formatDuration(analyzedSession.durationMs()) + "\n");
-            writer.write("Distance: " + value(analyzedSession.distanceKm, 2, " km") + "\n");
             writer.write("SoC change: " + signedValue(analyzedSession.socChange(), 1, " %") + "\n");
-            writer.write("Peak speed: " + value(analyzedSession.peakSpeedKph, 1, " km/h") + "\n\n");
-            writer.write(buildHighlights(analyzedSession) + "\n\nFault correlation\n");
+            if (chargingAnalysis) {
+                writer.write("Energy accepted by pack: " + value(analyzedSession.chargeInputWh, 1, " Wh") + "\n");
+                writer.write("Charge accepted: " + value(analyzedSession.chargeInputAh, 3, " Ah") + "\n");
+                writer.write("Average / peak power: " + value(analyzedSession.averageChargeKw(), 2, " kW")
+                        + " / " + value(analyzedSession.peakChargeKw, 2, " kW") + "\n\n");
+                writer.write(buildChargingHighlights(analyzedSession) + "\n\nFault correlation\n");
+            } else {
+                writer.write("Distance: " + value(analyzedSession.distanceKm, 2, " km") + "\n");
+                writer.write("Peak speed: " + value(analyzedSession.peakSpeedKph, 1, " km/h") + "\n\n");
+                writer.write(buildHighlights(analyzedSession) + "\n\nFault correlation\n");
+            }
             writer.write(buildFaultSummary(analyzedSession) + "\n\n" + buildBusSummary(analyzedSession) + "\n");
         } catch (Exception e) {
             Toast.makeText(activity, "Report failed: " + safeMessage(e), Toast.LENGTH_SHORT).show();
             return;
         }
         shareFile(report);
+    }
+
+    private String buildChargingHighlights(CanDumpAnalyzer.Session session) {
+        return "Pack-side charge\n"
+                + "Energy: " + value(session.chargeInputWh, 1, " Wh") + "\n"
+                + "Charge: " + value(session.chargeInputAh, 3, " Ah") + "\n"
+                + "Average / peak: " + value(session.averageChargeKw(), 2, " kW") + " / "
+                + value(session.peakChargeKw, 2, " kW") + "\n"
+                + "Charging evidence: " + (session.hasChargingEvidence() ? "observed" : "not observed") + "\n\n"
+                + "Battery conditions\n"
+                + "Pack voltage: " + value(session.minPackV, 2, " V") + " to "
+                + value(session.maxPackV, 2, " V") + "\n"
+                + "Pack temperature peak: " + value(session.maxPackC, 1, " °C") + "\n"
+                + "Peak cell spread: " + value(session.maxCellSpreadMv, 0, " mV") + "\n"
+                + "Balancing: " + (session.balancingObserved
+                        ? "observed, up to " + session.maxBalancingCells + " cells" : "not observed") + "\n\n"
+                + "Pack-side DC energy is not wall energy or charger efficiency.";
     }
 
     private void shareFile(File file) {
@@ -2198,13 +2464,22 @@ public final class LogTab implements Tab {
     }
 
     private String recordingProfile(File file) {
+        String profile = "";
+        boolean charging = false;
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             for (int i = 0; i < 8; i++) {
                 String line = reader.readLine();
                 if (line == null || !line.startsWith("#")) break;
-                if (line.startsWith("# Profile:")) return line.substring(10).trim();
+                if (line.startsWith("# Profile:")) profile = line.substring(10).trim();
+                else if (line.startsWith("# Intended session:")) {
+                    charging = "Charging".equalsIgnoreCase(
+                            line.substring("# Intended session:".length()).trim());
+                }
             }
         } catch (Exception ignored) {}
+        if (charging) return "Charging";
+        if (!profile.isEmpty()) return profile;
+        if (file.getName().startsWith("charge_")) return "Charging";
         return file.getName().startsWith("ride_") ? "Ride log" : "Raw CAN";
     }
 
@@ -2216,7 +2491,7 @@ public final class LogTab implements Tab {
         for (Live.Entry entry : entries) {
             text.append(clock.format(new Date(entry.at))).append("  ")
                     .append(String.format(Locale.ROOT, "%03X", entry.id)).append("  ")
-                    .append(String.format(Locale.ROOT, "%-18s", trim(entry.name, 18)))
+                    .append(String.format(Locale.ROOT, "%-18s  ", trim(entry.name, 18)))
                     .append(entry.hex).append('\n');
             if (++count >= MAX_LOG_LINES) break;
         }
@@ -2342,6 +2617,7 @@ public final class LogTab implements Tab {
 
     private final class Metric {
         final LinearLayout root;
+        final TextView label;
         final TextView value;
 
         Metric(String label, String initial, int color) {
@@ -2349,16 +2625,20 @@ public final class LogTab implements Tab {
             root.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
             root.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
             root.setGravity(Gravity.CENTER_VERTICAL);
-            TextView name = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
-            name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            name.setLetterSpacing(0.04f);
+            this.label = Ui.text(activity, label.toUpperCase(Locale.ROOT), 10f, Ui.DIM);
+            this.label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            this.label.setLetterSpacing(0f);
             value = Ui.text(activity, initial, 16f, color);
             value.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             value.setFontFeatureSettings("tnum");
             value.setSingleLine(true);
             value.setPadding(0, Ui.dp(activity, 2), 0, 0);
-            root.addView(name);
+            root.addView(this.label);
             root.addView(value);
+        }
+
+        void setLabel(String text) {
+            Ui.set(label, text.toUpperCase(Locale.ROOT));
         }
 
         void set(String text, int color) {
@@ -2454,6 +2734,7 @@ public final class LogTab implements Tab {
     private final class ScrubStrip {
         final LinearLayout root;
         final TextView timeVal;
+        final TextView speedLabel;
         final TextView speedVal;
         final TextView currentVal;
         final TextView socVal;
@@ -2464,19 +2745,26 @@ public final class LogTab implements Tab {
             root.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 10), Ui.dp(activity, 6), Ui.dp(activity, 10));
             root.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
             timeVal = addSlot("TIME", "-", Ui.TEXT, 0.85f);
-            speedVal = addSlot("SPEED", "-", Ui.PRIMARY, 1.15f);
+            LinearLayout speedSlot = addSlotRoot("SPEED", "-", Ui.PRIMARY, 1.15f);
+            speedLabel = (TextView) speedSlot.getChildAt(0);
+            speedVal = (TextView) speedSlot.getChildAt(1);
             currentVal = addSlot("CURRENT", "-", Ui.TEXT, 1.0f);
             socVal = addSlot("SOC", "-", Ui.POSITIVE, 0.90f);
             spreadVal = addSlot("SPREAD", "-", Ui.WARNING, 1.10f);
         }
 
         private TextView addSlot(String label, String initial, int color, float weight) {
+            LinearLayout col = addSlotRoot(label, initial, color, weight);
+            return (TextView) col.getChildAt(1);
+        }
+
+        private LinearLayout addSlotRoot(String label, String initial, int color, float weight) {
             LinearLayout col = Ui.column(activity);
             col.setGravity(Gravity.CENTER_HORIZONTAL);
             TextView lbl = Ui.text(activity, label, 10f, Ui.MUTED);
             lbl.setGravity(Gravity.CENTER_HORIZONTAL);
             lbl.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            lbl.setLetterSpacing(0.05f);
+            lbl.setLetterSpacing(0f);
             lbl.setIncludeFontPadding(false);
             TextView val = Ui.text(activity, initial, 12.5f, color);
             val.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -2487,12 +2775,17 @@ public final class LogTab implements Tab {
             col.addView(lbl);
             col.addView(val);
             root.addView(col, new LinearLayout.LayoutParams(0, -2, weight));
-            return val;
+            return col;
+        }
+
+        void setCharging(boolean charging) {
+            speedLabel.setText(charging ? "VOLTAGE" : "SPEED");
         }
 
         void update(CanDumpAnalyzer.Point point) {
             Ui.set(timeVal, CanRecorder.formatDuration(point.elapsedMs));
-            Ui.set(speedVal, value(point.speedKph, 1, " km/h"));
+            Ui.set(speedVal, chargingAnalysis
+                    ? value(point.packV, 2, " V") : value(point.speedKph, 1, " km/h"));
             Ui.set(currentVal, value(point.packA, 1, " A"));
             currentVal.setTextColor(!finite(point.packA) ? Ui.MUTED
                     : point.packA > 0.5 ? Ui.POSITIVE

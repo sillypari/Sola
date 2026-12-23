@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:CFB1F3E8B3 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import org.junit.Test;
@@ -11,6 +20,7 @@ import static org.junit.Assert.*;
 
 public final class FaultDiagnosticsTest {
     @Test
+    // SOLA-PROV:CFB1F3E8B3 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public void reportsPreviouslyMissingBmsFlagsAndPreservesHistory() throws Exception {
         Live live = newLive();
         live.onFrame(flag(0x410, 38));
@@ -114,6 +124,7 @@ public final class FaultDiagnosticsTest {
         DtcReport.Record record = stored.records.get(0);
         assertFalse(record.isCurrent());
         assertTrue(record.isConfirmed());
+        assertEquals("Not failed now", record.currentStateLabel());
         assertEquals(Arrays.asList("Confirmed", "Failed since clear"),
                 DtcReport.statusLabels(record.status));
 
@@ -121,6 +132,30 @@ public final class FaultDiagnosticsTest {
                         "Test incomplete since clear", "Failed since clear",
                         "Test incomplete this cycle", "Warning requested"),
                 DtcReport.statusLabels(0xFF));
+    }
+
+    @Test
+    public void treatsCurrentFailureAndConfirmationAsIndependentStatusBits() {
+        DtcReport states = DtcReport.decode(DtcReport.Ecu.BMS,
+                bytes(0x59, 0x02, 0x09,
+                        0x11, 0x00, 0x01, 0x01,
+                        0x11, 0x00, 0x08, 0x08,
+                        0x11, 0x00, 0x09, 0x09));
+
+        DtcReport.Record currentOnly = states.records.get(0);
+        assertTrue(currentOnly.isCurrent());
+        assertFalse(currentOnly.isConfirmed());
+        assertEquals("Failed now", currentOnly.currentStateLabel());
+
+        DtcReport.Record confirmedOnly = states.records.get(1);
+        assertFalse(confirmedOnly.isCurrent());
+        assertTrue(confirmedOnly.isConfirmed());
+        assertEquals("Not failed now", confirmedOnly.currentStateLabel());
+
+        DtcReport.Record currentAndConfirmed = states.records.get(2);
+        assertTrue(currentAndConfirmed.isCurrent());
+        assertTrue(currentAndConfirmed.isConfirmed());
+        assertEquals("Failed now", currentAndConfirmed.currentStateLabel());
     }
 
     @Test
@@ -175,6 +210,91 @@ public final class FaultDiagnosticsTest {
                 () -> DtcReport.read(DtcReport.Ecu.VCU, (id, data) -> fail("Disconnected scan sent a frame"),
                         link, () -> false));
         assertNull(link.consumer);
+    }
+
+    @Test
+    public void decodesChargerFaultsAndIgnoresBenignStatusBits() throws Exception {
+        Live live = newLive();
+
+        // Non-fault status bits on 0x213 (bit 0 Charger_Status_Signal) and 0x508 (bits 1,2,8,9,11,12,15)
+        live.onFrame(flag(0x213, 0), 1000L);
+        for (int benignBit : new int[]{1, 2, 8, 9, 11, 12, 15}) {
+            live.onFrame(flag(0x508, benignBit), 1000L);
+        }
+        assertTrue(live.activeFaults().isEmpty());
+
+        // All 9 fault bits on 0x213 (bits 40..48)
+        byte[] charger213 = new byte[8];
+        for (int bit = 40; bit <= 48; bit++) {
+            charger213[bit / 8] |= (byte) (1 << (bit % 8));
+        }
+        live.onFrame(new Can.Frame(0x213, 8, charger213), 2000L);
+        assertEquals(9, live.activeFaults().size());
+        assertEquals("chargerShortErr", live.activeFaults().get(0).id);
+        assertEquals("CHARGER", live.activeFaults().get(0).component);
+        assertEquals("chargeControlTimeoutError", live.activeFaults().get(8).id);
+
+        // Fast charger fault bit 0 on 0x508
+        live.onFrame(flag(0x508, 0), 2100L);
+        assertEquals(10, live.activeFaults().size());
+        assertEquals("fastChargingSystemError", live.activeFaults().get(9).id);
+        assertEquals("CHARGER", live.activeFaults().get(9).component);
+    }
+
+    @Test
+    public void tracksFaultHistoryTimestampsPersistenceAndReconnects() throws Exception {
+        Live live = newLive();
+        live.onFrame(flag(0x213, 42), 1_000L);
+        live.onFrame(flag(0x213, 42), 2_500L);
+        assertEquals(1, live.faultHistory().size());
+        Live.FaultRecord activeRec = live.faultHistory().get(0);
+        assertEquals("chargerOvertemp", activeRec.fault.id);
+        assertEquals(1_000L, activeRec.firstSeenAt);
+        assertEquals(2_500L, activeRec.lastSeenAt);
+        assertFalse(activeRec.isCleared());
+
+        // Clear on bus
+        live.onFrame(new Can.Frame(0x213, 8, new byte[8]), 4_000L);
+        Live.FaultRecord clearedRec = live.faultHistory().get(0);
+        assertTrue(clearedRec.isCleared());
+        assertEquals(1_000L, clearedRec.firstSeenAt);
+        assertEquals(4_000L, clearedRec.lastSeenAt);
+        assertEquals(4_000L, clearedRec.clearedAt);
+
+        // Re-assert keeps firstSeenAt and opens again
+        live.onFrame(flag(0x213, 42), 5_000L);
+        Live.FaultRecord reopened = live.faultHistory().get(0);
+        assertFalse(reopened.isCleared());
+        assertEquals(1_000L, reopened.firstSeenAt);
+        assertEquals(5_000L, reopened.lastSeenAt);
+
+        // Reconnect reset must NOT delete history, and marks open entry cleared
+        live.reset();
+        assertTrue(live.activeFaults().isEmpty());
+        assertEquals(1, live.faultHistory().size());
+        assertTrue(live.faultHistory().get(0).isCleared());
+        assertEquals(5_000L, live.faultHistory().get(0).clearedAt);
+
+        // Export -> import across restart (20-entry cap & open fault normalization)
+        Live other = newLive();
+        for (int i = 0; i < 25; i++) {
+            other.onFrame(flag(0x430, 2), 100L + i);
+            other.onFrame(flag(0x410, 34 + (i % 25)), 200L + i);
+        }
+        assertEquals(Live.MAX_FAULT_HISTORY, other.faultHistory().size());
+        String json = other.exportFaultHistoryJson();
+
+        Live restarted = newLive();
+        restarted.importFaultHistoryJson(json);
+        assertEquals(Live.MAX_FAULT_HISTORY, restarted.faultHistory().size());
+        for (Live.FaultRecord r : restarted.faultHistory()) {
+            assertTrue(r.isCleared());
+            assertTrue(r.firstSeenAt > 0L);
+        }
+
+        restarted.clearLatched();
+        assertTrue(restarted.faultHistory().isEmpty());
+        assertTrue(restarted.latchedFaults().isEmpty());
     }
 
     private static Live newLive() throws Exception {

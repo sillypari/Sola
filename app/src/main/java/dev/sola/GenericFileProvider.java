@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:0E522B9F90 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.ContentProvider;
@@ -17,6 +26,7 @@ import java.io.FileNotFoundException;
  */
 public final class GenericFileProvider extends ContentProvider {
 
+    // SOLA-PROV:0E522B9F90 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public static final String AUTHORITY = "dev.sola.files";
 
     @Override
@@ -88,6 +98,9 @@ public final class GenericFileProvider extends ContentProvider {
             }
             if (path.endsWith(".csv")) {
                 return "text/csv";
+            }
+            if (path.endsWith(".json")) {
+                return "application/json";
             }
         }
         return "text/plain";

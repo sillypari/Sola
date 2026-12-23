@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:E15B9ADB4F | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.app.Activity;
@@ -24,6 +33,7 @@ import android.widget.TextView;
  */
 public final class MainActivity extends Activity {
 
+    // SOLA-PROV:E15B9ADB4F | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private static final int REQUEST_OVERLAY_CODE = 1001;
     private static final String PREFS_NAME = "sola_hud_prefs";
 

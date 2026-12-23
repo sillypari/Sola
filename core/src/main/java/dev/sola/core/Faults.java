@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:AD35092FA9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayList;
@@ -15,6 +24,7 @@ import java.util.Map;
  */
 public final class Faults {
 
+    // SOLA-PROV:AD35092FA9 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public static final String CRITICAL = "CRITICAL";
     public static final String WARNING = "WARNING";
     public static final String INFO = "INFO";

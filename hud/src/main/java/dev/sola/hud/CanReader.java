@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:A17928896D | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.content.Context;
@@ -30,6 +39,7 @@ public final class CanReader {
 
     boolean isDemo() { return demo; }
 
+    // SOLA-PROV:A17928896D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String TAG = "SolaHud:CanReader";
 
     public interface Listener {
@@ -96,6 +106,7 @@ public final class CanReader {
         }
     }
 
+    // SOLA-PROV:A17928896D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private boolean tryStartCandump() {
         try {
             candumpProcess = new ProcessBuilder("candump", "vcan0").redirectErrorStream(true).start();

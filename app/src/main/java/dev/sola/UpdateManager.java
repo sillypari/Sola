@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:4CF930441A | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Activity;
@@ -30,6 +39,7 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * In-App OTA Update Manager for Sola.
@@ -43,6 +53,7 @@ public final class UpdateManager {
             "https://api.github.com/repos/sillypari/Sola/releases/latest";
 
     private static final String PREF_NAME = "sola_updates";
+    // SOLA-PROV:4CF930441A | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String KEY_LAST_CHECK_MS = "last_check_ms";
     private static final String KEY_PENDING_TAG = "pending_tag";
     private static final String KEY_PENDING_VERSION = "pending_version";
@@ -53,6 +64,7 @@ public final class UpdateManager {
     private static final long AUTO_CHECK_INTERVAL_MS = 2 * 60 * 1000L; // 2 minutes
 
     private static final Handler UI_HANDLER = new Handler(Looper.getMainLooper());
+    private static final AtomicBoolean CHECK_IN_FLIGHT = new AtomicBoolean(false);
 
     private static File pendingInstallApk = null;
     private static boolean isDialogShowing = false;
@@ -101,6 +113,9 @@ public final class UpdateManager {
     }
 
     public static void checkForUpdates(Activity activity, boolean silentIfCurrent, CheckCallback callback) {
+        if (!CHECK_IN_FLIGHT.compareAndSet(false, true)) {
+            return;
+        }
         new Thread(() -> {
             try {
                 URL url = new URL(RELEASES_API);
@@ -194,6 +209,8 @@ public final class UpdateManager {
                 if (callback != null && !silentIfCurrent) {
                     UI_HANDLER.post(() -> callback.onError(e.getMessage() != null ? e.getMessage() : "Network error"));
                 }
+            } finally {
+                CHECK_IN_FLIGHT.set(false);
             }
         }).start();
     }
@@ -213,6 +230,7 @@ public final class UpdateManager {
         return false;
     }
 
+    // SOLA-PROV:4CF930441A | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static int[] parseVersionParts(String version) {
         if (version == null) return new int[0];
         String clean = version.replaceAll("^[^0-9]+", "");
@@ -347,53 +365,68 @@ public final class UpdateManager {
         }
 
         isDialogShowing = true;
-        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
         LinearLayout layout = Ui.column(activity);
-        layout.setPadding(Ui.dp(activity, 20), Ui.dp(activity, 16), Ui.dp(activity, 20), Ui.dp(activity, 16));
+        int padH = Ui.dp(activity, 22);
+        layout.setPadding(padH, Ui.dp(activity, 22), padH, Ui.dp(activity, 20));
+        layout.setBackground(Ui.round(activity, Ui.SURFACE, 20, Ui.isDarkTheme() ? Ui.LINE : 0));
 
-        TextView tvTitle = Ui.text(activity, "Update Available: v" + info.version, 16, Ui.TEXT);
+        TextView tvTitle = Ui.text(activity, "Update available: v" + info.version, 18f, Ui.TEXT);
         tvTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         layout.addView(tvTitle);
 
-        TextView tvCurrent = Ui.text(activity, "Installed: v" + BuildConfig.VERSION_NAME, 12, Ui.MUTED);
-        tvCurrent.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 10));
+        TextView tvCurrent = Ui.text(activity, "Installed: v" + BuildConfig.VERSION_NAME, 12f, Ui.MUTED);
+        tvCurrent.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 12));
         layout.addView(tvCurrent);
 
         TextView tvNotice = Ui.text(activity,
-                "A newer release of Sola is available.\n\n" +
-                "• If you already downloaded the update: open the file from your phone's notification bar or Downloads folder to install.\n\n" +
-                "• Otherwise, tap Download Update below to get the latest APK.",
-                12, Ui.TEXT);
+                "A newer release of SOLA is available.\n\n" +
+                "• Already downloaded? Open it from notifications or Downloads.\n" +
+                "• Otherwise, tap Download update below.",
+                12.5f, Ui.TEXT);
+        tvNotice.setLineSpacing(0, 1.25f);
         tvNotice.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
-        tvNotice.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 8, 0));
+        tvNotice.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
         layout.addView(tvNotice);
 
         if (info.changelog != null && !info.changelog.isEmpty()) {
-            TextView tvChangelogHeader = Ui.text(activity, "Release Notes", 11, Ui.MUTED);
+            TextView tvChangelogHeader = Ui.text(activity, "Release Notes", 12f, Ui.MUTED);
             tvChangelogHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            tvChangelogHeader.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 4));
+            tvChangelogHeader.setPadding(0, Ui.dp(activity, 12), 0, Ui.dp(activity, 4));
             layout.addView(tvChangelogHeader);
 
-            TextView tvLog = Ui.text(activity, info.changelog, 11, Ui.MUTED);
-            tvLog.setPadding(Ui.dp(activity, 10), Ui.dp(activity, 8), Ui.dp(activity, 10), Ui.dp(activity, 8));
-            tvLog.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 6, 0));
+            TextView tvLog = Ui.text(activity, info.changelog, 12f, Ui.MUTED);
+            tvLog.setLineSpacing(0, 1.25f);
+            tvLog.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
+            tvLog.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
             layout.addView(tvLog);
         }
 
-        builder.setView(layout);
-        builder.setNegativeButton("Later", null);
-        builder.setPositiveButton("Download Update", (d, which) -> {
+        layout.addView(Ui.space(activity, 12));
+        AlertDialog dialog = Ui.dialog(activity).setView(layout).create();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        }
+
+        LinearLayout btnRow = Ui.row(activity);
+        android.widget.Button laterBtn = Ui.button(activity, "Later", v -> dialog.dismiss());
+        android.widget.Button dlBtn = Ui.accent(activity, "Download Update", v -> {
+            dialog.dismiss();
             try {
                 Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(info.downloadUrl));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 activity.startActivity(intent);
-                Toast.makeText(activity, "Opening download in browser...", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, "Opening download in browser…", Toast.LENGTH_SHORT).show();
             } catch (Exception e) {
                 Toast.makeText(activity, "Unable to open browser: " + e.getMessage(), Toast.LENGTH_SHORT).show();
             }
         });
+        btnRow.addView(laterBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        android.view.View gap = new android.view.View(activity);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 10), 1));
+        btnRow.addView(gap);
+        btnRow.addView(dlBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1.3f));
+        layout.addView(btnRow);
 
-        AlertDialog dialog = builder.create();
         dialog.setOnDismissListener(d -> isDialogShowing = false);
         dialog.show();
     }

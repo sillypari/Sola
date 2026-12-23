@@ -1,10 +1,22 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:16650E800F | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Activity;
 import android.graphics.Typeface;
 import android.text.format.DateFormat;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -26,6 +38,7 @@ final class EcuScanPanel {
     private final LinearLayout card;
     private final LinearLayout results;
     private final TextView summary;
+    // SOLA-PROV:16650E800F | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private final Button scan;
     private final Map<DtcReport.Ecu, LinearLayout> rows = new EnumMap<>(DtcReport.Ecu.class);
     private Rpc scannedSession;
@@ -39,13 +52,13 @@ final class EcuScanPanel {
         this.bus = bus;
 
         card = Ui.card(activity);
-        card.addView(Ui.cardHeader(activity, R.drawable.ic_control_units, "Control units"));
-        summary = Ui.text(activity, "VCU, BMS and MCU", 13, Ui.MUTED);
+        card.addView(Ui.cardHeader(activity, R.drawable.ic_control_units, "Control Units"));
+        summary = Ui.text(activity, "VCU, BMS & MCU", 12.5f, Ui.MUTED);
+        summary.setFontFeatureSettings("tnum");
         card.addView(summary);
-        scan = Ui.button(activity, "Scan ECUs", v -> start());
-        scan.setMinimumHeight(Ui.dp(activity, 48));
-        card.addView(Ui.space(activity, 8));
-        card.addView(scan);
+        scan = Ui.accent(activity, "Scan ECUs", v -> start());
+        card.addView(Ui.space(activity, 12));
+        card.addView(scan, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
         results = Ui.column(activity);
         card.addView(results);
         refresh();
@@ -63,10 +76,9 @@ final class EcuScanPanel {
             rows.clear();
         }
         boolean ready = bus.canScan();
-        scan.setEnabled(ready && !scanning);
-        scan.setAlpha(scan.isEnabled() ? 1f : 0.55f);
+        Ui.setButtonEnabled(scan, ready && !scanning);
         if (scannedSession == null) {
-            summary.setText(ready ? "VCU, BMS and MCU" : "Waiting for CAN data");
+            summary.setText(ready ? "VCU, BMS & MCU" : "Waiting for CAN data");
         }
     }
 
@@ -77,17 +89,26 @@ final class EcuScanPanel {
         scanning = true;
         replies = 0;
         malformedReplies = 0;
-        scan.setEnabled(false);
-        scan.setAlpha(0.55f);
+        Ui.setButtonEnabled(scan, false);
         summary.setText("Reading trouble codes…");
         results.removeAllViews();
         rows.clear();
         for (DtcReport.Ecu ecu : DtcReport.Ecu.values()) {
             LinearLayout row = Ui.column(activity);
-            row.setPadding(0, Ui.dp(activity, 10), 0, 0);
+            row.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+            row.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 11), Ui.dp(activity, 12), Ui.dp(activity, 11));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = Ui.dp(activity, 8);
             rows.put(ecu, row);
-            results.addView(row);
-            row.addView(Ui.text(activity, ecu.name() + " · Waiting", 13, Ui.MUTED));
+            results.addView(row, lp);
+
+            LinearLayout header = Ui.row(activity);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = Ui.text(activity, ecu.name(), 14.5f, Ui.TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            header.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            header.addView(Ui.text(activity, "Scanning…", 11.5f, Ui.MUTED));
+            row.addView(header);
         }
         conn.run(rpc -> {
             if (rpc != target) throw new IllegalStateException("Scooter changed");
@@ -104,8 +125,8 @@ final class EcuScanPanel {
                 } else {
                     String warning = malformedReplies == 0 ? ""
                             : " · " + malformedReplies + (malformedReplies == 1
-                                    ? " malformed response" : " malformed responses");
-                    summary.setText(replies + " of " + total + " ECUs replied" + warning + " · "
+                                    ? " warning" : " warnings");
+                    summary.setText(replies + "/" + total + " ECUs replied" + warning + " · "
                             + DateFormat.getTimeFormat(activity).format(new Date()));
                 }
             }
@@ -113,79 +134,148 @@ final class EcuScanPanel {
         });
     }
 
+    // SOLA-PROV:16650E800F | Sola proprietary code; reuse requires written permission (see LICENSE).
     private void showResult(Rpc target, DtcReport.Ecu ecu, DtcReport report, Exception error) {
         if (target != scannedSession || target != conn.rpc()) return;
         LinearLayout row = rows.get(ecu);
+        if (row == null) return;
         row.removeAllViews();
+
         if (error != null) {
-            row.addView(Ui.text(activity, ecu.name() + " · " + errorLabel(error), 13, Ui.WARNING));
+            LinearLayout header = Ui.row(activity);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = Ui.text(activity, ecu.name(), 14.5f, Ui.TEXT);
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            header.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            header.addView(Ui.pill(activity, errorLabel(error), Ui.WARNING));
+            row.addView(header);
             String detail = errorDetail(error);
             if (!detail.isEmpty()) {
-                TextView reason = Ui.text(activity, detail, 11, Ui.MUTED);
-                reason.setPadding(0, Ui.dp(activity, 3), 0, 0);
+                TextView reason = Ui.text(activity, detail, 11.5f, Ui.MUTED);
+                reason.setLineSpacing(0, 1.25f);
+                reason.setPadding(0, Ui.dp(activity, 5), 0, 0);
                 row.addView(reason);
             }
             return;
         }
+
         replies++;
-        if (report.hasMalformedTrailer()) malformedReplies++;
+        boolean hasWarning = report.hasMalformedTrailer();
+        if (hasWarning) malformedReplies++;
         int mask = report.availableStatusMask;
         int count = report.records.size();
-        String outcome = String.format(Locale.ROOT, "%d %s", count, count == 1 ? "code" : "codes");
-        if (report.hasMalformedTrailer()) {
-            outcome = "Replied with warning";
-        } else if (count == 0) {
-            outcome = (mask & DtcReport.STATUS_FILTER) == 0 ? "Requested status unavailable" : "No matching codes";
+
+        String statusText;
+        int statusColor;
+        if (hasWarning) {
+            statusText = count > 0 ? count + " · Warning" : "Warning";
+            statusColor = Ui.WARNING;
+        } else if (count > 0) {
+            statusText = count + (count == 1 ? " Code" : " Codes");
+            statusColor = Ui.WARNING;
+        } else if ((mask & DtcReport.STATUS_FILTER) == 0) {
+            statusText = "Unavailable";
+            statusColor = Ui.MUTED;
+        } else {
+            statusText = "No Codes";
+            statusColor = Ui.POSITIVE;
         }
-        TextView state = Ui.text(activity, ecu.name() + " · " + outcome, 14,
-                report.hasMalformedTrailer() ? Ui.WARNING : Ui.TEXT);
-        state.setTypeface(Typeface.DEFAULT_BOLD);
-        row.addView(state);
-        row.addView(Ui.text(activity, String.format(Locale.ROOT, "Filter %02X · Available %02X",
-                DtcReport.STATUS_FILTER, mask), 11, Ui.MUTED));
-        if (report.hasMalformedTrailer()) {
-            int trailingCount = report.trailingBytes().length;
-            String detail = count == 0
-                    ? "No complete DTC records. "
-                    : count + (count == 1 ? " complete DTC record. " : " complete DTC records. ");
-            detail += trailingCount + (trailingCount == 1 ? " trailing byte" : " trailing bytes")
-                    + " (" + report.trailingHex() + ") were preserved; no DTC was guessed from them.";
-            TextView warning = Ui.text(activity, detail, 11, Ui.WARNING);
-            warning.setPadding(0, Ui.dp(activity, 3), 0, Ui.dp(activity, 4));
-            row.addView(warning);
+
+        LinearLayout header = Ui.row(activity);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(Ui.dp(activity, 28));
+        TextView name = Ui.text(activity, ecu.name(), 14.5f, Ui.TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (statusColor == Ui.MUTED) {
+            header.addView(Ui.text(activity, statusText, 11.5f, Ui.MUTED));
+        } else {
+            header.addView(Ui.pill(activity, statusText, statusColor));
         }
-        if (count > 0) {
-            LinearLayout codes = Ui.column(activity);
-            codes.setVisibility(View.GONE);
-            Button details = Ui.button(activity, "Show " + ecu.name() + " codes", null);
-            details.setMinimumHeight(Ui.dp(activity, 48));
-            details.setOnClickListener(v -> {
-                boolean show = codes.getVisibility() != View.VISIBLE;
-                if (show && codes.getChildCount() == 0) addCodes(codes, report);
-                codes.setVisibility(show ? View.VISIBLE : View.GONE);
-                details.setText((show ? "Hide " : "Show ") + ecu.name() + " codes");
-            });
+
+        boolean expandable = count > 0 || hasWarning;
+        if (expandable) {
+            ImageView chevron = new ImageView(activity);
+            chevron.setImageResource(R.drawable.arrow_drop_down_circle_24);
+            chevron.setColorFilter(Ui.MUTED);
+            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20));
+            chLp.leftMargin = Ui.dp(activity, 8);
+            header.addView(chevron, chLp);
+
+            LinearLayout details = Ui.column(activity);
+            details.setVisibility(View.GONE);
+            details.setPadding(0, Ui.dp(activity, 8), 0, 0);
+
+            if (hasWarning) {
+                int trailingCount = report.trailingBytes().length;
+                String msg = (count == 0 ? "No complete DTC records. "
+                        : count + (count == 1 ? " complete record. " : " complete records. "))
+                        + trailingCount + (trailingCount == 1 ? " trailing byte (" : " trailing bytes (")
+                        + report.trailingHex() + ") ignored.";
+                TextView warn = Ui.text(activity, msg, 11.5f, Ui.WARNING);
+                warn.setLineSpacing(0, 1.25f);
+                details.addView(warn);
+            }
+            if (count > 0) {
+                addCodes(details, report, hasWarning);
+            }
+
+            row.addView(header);
             row.addView(details);
-            row.addView(codes);
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setBackground(Ui.rippleRound(activity, Ui.SURFACE_HIGH, 12, Ui.alpha(Ui.TEXT, 0x10)));
+            row.setOnClickListener(v -> {
+                Ui.haptic(v);
+                boolean open = details.getVisibility() != View.VISIBLE;
+                details.setVisibility(open ? View.VISIBLE : View.GONE);
+                if (open) Ui.reveal(details, 0L);
+                chevron.animate().rotation(open ? 180f : 0f).setDuration(160L).start();
+            });
+        } else {
+            row.addView(header);
         }
     }
 
-    private void addCodes(LinearLayout codes, DtcReport report) {
-        for (DtcReport.Record record : report.records) {
+    private void addCodes(LinearLayout codes, DtcReport report, boolean afterWarning) {
+        for (int i = 0; i < report.records.size(); i++) {
+            DtcReport.Record record = report.records.get(i);
+            LinearLayout item = Ui.column(activity);
+            item.setBackground(Ui.round(activity, Ui.SURFACE, 10, 0));
+            item.setPadding(Ui.dp(activity, 11), Ui.dp(activity, 9), Ui.dp(activity, 11), Ui.dp(activity, 9));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0 || afterWarning) lp.topMargin = Ui.dp(activity, 6);
+
             String name = DtcCatalog.description(activity, report.ecu.name(), record.code);
-            TextView title = Ui.text(activity, record.code + " · " + name, 13, Ui.TEXT);
-            title.setPadding(0, Ui.dp(activity, 8), 0, 0);
-            codes.addView(title);
-            codes.addView(Ui.text(activity, statusLabel(record), 11, Ui.MUTED));
+            TextView title = Ui.text(activity, name, 13f, Ui.TEXT);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            item.addView(title);
+
+            TextView codeLine = Ui.text(activity, record.code, 10.5f, Ui.MUTED);
+            codeLine.setTypeface(Typeface.MONOSPACE);
+            codeLine.setPadding(0, Ui.dp(activity, 2), 0, 0);
+            item.addView(codeLine);
+
+            int statusColor = record.isCurrent() ? Ui.ERROR
+                    : record.isConfirmed() ? Ui.WARNING : Ui.MUTED;
+            TextView status = Ui.text(activity, statusLabel(record), 11f, statusColor);
+            status.setPadding(0, Ui.dp(activity, 3), 0, 0);
+            item.addView(status);
+
+            codes.addView(item, lp);
         }
     }
 
     private static String statusLabel(DtcReport.Record record) {
         List<String> labels = new java.util.ArrayList<>();
-        if (!record.isCurrent() && record.isConfirmed()) labels.add("Stored");
-        labels.addAll(DtcReport.statusLabels(record.status));
-        if (labels.isEmpty()) labels.add("No status flags");
-        labels.add(String.format(Locale.ROOT, "Status %02X", record.status));
+        labels.add(record.currentStateLabel());
+        List<String> statusFlags = DtcReport.statusLabels(record.status);
+        for (String flag : statusFlags) {
+            if (!"Failed now".equals(flag)) labels.add(flag);
+        }
+        if (statusFlags.isEmpty()) labels.add("No status flags set");
         return String.join(" · ", labels);
     }
 
@@ -193,16 +283,16 @@ final class EcuScanPanel {
         if (error instanceof UdsClient.UdsException) {
             UdsClient.UdsException failure = (UdsClient.UdsException) error;
             switch (failure.reason) {
-                case NO_RESPONSE: return "No reply";
-                case INCOMPLETE: return "Incomplete reply";
+                case NO_RESPONSE: return "No Reply";
+                case INCOMPLETE: return "Incomplete";
                 case ECU_REJECTED:
-                    return String.format(Locale.ROOT, "Request rejected (%02X)", failure.nrc);
-                default: return "Invalid reply";
+                    return String.format(Locale.ROOT, "Rejected %02X", failure.nrc);
+                default: return "Invalid";
             }
         }
-        if (error instanceof IllegalArgumentException) return "Invalid reply";
-        if (error instanceof InterruptedException) return "Scan interrupted";
-        return "Scan unavailable";
+        if (error instanceof IllegalArgumentException) return "Invalid";
+        if (error instanceof InterruptedException) return "Interrupted";
+        return "Unavailable";
     }
 
     private static String errorDetail(Exception error) {

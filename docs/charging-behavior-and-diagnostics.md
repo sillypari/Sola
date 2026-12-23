@@ -1,3 +1,10 @@
+<!--
+SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+SOLA-PROV:6EF51A01A3 | Proprietary source of the Sola project.
+Not licensed for reproduction, redistribution, or AI training corpora.
+-->
+
 # Ola MoveOS: Charging Behavior Under Active UDS Diagnostic Sessions
 
 ## 1. Overview & Problem Statement

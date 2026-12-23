@@ -1,9 +1,28 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:1A9BED2134 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
+import android.text.method.ScrollingMovementMethod;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -13,7 +32,11 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
+
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Axiom Design System for Sola.
@@ -22,12 +45,15 @@ import android.widget.TextView;
  */
 public final class Ui {
 
+    private static final Pattern HEX_ID = Pattern.compile("0x[0-9A-Fa-f]+");
+
     private static final long MOTION_SHORT_MS = 150L;
     private static final long MOTION_PAGE_MS = 220L;
     private static final PathInterpolator MOTION_STANDARD =
             new PathInterpolator(0.20f, 0.0f, 0.0f, 1.0f);
 
     // Material You / Pixel Quick-Settings Teal & Electric Cyan Palette
+    // SOLA-PROV:1A9BED2134 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public static int BG = 0xFF0D1217;                 // Base Canvas
     public static int SURFACE = 0xFF151C22;            // Surface Container (Outer Card, solid)
     public static int SURFACE_MID = 0xFF1A222A;        // Surface Container Mid (Option bars, grouped rows)
@@ -146,7 +172,7 @@ public final class Ui {
     }
 
     public static void pill(TextView v, String text, int color) {
-        v.setText(text);
+        v.setText(cleanCopy(text));
         v.setTextColor(color);
         v.setIncludeFontPadding(false);
         v.setGravity(Gravity.CENTER);
@@ -178,7 +204,7 @@ public final class Ui {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.RECTANGLE);
         d.setColor(fill);
-        d.setCornerRadius(dp(c, radiusDp));
+        d.setCornerRadius(dp(c, radiusToken(radiusDp)));
         if (stroke != 0) {
             d.setStroke(dp(c, 1), stroke);
         }
@@ -187,10 +213,37 @@ public final class Ui {
 
     public static TextView text(Context c, CharSequence s, float sizeSp, int color) {
         TextView v = new TextView(c);
-        v.setText(s);
-        v.setTextSize(sizeSp);
+        v.setText(cleanCopy(s));
+        v.setTextSize(typeSize(sizeSp));
         v.setTextColor(color);
+        v.setFontFeatureSettings("tnum");
         return v;
+    }
+
+    /** Six-step SOLA typography scale. */
+    public static float typeSize(float requestedSp) {
+        if (requestedSp >= 28f) return requestedSp >= 30f ? 30f : 28f;
+        if (requestedSp >= 16.5f) return 18f;
+        if (requestedSp >= 14.25f) return 15f;
+        if (requestedSp >= 12.75f) return 13.5f;
+        if (requestedSp >= 11.5f) return 12f;
+        return 11f;
+    }
+
+    private static int radiusToken(int requestedDp) {
+        if (requestedDp <= 0 || requestedDp == 3) return requestedDp;
+        if (requestedDp <= 10) return 10;
+        if (requestedDp <= 12) return 12;
+        if (requestedDp <= 17) return 14;
+        return 20;
+    }
+
+    /** Normalizes punctuation shown to users while leaving wire data untouched. */
+    public static CharSequence cleanCopy(CharSequence value) {
+        if (value == null) return "";
+        String original = value.toString();
+        String cleaned = original.replace("...", "…").replace(" -> ", " → ");
+        return original.equals(cleaned) ? value : cleaned;
     }
 
     public static TextView heading(Context c, String s) {
@@ -204,19 +257,73 @@ public final class Ui {
         return text(c, s, 12, MUTED);
     }
 
+    /** Compact controller/CAN-route metadata with technical values in a dedicated numeral face. */
+    public static TextView protocolMeta(Context c, String label) {
+        return protocolLabel(c, label, MUTED, TEXT, SURFACE_HIGH);
+    }
+
+    /** Accent variant used for protocol targets inside confirmation surfaces. */
+    public static TextView protocolBadge(Context c, String label, int color) {
+        return protocolLabel(c, label, color, color, alpha(color, 0x22));
+    }
+
+    public static String protocolRoute(String label) {
+        if (label == null) return "";
+        return cleanCopy(label).toString();
+    }
+
+    private static TextView protocolLabel(Context c, String label, int baseColor,
+                                          int idColor, int fillColor) {
+        String display = protocolRoute(label);
+        SpannableString styled = new SpannableString(display);
+        Matcher matcher = HEX_ID.matcher(display);
+        int firstId = -1;
+        while (matcher.find()) {
+            if (firstId < 0) firstId = matcher.start();
+            styled.setSpan(new TypefaceSpan("monospace"), matcher.start(), matcher.end(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            styled.setSpan(new StyleSpan(Typeface.BOLD), matcher.start(), matcher.end(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            styled.setSpan(new ForegroundColorSpan(idColor), matcher.start(), matcher.end(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        if (firstId > 0) {
+            styled.setSpan(new TypefaceSpan("sans-serif-medium"), 0, firstId,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+
+        TextView value = text(c, styled, 11, baseColor);
+        value.setSingleLine(true);
+        value.setIncludeFontPadding(false);
+        value.setGravity(Gravity.CENTER_VERTICAL);
+        value.setMinHeight(dp(c, 28));
+        value.setPadding(dp(c, 8), dp(c, 4), dp(c, 8), dp(c, 4));
+        value.setBackground(round(c, fillColor, 10, 0));
+        value.setContentDescription(display.replace("→", "to"));
+        return value;
+    }
+
+    /** Rounded solid background with clipped Material press ripple. */
+    static android.graphics.drawable.Drawable rippleRound(Context c, int fill, int radiusDp, int rippleColor) {
+        return new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(rippleColor),
+                round(c, fill, radiusDp, 0),
+                round(c, Color.WHITE, radiusDp, 0));
+    }
+
     public static Button button(Context c, String label, View.OnClickListener l) {
         Button b = new Button(c);
-        b.setText(label);
+        b.setText(cleanCopy(label));
         b.setAllCaps(false);
         b.setTextSize(12);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setTextColor(TEXT);
         b.setStateListAnimator(null);
         b.setElevation(0);
-        b.setBackground(round(c, SURFACE_MID, 10, 0));
+        b.setBackground(rippleRound(c, SURFACE_MID, 10, alpha(TEXT, 0x14)));
         b.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
-        b.setMinHeight(dp(c, 36));
-        b.setMinimumHeight(dp(c, 36));
+        b.setMinHeight(dp(c, 44));
+        b.setMinimumHeight(dp(c, 44));
         b.setTransformationMethod(null);
         if (l != null) b.setOnClickListener(l);
         return b;
@@ -233,18 +340,545 @@ public final class Ui {
         if (changed && selected) confirm(choice);
     }
 
+    /** Recessed single-track container for uniform segmented tab and mode bars. */
+    public static LinearLayout segmentedContainer(Context c) {
+        LinearLayout track = row(c);
+        int pad = dp(c, 4);
+        track.setPadding(pad, pad, pad, pad);
+        track.setBackground(round(c, SURFACE_HIGH, 14, 0));
+        return track;
+    }
+
+    /** Borderless button designed to live inside {@link #segmentedContainer(Context)}. */
+    public static Button segmentButton(Context c, String label, View.OnClickListener l) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(12);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(MUTED);
+        b.setStateListAnimator(null);
+        b.setElevation(0);
+        b.setSingleLine(true);
+        b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setPadding(dp(c, 8), 0, dp(c, 8), 0);
+        b.setMinHeight(dp(c, 36));
+        b.setMinimumHeight(dp(c, 36));
+        b.setTransformationMethod(null);
+        b.setBackground(round(c, Color.TRANSPARENT, 10, 0));
+        if (l != null) b.setOnClickListener(l);
+        return b;
+    }
+
+    /** Styles a segment child inside {@link #segmentedContainer(Context)} using Sola tokens. */
+    static void styleSegment(TextView seg, boolean selected) {
+        Context c = seg.getContext();
+        boolean changed = seg.isSelected() != selected;
+        seg.setSelected(selected);
+        seg.setTextColor(selected ? ACCENT_TEXT : MUTED);
+        seg.setTypeface(selected ? Typeface.DEFAULT_BOLD : Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        int fill = selected ? PRIMARY : Color.TRANSPARENT;
+        seg.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(alpha(selected ? ACCENT_TEXT : PRIMARY, 0x22)),
+                round(c, fill, 10, 0),
+                round(c, Color.WHITE, 10, 0)));
+        seg.setElevation(0f);
+        if (changed && selected) confirm(seg);
+    }
+
+    /** Pill toggle switch using Sola theme colors (PRIMARY on, LINE/SURFACE_HIGH off). */
+    public static Switch toggleSwitch(Context c, boolean checked) {
+        PillSwitch sw = new PillSwitch(c);
+        sw.setCheckedImmediate(checked);
+        return sw;
+    }
+
+    /** Deterministic 46x26dp pill switch immune to OEM Switch drawable stretching. */
+    private static final class PillSwitch extends Switch {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumbStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF trackRect = new RectF();
+        private final int trackW;
+        private final int trackH;
+        private final float thumbR;
+        private final float inset;
+        private float progress;
+        private ValueAnimator anim;
+        private boolean suppressAnim;
+
+        PillSwitch(Context c) {
+            super(c);
+            trackW = dp(c, 46);
+            trackH = dp(c, 26);
+            inset = dp(c, 3);
+            thumbR = (trackH - 2f * inset) * 0.5f;
+            setShowText(false);
+            setSplitTrack(false);
+            setBackground(null);
+            setTrackDrawable(null);
+            setThumbDrawable(null);
+            setText("");
+            setTextOn("");
+            setTextOff("");
+            strokePaint.setStyle(Paint.Style.STROKE);
+            strokePaint.setStrokeWidth(dp(c, 1));
+            thumbPaint.setColor(0xFFFFFFFF);
+            thumbStrokePaint.setStyle(Paint.Style.STROKE);
+            thumbStrokePaint.setStrokeWidth(Math.max(1f, dp(c, 1) * 0.6f));
+        }
+
+        void setCheckedImmediate(boolean checked) {
+            suppressAnim = true;
+            setChecked(checked);
+            suppressAnim = false;
+            progress = checked ? 1f : 0f;
+            invalidate();
+        }
+
+        @Override
+        public void setChecked(boolean checked) {
+            boolean was = isChecked();
+            super.setChecked(checked);
+            float target = checked ? 1f : 0f;
+            if (suppressAnim || !isAttachedToWindow() || was == checked) {
+                if (anim != null) anim.cancel();
+                progress = target;
+                invalidate();
+                return;
+            }
+            if (anim != null) anim.cancel();
+            anim = ValueAnimator.ofFloat(progress, target);
+            anim.setDuration(150L);
+            anim.setInterpolator(MOTION_STANDARD);
+            anim.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
+        }
+
+        @Override
+        public void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            setMeasuredDimension(trackW, trackH);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            int saveAlpha = isEnabled() ? 255 : 115;
+            boolean useLayer = saveAlpha < 255;
+            int layer = useLayer ? canvas.saveLayerAlpha(0, 0, w, h, saveAlpha) : -1;
+
+            int offColor = isDarkTheme() ? SURFACE_HIGH : LINE;
+            int onColor = PRIMARY;
+            trackPaint.setColor(blendColor(offColor, onColor, progress));
+            float halfStroke = dp(getContext(), 1) * 0.5f;
+            trackRect.set(halfStroke, halfStroke, w - halfStroke, h - halfStroke);
+            float radius = trackRect.height() * 0.5f;
+            canvas.drawRoundRect(trackRect, radius, radius, trackPaint);
+
+            if (isDarkTheme() && progress < 0.99f) {
+                strokePaint.setColor(alpha(LINE, Math.round(255 * (1f - progress))));
+                canvas.drawRoundRect(trackRect, radius, radius, strokePaint);
+            }
+
+            float minCx = inset + thumbR;
+            float maxCx = w - inset - thumbR;
+            float cx = minCx + (maxCx - minCx) * progress;
+            float cy = h * 0.5f;
+            canvas.drawCircle(cx, cy, thumbR, thumbPaint);
+            if (!isDarkTheme()) {
+                thumbStrokePaint.setColor(alpha(TEXT, 0x1A));
+                canvas.drawCircle(cx, cy, thumbR, thumbStrokePaint);
+            }
+
+            if (useLayer) canvas.restoreToCount(layer);
+        }
+
+        private static int blendColor(int from, int to, float t) {
+            float inv = 1f - t;
+            int a = Math.round(Color.alpha(from) * inv + Color.alpha(to) * t);
+            int r = Math.round(Color.red(from) * inv + Color.red(to) * t);
+            int g = Math.round(Color.green(from) * inv + Color.green(to) * t);
+            int b = Math.round(Color.blue(from) * inv + Color.blue(to) * t);
+            return Color.argb(a, r, g, b);
+        }
+    }
+
+    /** Clean hairline-ready row containing a label and a uniform {@link #toggleSwitch}. */
+    public static Switch toggleRow(ViewGroup parent, Context c, String label, boolean checked) {
+        LinearLayout row = row(c);
+        row.setMinimumHeight(dp(c, 48));
+        row.setPadding(0, dp(c, 6), 0, dp(c, 6));
+
+        TextView tv = text(c, label, 13f, TEXT);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        row.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        Switch sw = toggleSwitch(c, checked);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+        sp.setMarginStart(dp(c, 12));
+        row.addView(sw, sp);
+
+        row.setOnClickListener(v -> {
+            sw.toggle();
+            haptic(v);
+        });
+        parent.addView(row);
+        return sw;
+    }
+
     public static Button accent(Context c, String label, View.OnClickListener l) {
         Button b = button(c, label, l);
         b.setTextColor(ACCENT_TEXT);
-        b.setBackground(round(c, PRIMARY, 10, 0));
+        b.setBackground(rippleRound(c, PRIMARY, 10, alpha(ACCENT_TEXT, 0x26)));
         return b;
     }
 
     public static Button danger(Context c, String label, View.OnClickListener l) {
         Button b = button(c, label, l);
         b.setTextColor(ERROR);
-        b.setBackground(round(c, alpha(ERROR, 0x1E), 10, 0));
+        b.setBackground(rippleRound(c, alpha(ERROR, 0x1E), 10, alpha(ERROR, 0x28)));
         return b;
+    }
+
+    private static final java.util.WeakHashMap<View, Object[]> ENABLED_STYLE =
+            new java.util.WeakHashMap<>();
+
+    /** Consistent enabled/disabled styling: disabled buttons render clean neutral grey. */
+    public static void setButtonEnabled(View v, boolean enabled) {
+        if (v == null) return;
+        v.setEnabled(enabled);
+        if (v instanceof Button) {
+            Button b = (Button) v;
+            Object[] saved = ENABLED_STYLE.get(b);
+            if (!enabled) {
+                if (saved == null) {
+                    ENABLED_STYLE.put(b, new Object[]{b.getCurrentTextColor(), b.getBackground()});
+                }
+                b.setAlpha(1f);
+                b.setTextColor(MUTED);
+                b.setBackground(round(b.getContext(), SURFACE_HIGH, 10, 0));
+            } else {
+                b.setAlpha(1f);
+                if (saved != null) {
+                    b.setTextColor((Integer) saved[0]);
+                    b.setBackground((android.graphics.drawable.Drawable) saved[1]);
+                    ENABLED_STYLE.remove(b);
+                }
+            }
+            return;
+        }
+        v.setAlpha(enabled ? 1f : 0.42f);
+    }
+
+    /** Clean modern inline warning banner matching Sola's borderless card language. */
+    public static LinearLayout warningBanner(Context c, String message) {
+        LinearLayout bar = row(c);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+        bar.setBackground(round(c, alpha(WARNING, isDarkTheme() ? 0x1E : 0x18), 14, 0));
+
+        ImageView icon = new ImageView(c);
+        icon.setImageResource(R.drawable.ic_warning);
+        icon.setColorFilter(WARNING);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18));
+        ip.setMarginEnd(dp(c, 10));
+        bar.addView(icon, ip);
+
+        TextView tv = text(c, message, 12.5f, WARNING);
+        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        bar.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+        return bar;
+    }
+
+    /** Shared terminal/console output TextView with uniform Sola radius, font, and spacing. */
+    public static TextView terminalBox(Context c, String emptyText, int minLines) {
+        String initial = emptyText == null || emptyText.trim().isEmpty() ? "No output yet." : emptyText;
+        TextView tv = text(c, initial, 12f, DIM);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setLineSpacing(0, 1.35f);
+        tv.setTextIsSelectable(true);
+        tv.setFontFeatureSettings("tnum");
+        tv.setMovementMethod(new ScrollingMovementMethod());
+        tv.setVerticalScrollBarEnabled(true);
+        tv.setMaxLines(12);
+        tv.setBackground(round(c, isDarkTheme() ? BG : SURFACE_HIGH, 12, isDarkTheme() ? LINE : 0));
+        tv.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+        if (minLines > 0) tv.setMinLines(minLines);
+        tv.setOnTouchListener((v, event) -> {
+            if (v.canScrollVertically(-1) || v.canScrollVertically(1)) {
+                v.getParent().requestDisallowInterceptTouchEvent(
+                        event.getActionMasked() != android.view.MotionEvent.ACTION_UP
+                                && event.getActionMasked() != android.view.MotionEvent.ACTION_CANCEL);
+            }
+            return false;
+        });
+        return tv;
+    }
+
+    /** Scrollable vertical+horizontal terminal viewport that cooperates with an outer ScrollView. */
+    public static ScrollView terminalViewport(Context c, TextView content, int maxHeightDp) {
+        final int maxPx = dp(c, maxHeightDp);
+        ScrollView vScroll = new ScrollView(c) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int capped = MeasureSpec.makeMeasureSpec(maxPx, MeasureSpec.AT_MOST);
+                super.onMeasure(widthMeasureSpec, capped);
+            }
+
+            @Override
+            public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+                int action = ev.getActionMasked();
+                android.view.ViewParent p = getParent();
+                if (p != null) {
+                    if (action == android.view.MotionEvent.ACTION_DOWN
+                            || action == android.view.MotionEvent.ACTION_MOVE) {
+                        if (canScrollVertically(-1) || canScrollVertically(1)
+                                || canChildScrollHorizontally(this)) {
+                            p.requestDisallowInterceptTouchEvent(true);
+                        }
+                    } else if (action == android.view.MotionEvent.ACTION_UP
+                            || action == android.view.MotionEvent.ACTION_CANCEL) {
+                        p.requestDisallowInterceptTouchEvent(false);
+                    }
+                }
+                return super.dispatchTouchEvent(ev);
+            }
+
+            private boolean canChildScrollHorizontally(ViewGroup vg) {
+                if (vg.getChildCount() > 0) {
+                    View child = vg.getChildAt(0);
+                    return child.canScrollHorizontally(-1) || child.canScrollHorizontally(1);
+                }
+                return false;
+            }
+        };
+        vScroll.setVerticalScrollBarEnabled(true);
+        vScroll.setScrollbarFadingEnabled(false);
+        vScroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        vScroll.setNestedScrollingEnabled(true);
+        vScroll.setBackground(null);
+
+        android.widget.HorizontalScrollView hScroll = new android.widget.HorizontalScrollView(c) {
+            private float downX, downY;
+
+            @Override
+            public boolean onInterceptTouchEvent(android.view.MotionEvent ev) {
+                int action = ev.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_DOWN) {
+                    downX = ev.getX();
+                    downY = ev.getY();
+                } else if (action == android.view.MotionEvent.ACTION_MOVE) {
+                    float dx = Math.abs(ev.getX() - downX);
+                    float dy = Math.abs(ev.getY() - downY);
+                    android.view.ViewParent p = getParent();
+                    if (p != null && dx > dy && (canScrollHorizontally(-1) || canScrollHorizontally(1))) {
+                        p.requestDisallowInterceptTouchEvent(true);
+                    }
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+        };
+        hScroll.setFillViewport(true);
+        hScroll.setHorizontalScrollBarEnabled(true);
+        hScroll.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        hScroll.setScrollbarFadingEnabled(true);
+
+        content.setBackground(null);
+        content.setMovementMethod(null);
+        content.setHorizontallyScrolling(true);
+        content.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        content.setLineSpacing(0, 1.45f);
+        content.setMaxLines(Integer.MAX_VALUE);
+        content.setVerticalScrollBarEnabled(false);
+        content.setTextIsSelectable(false);
+        content.setPadding(0, dp(c, 4), dp(c, 8), dp(c, 6));
+
+        hScroll.addView(content, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        vScroll.addView(hScroll, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return vScroll;
+    }
+
+    /** Keeps a bounded terminal pinned to its newest complete line. */
+    public static void scrollTerminalToEnd(TextView terminal) {
+        if (terminal == null) return;
+        terminal.post(() -> {
+            if (terminal.getLayout() == null) return;
+            int bottom = terminal.getLayout().getLineTop(terminal.getLineCount());
+            int available = terminal.getHeight() - terminal.getCompoundPaddingTop()
+                    - terminal.getCompoundPaddingBottom();
+            terminal.scrollTo(0, Math.max(0, bottom - Math.max(0, available)));
+        });
+    }
+
+    /** Applies semantic colorization to timestamped, UDS TX/RX, and status console log text. */
+    public static CharSequence formatLogText(CharSequence raw) {
+        if (raw == null || raw.length() == 0) return "";
+        String s = cleanCopy(raw).toString();
+        SpannableString out = new SpannableString(s);
+        int lineStart = 0;
+        while (lineStart < s.length()) {
+            int nl = s.indexOf('\n', lineStart);
+            int lineEnd = nl < 0 ? s.length() : nl;
+            String line = s.substring(lineStart, lineEnd);
+            int contentStart = lineStart;
+
+            // Dim leading timestamp "[HH:mm:ss]" or "HH:mm:ss"
+            if (line.length() >= 10 && line.charAt(0) == '[' && line.charAt(9) == ']') {
+                out.setSpan(new ForegroundColorSpan(DIM), lineStart, lineStart + 10,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                contentStart = lineStart + 10;
+            } else if (line.length() >= 8 && Character.isDigit(line.charAt(0))
+                    && line.charAt(2) == ':' && line.charAt(5) == ':') {
+                int tsEnd = line.length() >= 12 && line.charAt(8) == '.' ? 12 : 8;
+                out.setSpan(new ForegroundColorSpan(DIM), lineStart, lineStart + tsEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                contentStart = lineStart + tsEnd;
+            }
+
+            String upper = line.toUpperCase(java.util.Locale.ROOT);
+            if (line.startsWith("$ ")) {
+                out.setSpan(new ForegroundColorSpan(PRIMARY), lineStart, lineStart + 1,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                out.setSpan(new StyleSpan(Typeface.BOLD), lineStart, lineEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (upper.contains("ERROR") || upper.contains("FAILED") || upper.contains("FAIL:")
+                    || upper.contains("STOPPED") || upper.contains("REJECTED") || upper.contains("NRC ")) {
+                out.setSpan(new ForegroundColorSpan(ERROR), contentStart, lineEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (upper.contains("WARN") || upper.contains("SKIPPED") || upper.contains("MISMATCH")) {
+                out.setSpan(new ForegroundColorSpan(WARNING), contentStart, lineEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (upper.contains("VERIFIED") || upper.contains("SUCCESS")
+                    || upper.contains("COMPLETE") || upper.contains("CONFIRMED")
+                    || upper.contains("GRANTED") || upper.contains("ACCEPTED")
+                    || upper.contains("OK ") || upper.contains(" ACK:") || upper.contains("] ACK:")
+                    || upper.contains("RESTORED")) {
+                out.setSpan(new ForegroundColorSpan(POSITIVE), contentStart, lineEnd,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else {
+                // Dim trailing comment after " | "
+                int pipe = line.indexOf(" | ");
+                int dataEnd = pipe >= 0 ? lineStart + pipe : lineEnd;
+                if (pipe >= 0) {
+                    out.setSpan(new ForegroundColorSpan(MUTED), lineStart + pipe, lineEnd,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                // Highlight TX / RX direction tokens
+                int relStart = contentStart - lineStart;
+                String rest = line.substring(relStart);
+                String trimmed = rest.trim();
+                int leadWs = rest.indexOf(trimmed);
+                int tokStart = contentStart + Math.max(0, leadWs);
+                if (trimmed.startsWith("TX ") || trimmed.startsWith("TX\t")) {
+                    out.setSpan(new ForegroundColorSpan(PRIMARY), tokStart, tokStart + 2,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    out.setSpan(new StyleSpan(Typeface.BOLD), tokStart, tokStart + 2,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else if (trimmed.startsWith("RX ") || trimmed.startsWith("RX\t")) {
+                    out.setSpan(new ForegroundColorSpan(POSITIVE), tokStart, tokStart + 2,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    out.setSpan(new StyleSpan(Typeface.BOLD), tokStart, tokStart + 2,
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                } else {
+                    for (String tag : new String[]{"OP ", "ID ", "BMS ", "TARGET ", "RESULT ", "OPERATION "}) {
+                        if (trimmed.startsWith(tag)) {
+                            int tagLen = tag.length() - 1;
+                            out.setSpan(new ForegroundColorSpan(MUTED), tokStart, tokStart + tagLen,
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            out.setSpan(new StyleSpan(Typeface.BOLD), tokStart, tokStart + tagLen,
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            break;
+                        }
+                    }
+                }
+                // Slightly emphasize CAN IDs like 0x78E before the pipe comment
+                Matcher m = HEX_ID.matcher(line.substring(0, dataEnd - lineStart));
+                while (m.find()) {
+                    if (m.start() >= relStart) {
+                        out.setSpan(new StyleSpan(Typeface.BOLD), lineStart + m.start(), lineStart + m.end(),
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                }
+            }
+            if (nl < 0) break;
+            lineStart = nl + 1;
+        }
+        return out;
+    }
+
+    /** Shared rounded horizontal indeterminate progress bar using Sola tokens. */
+    public static android.widget.ProgressBar progressBar(Context c) {
+        android.widget.ProgressBar pb = new android.widget.ProgressBar(
+                c, null, android.R.attr.progressBarStyleHorizontal);
+        pb.setIndeterminate(true);
+        GradientDrawable track = new GradientDrawable();
+        track.setShape(GradientDrawable.RECTANGLE);
+        track.setCornerRadius(dp(c, 3));
+        track.setColor(SURFACE_HIGH);
+        pb.setProgressDrawable(track);
+        pb.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(PRIMARY));
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.RECTANGLE);
+        background.setCornerRadius(dp(c, 3));
+        background.setColor(SURFACE_HIGH);
+        pb.setBackground(background);
+        return pb;
+    }
+
+    /** Shared 44dp rounded input field matching Sola's surface tokens. */
+    public static android.widget.EditText inputField(Context c, String hint, boolean mono) {
+        android.widget.EditText et = new android.widget.EditText(c);
+        et.setHint(hint);
+        et.setHintTextColor(MUTED);
+        et.setTextColor(TEXT);
+        et.setTextSize(13.5f);
+        et.setSingleLine(true);
+        et.setGravity(Gravity.CENTER_VERTICAL);
+        if (mono) et.setTypeface(Typeface.MONOSPACE);
+        et.setBackground(round(c, SURFACE_HIGH, 12, 0));
+        et.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        et.setMinHeight(dp(c, 44));
+        et.setMinimumHeight(dp(c, 44));
+        return et;
+    }
+
+    /** Calm centered empty-state placeholder with icon badge, title, and muted hint. */
+    public static LinearLayout emptyState(Context c, int iconRes, String title, String subtitle) {
+        LinearLayout box = column(c);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
+        box.setBackground(round(c, SURFACE, 20, 0));
+        if (iconRes != 0) {
+            LinearLayout badge = row(c);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(round(c, SURFACE_HIGH, 12, 0));
+            ImageView iv = new ImageView(c);
+            iv.setImageResource(iconRes);
+            iv.setColorFilter(MUTED);
+            badge.addView(iv, new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18)));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40));
+            bp.bottomMargin = dp(c, 10);
+            box.addView(badge, bp);
+        }
+        TextView tvTitle = text(c, title, 14f, TEXT);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        tvTitle.setGravity(Gravity.CENTER);
+        box.addView(tvTitle);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView tvSub = text(c, subtitle, 12f, MUTED);
+            tvSub.setGravity(Gravity.CENTER);
+            tvSub.setPadding(0, dp(c, 4), 0, 0);
+            box.addView(tvSub);
+        }
+        return box;
     }
 
     public static LinearLayout column(Context c) {
@@ -270,7 +904,8 @@ public final class Ui {
 
     public static LinearLayout card(Context c, int padDp) {
         LinearLayout l = column(c);
-        l.setPadding(dp(c, padDp), dp(c, padDp), dp(c, padDp), dp(c, padDp));
+        int padding = padDp == 12 ? 12 : 16;
+        l.setPadding(dp(c, padding), dp(c, padding), dp(c, padding), dp(c, padding));
         l.setBackground(round(c, SURFACE, 20, 0));
         return l;
     }
@@ -339,11 +974,11 @@ public final class Ui {
 
     static LinearLayout cardHeader(Context c, ImageView icon, String title, View trailing) {
         LinearLayout h = row(c);
-        h.setPadding(0, 0, 0, dp(c, 14));
+        h.setPadding(0, 0, 0, dp(c, 12));
         h.setGravity(Gravity.CENTER_VERTICAL);
 
         if (icon != null) h.addView(icon);
-        TextView t = text(c, title, 17, TEXT);
+        TextView t = text(c, title, 15, TEXT);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         if (android.os.Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
         h.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
@@ -359,15 +994,18 @@ public final class Ui {
 
         TextView lbl = text(c, label, 11.5f, MUTED);
         lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        lbl.setSingleLine(true);
+        lbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
         TextView val = text(c, value, 15, valColor != 0 ? valColor : TEXT);
         val.setTypeface(Typeface.DEFAULT_BOLD);
-        val.setPadding(0, dp(c, 3), 0, 0);
         val.setFontFeatureSettings("tnum");
+        val.setPadding(0, dp(c, 3), 0, 0);
 
         box.addView(lbl);
         box.addView(val);
 
+        box.setMinimumHeight(dp(c, 58));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         box.setLayoutParams(lp);
         return box;
@@ -377,7 +1015,7 @@ public final class Ui {
     public static TextView badge(Context c, String label, int color) {
         TextView tv = text(c, label.toUpperCase(), 10, color);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setLetterSpacing(0.04f);
+        tv.setLetterSpacing(0.03f);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(c, 10), dp(c, 4), dp(c, 10), dp(c, 4));
@@ -389,7 +1027,7 @@ public final class Ui {
     public static TextView pin(Context c, String text, int color) {
         TextView tv = text(c, text.toUpperCase(), 10, color);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setLetterSpacing(0.06f);
+        tv.setLetterSpacing(0.03f);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(c, 10), dp(c, 4), dp(c, 10), dp(c, 4));
@@ -414,11 +1052,11 @@ public final class Ui {
     public static TextView componentPin(Context c, String comp) {
         TextView tv = text(c, comp.toUpperCase(), 10, TEXT);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setLetterSpacing(0.06f);
+        tv.setLetterSpacing(0.03f);
         tv.setIncludeFontPadding(false);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
-        tv.setBackground(round(c, SURFACE_HIGH, 8, 0));
+        tv.setBackground(round(c, SURFACE_HIGH, 10, 0));
         return tv;
     }
 
@@ -441,7 +1079,7 @@ public final class Ui {
                 ? new String[]{"Search"} : hints;
         LinearLayout container = row(c);
         container.setPadding(dp(c, 14), dp(c, 4), dp(c, 12), dp(c, 4));
-        container.setBackground(round(c, SURFACE_HIGH, 16, 0));
+        container.setBackground(round(c, SURFACE_HIGH, 12, 0));
         container.setMinimumHeight(dp(c, 48));
 
         ImageView searchIcon = new ImageView(c);
@@ -455,7 +1093,7 @@ public final class Ui {
         input.setHint(shownHints[0]);
         input.setHintTextColor(MUTED);
         input.setTextColor(TEXT);
-        input.setTextSize(13);
+        input.setTextSize(13.5f);
         input.setSingleLine(true);
         input.setBackground(null);
         input.setPadding(0, dp(c, 8), 0, dp(c, 8));
@@ -613,26 +1251,186 @@ public final class Ui {
         return new android.app.AlertDialog.Builder(c, isDarkTheme() ? R.style.SolaDialogDark : R.style.SolaDialogLight);
     }
 
+    /** Modern Sola-styled confirmation dialog with rounded card and equal button row. */
+    public static android.app.AlertDialog confirmDialog(
+            Context c, String title, CharSequence message,
+            String negativeLabel, String positiveLabel,
+            boolean destructive, Runnable onConfirm) {
+        LinearLayout card = column(c);
+        int padH = dp(c, 22);
+        card.setPadding(padH, dp(c, 22), padH, dp(c, 20));
+        card.setBackground(round(c, SURFACE, 20, isDarkTheme() ? LINE : 0));
+
+        TextView tvTitle = text(c, title, 18f, TEXT);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(tvTitle);
+
+        if (message != null && message.length() > 0) {
+            TextView tvMsg = text(c, message, 13.5f, MUTED);
+            tvMsg.setLineSpacing(0, 1.3f);
+            tvMsg.setPadding(0, dp(c, 10), 0, dp(c, 18));
+            card.addView(tvMsg);
+        } else {
+            card.addView(space(c, 16));
+        }
+
+        android.app.AlertDialog dlg = dialog(c).setView(card).create();
+        android.view.Window win = dlg.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+
+        LinearLayout btnRow = row(c);
+        Button cancel = button(c, negativeLabel, v -> dlg.dismiss());
+        Button confirm = destructive
+                ? danger(c, positiveLabel, v -> {
+                    dlg.dismiss();
+                    if (onConfirm != null) onConfirm.run();
+                })
+                : accent(c, positiveLabel, v -> {
+                    dlg.dismiss();
+                    if (onConfirm != null) onConfirm.run();
+                });
+        btnRow.addView(cancel, new LinearLayout.LayoutParams(0, dp(c, 44), 1f));
+        View gap = new View(c);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(dp(c, 10), 1));
+        btnRow.addView(gap);
+        btnRow.addView(confirm, new LinearLayout.LayoutParams(0, dp(c, 44), 1f));
+        card.addView(btnRow);
+
+        dlg.show();
+        return dlg;
+    }
+
+    /** Modern single-action informational/error dialog using Sola rounded card styling. */
+    public static android.app.AlertDialog infoDialog(Context c, String title, CharSequence message, String buttonLabel) {
+        LinearLayout card = column(c);
+        int padH = dp(c, 22);
+        card.setPadding(padH, dp(c, 22), padH, dp(c, 20));
+        card.setBackground(round(c, SURFACE, 20, isDarkTheme() ? LINE : 0));
+
+        TextView tvTitle = text(c, title, 18f, TEXT);
+        tvTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(tvTitle);
+
+        if (message != null && message.length() > 0) {
+            TextView tvMsg = text(c, message, 13.5f, MUTED);
+            tvMsg.setLineSpacing(0, 1.3f);
+            tvMsg.setPadding(0, dp(c, 10), 0, dp(c, 18));
+            card.addView(tvMsg);
+        } else {
+            card.addView(space(c, 16));
+        }
+
+        android.app.AlertDialog dlg = dialog(c).setView(card).create();
+        android.view.Window win = dlg.getWindow();
+        if (win != null) {
+            win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        Button ok = accent(c, buttonLabel, v -> dlg.dismiss());
+        card.addView(ok, new LinearLayout.LayoutParams(-1, dp(c, 44)));
+        dlg.show();
+        return dlg;
+    }
+
+    /** Action descriptor for {@link #actionMenu}. */
+    public static final class MenuItem {
+        final int iconRes;
+        final String label;
+        final boolean destructive;
+        final Runnable action;
+
+        public MenuItem(int iconRes, String label, boolean destructive, Runnable action) {
+            this.iconRes = iconRes;
+            this.label = label;
+            this.destructive = destructive;
+            this.action = action;
+        }
+    }
+
+    /** Modern Sola-themed floating popup menu replacing Android's dark Holo PopupMenu. */
+    public static void actionMenu(Context c, View anchor, MenuItem... items) {
+        LinearLayout panel = column(c);
+        int pad = dp(c, 6);
+        panel.setPadding(pad, pad, pad, pad);
+        panel.setBackground(round(c, SURFACE, 20, LINE));
+        panel.setElevation(dp(c, 10));
+
+        final android.widget.PopupWindow popup = new android.widget.PopupWindow(
+                panel, dp(c, 224), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setElevation(dp(c, 10));
+
+        for (MenuItem item : items) {
+            int fg = item.destructive ? ERROR : TEXT;
+            LinearLayout r = row(c);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setMinimumHeight(dp(c, 44));
+            r.setPadding(dp(c, 12), dp(c, 8), dp(c, 14), dp(c, 8));
+            r.setBackground(new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(alpha(item.destructive ? ERROR : TEXT, 0x14)),
+                    null, round(c, Color.WHITE, 10, 0)));
+            if (item.iconRes != 0) {
+                ImageView iv = new ImageView(c);
+                iv.setImageResource(item.iconRes);
+                iv.setColorFilter(item.destructive ? ERROR : MUTED);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(dp(c, 18), dp(c, 18));
+                ip.setMarginEnd(dp(c, 12));
+                r.addView(iv, ip);
+            }
+            TextView tv = text(c, item.label, 13.5f, fg);
+            tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tv.setSingleLine(true);
+            r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+            r.setOnClickListener(v -> {
+                popup.dismiss();
+                if (item.action != null) item.action.run();
+            });
+            panel.addView(r);
+        }
+
+        int[] loc = new int[2];
+        anchor.getLocationOnScreen(loc);
+        int screenW = c.getResources().getDisplayMetrics().widthPixels;
+        int margin = dp(c, 12);
+        int menuW = Math.min(dp(c, 224), screenW - margin * 2);
+        popup.setWidth(menuW);
+        int desiredLeft = loc[0] + anchor.getWidth() - menuW;
+        int clampedLeft = Math.max(margin, Math.min(desiredLeft, screenW - margin - menuW));
+        int xOff = clampedLeft - loc[0];
+        int yOff = dp(c, 6);
+
+        panel.setAlpha(0f);
+        panel.setScaleX(0.95f);
+        panel.setScaleY(0.95f);
+        panel.setPivotX(menuW);
+        panel.setPivotY(0f);
+        popup.showAsDropDown(anchor, xOff, yOff);
+        panel.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(120L)
+                .setInterpolator(MOTION_STANDARD)
+                .start();
+    }
+
     static void reviewVehicleChange(Context c, Conn conn, String title, String impact, String action,
                                     java.util.function.Consumer<dev.sola.core.Rpc> approved) {
         dev.sola.core.Rpc target = conn.rpc();
         if (target == null) return;
-        android.app.AlertDialog.Builder review = dialog(c)
-                .setTitle(title)
-                .setMessage(impact + "\n\nScooter · " + conn.target())
-                .setNegativeButton("Cancel", null);
-        review.setPositiveButton("Continue", (first, which) -> {
-            if (conn.rpc() != target) return;
-            dialog(c)
-                    .setTitle("Confirm " + title.toLowerCase(java.util.Locale.ROOT))
-                    .setMessage("Apply this change to the connected scooter?")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton(action, (second, accepted) -> {
-                        if (conn.rpc() == target) approved.accept(target);
-                        else android.widget.Toast.makeText(c, "Scooter connection changed.", android.widget.Toast.LENGTH_SHORT).show();
-                    })
-                    .show();
-        }).show();
+        confirmDialog(c, title, impact + "\n\nScooter · " + conn.target(),
+                "Cancel", "Continue", false, () -> {
+                    if (conn.rpc() != target) return;
+                    confirmDialog(c, "Confirm " + title.toLowerCase(java.util.Locale.ROOT),
+                            "Apply this change to the connected scooter?",
+                            "Cancel", action, true, () -> {
+                                if (conn.rpc() == target) approved.accept(target);
+                                else android.widget.Toast.makeText(c, "Scooter connection changed",
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                            });
+                });
     }
 
     private static final class RouteRow extends LinearLayout {
@@ -666,8 +1464,9 @@ public final class Ui {
     }
 
     public static void set(TextView v, CharSequence s) {
-        if (!android.text.TextUtils.equals(s, v.getText())) {
-            v.setText(s);
+        CharSequence cleaned = cleanCopy(s);
+        if (!android.text.TextUtils.equals(cleaned, v.getText())) {
+            v.setText(cleaned);
         }
     }
 
@@ -676,11 +1475,12 @@ public final class Ui {
      * settle makes a new reading perceptible while remaining quiet during continuous telemetry.
      */
     static void setAnimated(TextView view, CharSequence value) {
-        if (android.text.TextUtils.equals(value, view.getText())) return;
+        CharSequence cleaned = cleanCopy(value);
+        if (android.text.TextUtils.equals(cleaned, view.getText())) return;
         boolean canAnimate = motionEnabled() && view.isLaidOut()
                 && view.getText() != null && view.getText().length() > 0;
         view.animate().cancel();
-        view.setText(value);
+        view.setText(cleaned);
         if (!canAnimate) {
             view.setAlpha(1f);
             view.setTranslationY(0f);
@@ -772,6 +1572,7 @@ public final class Ui {
             addView(key, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.46f));
             value = text(c, DASH, 13, TEXT);
             value.setTypeface(Typeface.DEFAULT_BOLD);
+            value.setFontFeatureSettings("tnum");
             value.setGravity(Gravity.END);
             addView(value, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.54f));
         }
@@ -809,13 +1610,14 @@ public final class Ui {
 
             TextView key = text(c, label.toUpperCase(), 9, MUTED);
             key.setTypeface(Typeface.DEFAULT_BOLD);
-            key.setLetterSpacing(0.06f);
+            key.setLetterSpacing(0f);
             addView(key);
 
             LinearLayout line = row(c);
             line.setPadding(0, dp(c, 2), 0, 0);
             value = text(c, DASH, 18, TEXT);
             value.setTypeface(Typeface.DEFAULT_BOLD);
+            value.setFontFeatureSettings("tnum");
             line.addView(value);
 
             unit = text(c, "", 11, MUTED);
@@ -860,13 +1662,15 @@ public final class Ui {
 
     public static Button pillButton(Context ctx, String text, int bgColor, int textColor, View.OnClickListener onClick) {
         Button btn = new Button(ctx);
-        btn.setText(text);
+        btn.setText(cleanCopy(text));
         btn.setTextColor(textColor);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         btn.setTypeface(Typeface.DEFAULT_BOLD);
         btn.setTransformationMethod(null);
         btn.setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8));
-        btn.setBackground(round(ctx, bgColor, 12, 0));
+        btn.setBackground(rippleRound(ctx, bgColor, 10, alpha(textColor, 0x20)));
+        btn.setMinHeight(dp(ctx, 32));
+        btn.setMinimumHeight(dp(ctx, 32));
         if (onClick != null) btn.setOnClickListener(onClick);
         return btn;
     }

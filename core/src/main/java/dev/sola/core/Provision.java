@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:8774D3FA52 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.math.BigInteger;
@@ -46,6 +55,7 @@ public final class Provision {
         }
     }
 
+    // SOLA-PROV:8774D3FA52 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public static String privateKeyPem(PrivateKey key) {
         return "-----BEGIN PRIVATE KEY-----\n"
                 + Codec.base64(key.getEncoded())

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:7A36377E2F | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayDeque;
@@ -9,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Everything the app learns from the bus, kept in one place.
@@ -24,6 +34,63 @@ public final class Live {
 
     /** How many frames the log keeps. Enough to scroll, small enough to be cheap. */
     public static final int LOG_MAX = 500;
+
+    /** Maximum number of latched fault history records retained across reconnects and restarts. */
+    public static final int MAX_FAULT_HISTORY = 20;
+
+    /** One fault history entry with first-seen, last-seen, and cleared timestamps (epoch ms). */
+    public static final class FaultRecord {
+        public final Faults.Fault fault;
+        public final long firstSeenAt;
+        public final long lastSeenAt;
+        public final long clearedAt;
+
+        FaultRecord(Faults.Fault fault, long firstSeenAt, long lastSeenAt, long clearedAt) {
+            this.fault = fault;
+            this.firstSeenAt = firstSeenAt;
+            this.lastSeenAt = lastSeenAt;
+            this.clearedAt = clearedAt;
+        }
+
+        public boolean isCleared() {
+            return clearedAt > 0L;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof FaultRecord)) return false;
+            FaultRecord other = (FaultRecord) o;
+            return firstSeenAt == other.firstSeenAt
+                    && lastSeenAt == other.lastSeenAt
+                    && clearedAt == other.clearedAt
+                    && Objects.equals(fault != null ? fault.id : null,
+                                      other.fault != null ? other.fault.id : null);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(fault != null ? fault.id : null, firstSeenAt, lastSeenAt, clearedAt);
+        }
+    }
+
+    private static final class HistoryEntry {
+        Faults.Fault fault;
+        long firstSeenAt;
+        long lastSeenAt;
+        long clearedAt;
+
+        HistoryEntry(Faults.Fault fault, long firstSeenAt, long lastSeenAt, long clearedAt) {
+            this.fault = fault;
+            this.firstSeenAt = firstSeenAt;
+            this.lastSeenAt = lastSeenAt;
+            this.clearedAt = clearedAt;
+        }
+
+        FaultRecord toRecord() {
+            return new FaultRecord(fault, firstSeenAt, lastSeenAt, clearedAt);
+        }
+    }
 
     /** One logged frame. */
     public static final class Entry {
@@ -45,6 +112,7 @@ public final class Live {
         public long frames;
         public int pps;
         public int messagesSeen;
+        // SOLA-PROV:7A36377E2F | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         public int signalsSeen;
         public long lastFrameMs;
         public long firstFrameMs;
@@ -254,6 +322,8 @@ public final class Live {
         // Pack Thermal Map & PDU
         public final double[] packTemps = new double[6];
         public double pduTemp = Double.NaN;
+        public double pduTemp1 = Double.NaN;
+        public double pduTemp2 = Double.NaN;
         public double pduDeltaTemp = Double.NaN;
         public double packMeasuredV = Double.NaN;
         public double busV = Double.NaN;
@@ -469,6 +539,8 @@ public final class Live {
 
     private final Map<String, Faults.Fault> activeFaultsMap = new LinkedHashMap<>();
     private final Map<String, Faults.Fault> latched = new LinkedHashMap<>();
+    private final Map<String, HistoryEntry> faultHistory = new LinkedHashMap<>();
+    private long faultHistoryRevision = 0L;
 
     // Decoded dotted ECU versions & special CAN diagnostics
     private final Map<String, String> ecuVersions = new HashMap<>();
@@ -485,6 +557,7 @@ public final class Live {
     private int logCount = 0;
 
     private final Map<Integer, IsoTpAssembler> udsAssemblers = new HashMap<>();
+    private final IsoTpReceiver singleFrameReceiver = new IsoTpReceiver();
     private volatile Snapshot publishedSnapshot = new Snapshot();
     private volatile boolean dirty = true;
 
@@ -513,12 +586,16 @@ public final class Live {
         return faults;
     }
 
-    /** Decodes one frame and merges it into the state. Optimized zero-allocation hot path. */
+    /** Decodes one frame and merges it into the live state. */
     public synchronized void onFrame(Can.Frame frame) {
+        onFrame(frame, System.currentTimeMillis());
+    }
+
+    /** Deterministic timestamp overload for tests. */
+    synchronized void onFrame(Can.Frame frame, long now) {
         if (frame == null) return;
         int payloadLength = frame.payloadLength();
         if (payloadLength == 0) return;
-        long now = System.currentTimeMillis();
         Dbc.Message m = dbc.message(frame.id);
         Faults.Fault[] flags = faultMap.flags(frame.id);
         if (m != null) {
@@ -536,9 +613,9 @@ public final class Live {
         }
         if (flags != null) {
             for (int bit = 0; bit < payloadLength * 8; bit++) {
-                updateFault(flags[bit], (frame.data[bit >> 3] & (1 << (bit & 7))) != 0);
+                updateFault(flags[bit], (frame.data[bit >> 3] & (1 << (bit & 7))) != 0, now);
             }
-            if (payloadLength >= m.dlc) faultFrameAt.put(frame.id, now);
+            if (m != null && payloadLength >= m.dlc) faultFrameAt.put(frame.id, now);
         }
 
         if (frame.id == 0x7B0 || frame.id == 0x7B1 || frame.id == 0x7B4) {
@@ -610,7 +687,7 @@ public final class Live {
         uniqueMessagesSeen = 0;
         activeFaultsMap.clear();
         faultFrameAt.clear();
-        latched.clear();
+        closeOpenHistoryOnReset(System.currentTimeMillis());
         udsAssemblers.clear();
         ecuVersions.clear();
         lastCommand6D0 = -1;
@@ -707,7 +784,7 @@ public final class Live {
         try {
             if (type == 0) {
                 // Other UDS services can report while a multi-frame reply is in flight.
-                decodeUdsPayload(canId, new IsoTpReceiver().accept(frame), now);
+                decodeUdsPayload(canId, singleFrameReceiver.accept(frame), now);
             } else if (type == 1) {
                 IsoTpAssembler transfer = new IsoTpAssembler();
                 transfer.receiver.accept(frame);
@@ -781,10 +858,12 @@ public final class Live {
                             true,
                             "Inspect 0x313 MCU dropouts, 0x6DA FET gates, and clear DTCs via UDS 0x14.");
                     activeFaultsMap.put(gf.id, gf);
-                    latched.put(gf.id, gf);
+                    recordFaultSeen(gf, now);
                 } else if (cmd == 0x01) {
                     grade3ContactLatch = false;
-                    activeFaultsMap.remove("mcuGrade3ContactCs");
+                    if (activeFaultsMap.remove("mcuGrade3ContactCs") != null) {
+                        recordFaultCleared("mcuGrade3ContactCs", now);
+                    }
                 }
                 break;
             }
@@ -1065,19 +1144,195 @@ public final class Live {
         return new ArrayList<>(latched.values());
     }
 
+    /** Fault history with first-seen, last-seen, and cleared timestamps, newest first. */
+    public synchronized List<FaultRecord> faultHistory() {
+        List<FaultRecord> out = new ArrayList<>(faultHistory.size());
+        for (HistoryEntry e : faultHistory.values()) {
+            out.add(e.toRecord());
+        }
+        out.sort((a, b) -> {
+            int cmp = Long.compare(b.lastSeenAt, a.lastSeenAt);
+            return cmp != 0 ? cmp : Long.compare(b.firstSeenAt, a.firstSeenAt);
+        });
+        return out;
+    }
+
+    public synchronized long faultHistoryRevision() {
+        return faultHistoryRevision;
+    }
+
+    /** Serializes persisted fault history (id, title, component, severity, source, timestamps). */
+    public synchronized String exportFaultHistoryJson() {
+        List<FaultRecord> records = faultHistory();
+        StringBuilder sb = new StringBuilder(records.size() * 140 + 4);
+        sb.append('[');
+        for (int i = 0; i < records.size(); i++) {
+            if (i > 0) sb.append(',');
+            FaultRecord r = records.get(i);
+            Faults.Fault f = r.fault;
+            sb.append("{\"id\":");
+            appendJsonString(sb, f != null ? f.id : "");
+            sb.append(",\"title\":");
+            appendJsonString(sb, f != null ? f.title : "");
+            sb.append(",\"component\":");
+            appendJsonString(sb, f != null ? f.component : "OTHER");
+            sb.append(",\"severity\":");
+            appendJsonString(sb, f != null ? f.severity : Faults.INFO);
+            sb.append(",\"source\":");
+            appendJsonString(sb, f != null && f.source != null ? f.source : "");
+            sb.append(",\"firstSeenAt\":").append(r.firstSeenAt);
+            sb.append(",\"lastSeenAt\":").append(r.lastSeenAt);
+            sb.append(",\"clearedAt\":").append(r.clearedAt);
+            sb.append('}');
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    /** Loads persisted fault history from disk; any open entry from a prior run is marked cleared. */
+    public synchronized void importFaultHistoryJson(String json) {
+        if (json == null || json.trim().isEmpty()) return;
+        List<Object> rows;
+        try {
+            rows = Json.list(Json.parse(json));
+        } catch (RuntimeException ignored) {
+            return;
+        }
+        if (rows.isEmpty()) return;
+        faultHistory.clear();
+        latched.clear();
+        for (Object item : rows) {
+            if (faultHistory.size() >= MAX_FAULT_HISTORY) break;
+            if (!(item instanceof Map)) continue;
+            String id = Json.string(item, "id", "").trim();
+            long firstSeenAt = (long) Json.number(item, "firstSeenAt", 0);
+            if (id.isEmpty() || firstSeenAt <= 0L) continue;
+            long lastSeenAt = (long) Json.number(item, "lastSeenAt", firstSeenAt);
+            if (lastSeenAt < firstSeenAt) lastSeenAt = firstSeenAt;
+            long clearedAt = (long) Json.number(item, "clearedAt", 0);
+            if (clearedAt <= 0L) {
+                clearedAt = lastSeenAt;
+            }
+            String title = Json.string(item, "title", id);
+            String component = Json.string(item, "component", "OTHER");
+            String severity = Json.string(item, "severity", Faults.INFO);
+            String source = Json.string(item, "source", "");
+            Faults.Fault catalogFault = faults.get(id);
+            Faults.Fault resolved = catalogFault != null
+                    ? new Faults.Fault(catalogFault.id, catalogFault.title, catalogFault.description,
+                            catalogFault.severity, catalogFault.component, catalogFault.fixable,
+                            catalogFault.postFixMessage, source, catalogFault.mappedCode)
+                    : new Faults.Fault(id, title, "", severity, component, false, null, source, "");
+            faultHistory.put(id, new HistoryEntry(resolved, firstSeenAt, lastSeenAt, clearedAt));
+            latched.put(id, resolved);
+        }
+        faultHistoryRevision++;
+        dirty = true;
+    }
+
     /** Faults whose signal is 1 or more in latest state. Incremental O(1) lookup. */
     public synchronized List<Faults.Fault> activeFaults() {
         return new ArrayList<>(activeFaultsMap.values());
     }
 
-    private void updateFault(Faults.Fault fault, boolean asserted) {
+    private void updateFault(Faults.Fault fault, boolean asserted, long now) {
         if (fault == null) return;
         if (asserted) {
             activeFaultsMap.put(fault.id, fault);
-            latched.put(fault.id, fault);
+            recordFaultSeen(fault, now);
         } else {
-            activeFaultsMap.remove(fault.id);
+            if (activeFaultsMap.remove(fault.id) != null) {
+                recordFaultCleared(fault.id, now);
+            }
         }
+    }
+
+    private void recordFaultSeen(Faults.Fault fault, long now) {
+        latched.put(fault.id, fault);
+        HistoryEntry entry = faultHistory.get(fault.id);
+        if (entry == null) {
+            evictHistoryIfFull();
+            faultHistory.put(fault.id, new HistoryEntry(fault, now, now, 0L));
+            faultHistoryRevision++;
+            return;
+        }
+        entry.fault = fault;
+        if (entry.firstSeenAt <= 0L) entry.firstSeenAt = now;
+        if (now > entry.lastSeenAt) entry.lastSeenAt = now;
+        if (entry.clearedAt > 0L) {
+            entry.clearedAt = 0L;
+            faultHistoryRevision++;
+        }
+    }
+
+    private void recordFaultCleared(String faultId, long now) {
+        HistoryEntry entry = faultHistory.get(faultId);
+        if (entry != null && entry.clearedAt == 0L) {
+            if (now > entry.lastSeenAt) entry.lastSeenAt = now;
+            entry.clearedAt = now;
+            faultHistoryRevision++;
+        }
+    }
+
+    private void closeOpenHistoryOnReset(long fallbackNow) {
+        boolean changed = false;
+        for (HistoryEntry entry : faultHistory.values()) {
+            if (entry.clearedAt == 0L) {
+                entry.clearedAt = entry.lastSeenAt > 0L ? entry.lastSeenAt : fallbackNow;
+                changed = true;
+            }
+        }
+        if (changed) faultHistoryRevision++;
+    }
+
+    private void evictHistoryIfFull() {
+        while (faultHistory.size() >= MAX_FAULT_HISTORY) {
+            String victimId = null;
+            HistoryEntry victim = null;
+            for (Map.Entry<String, HistoryEntry> e : faultHistory.entrySet()) {
+                HistoryEntry candidate = e.getValue();
+                if (victim == null) {
+                    victimId = e.getKey();
+                    victim = candidate;
+                    continue;
+                }
+                boolean victimCleared = victim.clearedAt > 0L;
+                boolean candCleared = candidate.clearedAt > 0L;
+                if (candCleared != victimCleared) {
+                    if (candCleared) {
+                        victimId = e.getKey();
+                        victim = candidate;
+                    }
+                } else if (candidate.lastSeenAt < victim.lastSeenAt) {
+                    victimId = e.getKey();
+                    victim = candidate;
+                }
+            }
+            if (victimId == null) break;
+            faultHistory.remove(victimId);
+            latched.remove(victimId);
+        }
+    }
+
+    private static void appendJsonString(StringBuilder sb, String text) {
+        sb.append('"');
+        if (text != null) {
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                switch (c) {
+                    case '"': sb.append("\\\""); break;
+                    case '\\': sb.append("\\\\"); break;
+                    case '\n': sb.append("\\n"); break;
+                    case '\r': sb.append("\\r"); break;
+                    case '\t': sb.append("\\t"); break;
+                    default:
+                        if (c < 0x20) sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                        else sb.append(c);
+                        break;
+                }
+            }
+        }
+        sb.append('"');
     }
 
     public synchronized int freshFaultFrameCount(long now, long maxAgeMs) {
@@ -1408,11 +1663,14 @@ public final class Live {
         }
         s.packTemps[4] = value("BMS00_Pack_Temperature_05");
         s.packTemps[5] = value("BMS00_Pack_Temperature_06");
-        s.pduTemp = value("BMS00_PDU_Temperature_01");
-        if (Double.isNaN(s.pduTemp)) {
-            s.pduTemp = value("BMS00_PDU_Temperature_02");
+        s.pduTemp1 = value("BMS00_PDU_Temperature_01");
+        s.pduTemp2 = value("BMS00_PDU_Temperature_02");
+        s.pduTemp = !Double.isNaN(s.pduTemp1) ? s.pduTemp1 : s.pduTemp2;
+        if (!Double.isNaN(s.pduTemp1) && !Double.isNaN(s.pduTemp2)) {
+            s.pduDeltaTemp = Math.abs(s.pduTemp1 - s.pduTemp2);
+        } else {
+            s.pduDeltaTemp = value("BMS00_PDU_Delta_Temperature");
         }
-        s.pduDeltaTemp = value("BMS00_PDU_Delta_Temperature");
         s.packMeasuredV = value("BMS00_Battery_Pack_Voltage_Measured");
         s.busV = value("Bus_Voltage_00");
 
@@ -1561,9 +1819,11 @@ public final class Live {
         return out;
     }
 
-    /** Clears the latched set without touching the live values. */
+    /** Clears the latched set and persisted fault history without touching the live values. */
     public synchronized void clearLatched() {
         latched.clear();
+        faultHistory.clear();
+        faultHistoryRevision++;
         mcuZeroDropouts = 0;
         dirty = true;
     }

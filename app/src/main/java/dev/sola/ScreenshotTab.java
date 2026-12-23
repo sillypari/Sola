@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:E871958DD0 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Activity;
@@ -51,6 +60,7 @@ import dev.sola.core.Rpc;
  */
 final class ScreenshotTab implements Tab {
     static final int SAVE_REQUEST = 73;
+    // SOLA-PROV:E871958DD0 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final int MAX_ENCODED_BYTES = 12 * 1024 * 1024;
     private static final String REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar";
     private static final String ASSET_SERVER_PATH = "adb/scrcpy-server";
@@ -67,6 +77,7 @@ final class ScreenshotTab implements Tab {
     // --- Mode 1: Simple screenshot ---
     private final LinearLayout screenshotCard;
     private final TextView captureStatus;
+    private final LinearLayout captureEmptyState;
     private final ImageView capturePreview;
     private final Button captureBtn;
     private final Button saveCaptureBtn;
@@ -101,7 +112,7 @@ final class ScreenshotTab implements Tab {
     private final ImageView snapshotPreview;
     private byte[] lastMirrorSnapPng;
 
-    private final TextView logToggleBtn;
+    private final ImageView logToggleBtn;
     private final TextView logText;
     private final Deque<String> logLines = new ArrayDeque<>();
     private boolean logsExpanded;
@@ -150,27 +161,27 @@ final class ScreenshotTab implements Tab {
 
         root = Ui.column(activity);
 
-        // Mode switcher card
-        LinearLayout switcherCard = Ui.card(activity, 12);
-        LinearLayout modeRow = Ui.row(activity);
-        tabScreenshot = Ui.button(activity, "Screenshot", v -> switchMode(false));
-        tabMirror = Ui.button(activity, "Live mirror", v -> switchMode(true));
-        LinearLayout.LayoutParams leftP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f);
-        LinearLayout.LayoutParams rightP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40), 1f);
-        rightP.setMarginStart(Ui.dp(activity, 8));
+        // Uniform recessed segmented mode switcher
+        LinearLayout modeRow = Ui.segmentedContainer(activity);
+        tabScreenshot = Ui.segmentButton(activity, "Screenshot", v -> switchMode(false));
+        tabMirror = Ui.segmentButton(activity, "Live Mirror", v -> switchMode(true));
+        LinearLayout.LayoutParams leftP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f);
+        LinearLayout.LayoutParams rightP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f);
         modeRow.addView(tabScreenshot, leftP);
         modeRow.addView(tabMirror, rightP);
-        switcherCard.addView(modeRow);
         LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(-1, -2);
         switchParams.bottomMargin = Ui.dp(activity, 12);
-        root.addView(switcherCard, switchParams);
+        root.addView(modeRow, switchParams);
 
         // ============================================================ Mode 1: Simple screenshot
         screenshotCard = Ui.card(activity);
-        screenshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_hd_display, "Scooter screenshot"));
+        screenshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_hd_display, "Screenshot"));
 
-        captureStatus = Ui.note(activity, "Connect to a scooter first.");
+        captureStatus = Ui.note(activity, "");
         screenshotCard.addView(captureStatus);
+        captureEmptyState = Ui.emptyState(activity, R.drawable.ic_connect_plug,
+                "Scooter Not Connected", "Connect to capture the head-unit display.");
+        screenshotCard.addView(captureEmptyState);
 
         capturePreview = new ImageView(activity);
         capturePreview.setAdjustViewBounds(true);
@@ -183,7 +194,7 @@ final class ScreenshotTab implements Tab {
         screenshotCard.addView(capturePreview, previewParams);
 
         LinearLayout screenshotActions = Ui.row(activity);
-        captureBtn = Ui.accent(activity, "Capture display", v -> capture());
+        captureBtn = Ui.accent(activity, "Capture Display", v -> capture());
         saveCaptureBtn = Ui.button(activity, "Save PNG", v -> saveSimpleScreenshotWithPicker());
         saveCaptureBtn.setVisibility(View.GONE);
         screenshotActions.addView(captureBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
@@ -201,7 +212,8 @@ final class ScreenshotTab implements Tab {
 
         LinearLayout mirrorCard = Ui.card(activity);
         LinearLayout badgesRow = Ui.row(activity);
-        resBadge = Ui.pill(activity, "800 × 480", Ui.PRIMARY);
+        resBadge = Ui.text(activity, "800 × 480", 11f, Ui.MUTED);
+        resBadge.setTypeface(Typeface.MONOSPACE);
         resBadge.setVisibility(View.GONE);
         recBadge = Ui.pill(activity, "REC 00:00", Ui.ERROR);
         recBadge.setVisibility(View.GONE);
@@ -209,13 +221,13 @@ final class ScreenshotTab implements Tab {
         recP.setMarginStart(Ui.dp(activity, 6));
         badgesRow.addView(resBadge);
         badgesRow.addView(recBadge, recP);
-        mirrorCard.addView(Ui.cardHeader(activity, R.drawable.ic_screen_share, "Live mirror", badgesRow));
+        mirrorCard.addView(Ui.cardHeader(activity, R.drawable.ic_screen_share, "Live Mirror", badgesRow));
 
         mirrorStatus = Ui.note(activity, "Ready to start live scooter mirror.");
         mirrorCard.addView(mirrorStatus);
 
         viewportBox = new FrameLayout(activity);
-        viewportBox.setBackground(Ui.round(activity, 0xFF06090D, 14, 0));
+        viewportBox.setBackground(Ui.round(activity, Ui.isDarkTheme() ? Ui.BG : Ui.TEXT, 14, 0));
         viewportBox.setClipToPadding(false);
         viewportBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if ((r - l) != (or - ol)) {
@@ -298,7 +310,7 @@ final class ScreenshotTab implements Tab {
         viewportBox.addView(mirrorTexture, texParams);
 
         mirrorPlaceholder = Ui.column(activity);
-        mirrorPlaceholder.setBackground(Ui.round(activity, 0xFF06090D, 14, 0));
+        mirrorPlaceholder.setBackground(Ui.round(activity, Ui.isDarkTheme() ? Ui.BG : Ui.TEXT, 14, 0));
         mirrorPlaceholder.setGravity(Gravity.CENTER);
         mirrorPlaceholder.setPadding(Ui.dp(activity, 16), Ui.dp(activity, 24), Ui.dp(activity, 16), Ui.dp(activity, 24));
         ImageView emptyIcon = new ImageView(activity);
@@ -320,8 +332,8 @@ final class ScreenshotTab implements Tab {
         LinearLayout mediaRow = Ui.row(activity);
         snapMirrorBtn = Ui.button(activity, "Capture PNG", v -> captureMirrorFrame());
         recordMirrorBtn = Ui.button(activity, "Record MP4", v -> toggleRecording());
-        mediaRow.addView(snapMirrorBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 42), 1f));
-        LinearLayout.LayoutParams recBtnP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 42), 1f);
+        mediaRow.addView(snapMirrorBtn, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        LinearLayout.LayoutParams recBtnP = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
         recBtnP.setMarginStart(Ui.dp(activity, 8));
         mediaRow.addView(recordMirrorBtn, recBtnP);
         LinearLayout.LayoutParams mediaRowP = new LinearLayout.LayoutParams(-1, -2);
@@ -352,23 +364,23 @@ final class ScreenshotTab implements Tab {
         mirrorCard.addView(navRow2, nav2P);
 
         // Main stream start / cancel / stop button
-        streamActionBtn = Ui.accent(activity, "Start live mirror", v -> {
+        streamActionBtn = Ui.accent(activity, "Start Live Mirror", v -> {
             if (connectingMirror || mirroringActive) {
                 stopMirroring();
             } else {
                 startMirroring();
             }
         });
-        LinearLayout.LayoutParams streamBtnP = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 46));
+        LinearLayout.LayoutParams streamBtnP = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44));
         streamBtnP.topMargin = Ui.dp(activity, 12);
         mirrorCard.addView(streamActionBtn, streamBtnP);
 
         mirrorPane.addView(mirrorCard);
 
         // Latest mirrored snapshot strip card
-        snapshotCard = Ui.card(activity, 14);
-        snapshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_capture_image, "Captured frame",
-                Ui.button(activity, "Save copy", v -> saveSnapshotCopyWithPicker())));
+        snapshotCard = Ui.card(activity, 16);
+        snapshotCard.addView(Ui.cardHeader(activity, R.drawable.ic_capture_image, "Captured Frame",
+                Ui.button(activity, "Save Copy", v -> saveSnapshotCopyWithPicker())));
         snapshotNote = Ui.note(activity, "");
         snapshotCard.addView(snapshotNote);
         snapshotPreview = new ImageView(activity);
@@ -384,21 +396,21 @@ final class ScreenshotTab implements Tab {
         mirrorPane.addView(snapshotCard, snapCardP);
 
         // Collapsible diagnostics log card
-        LinearLayout logCard = Ui.card(activity, 14);
-        logToggleBtn = Ui.pill(activity, "Show", Ui.MUTED);
-        LinearLayout logHeader = Ui.cardHeader(activity, R.drawable.ic_terminal, "Mirror logs", logToggleBtn);
+        LinearLayout logCard = Ui.card(activity, 16);
+        logToggleBtn = new ImageView(activity);
+        logToggleBtn.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        logToggleBtn.setColorFilter(Ui.MUTED);
+        logToggleBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
+        LinearLayout logHeader = Ui.cardHeader(activity, R.drawable.ic_terminal, "Mirror Logs", logToggleBtn);
         logHeader.setOnClickListener(v -> toggleLogs());
         logCard.addView(logHeader);
 
-        logText = Ui.text(activity, "No stream events yet.", 11, Ui.MUTED);
-        logText.setTypeface(Typeface.MONOSPACE);
-        logText.setPadding(Ui.dp(activity, 10), Ui.dp(activity, 8), Ui.dp(activity, 10), Ui.dp(activity, 8));
-        logText.setBackground(Ui.round(activity, Ui.BG, 10, Ui.LINE));
-        logText.setTextIsSelectable(true);
-        logText.setVisibility(View.GONE);
+        logText = Ui.terminalBox(activity, "No stream events yet.", 0);
+        android.widget.ScrollView logScroll = Ui.terminalViewport(activity, logText, 240);
+        logScroll.setVisibility(View.GONE);
         LinearLayout.LayoutParams logBodyP = new LinearLayout.LayoutParams(-1, -2);
         logBodyP.topMargin = Ui.dp(activity, 8);
-        logCard.addView(logText, logBodyP);
+        logCard.addView(logScroll, logBodyP);
 
         LinearLayout.LayoutParams logCardP = new LinearLayout.LayoutParams(-1, -2);
         logCardP.topMargin = Ui.dp(activity, 12);
@@ -418,7 +430,7 @@ final class ScreenshotTab implements Tab {
     }
 
     private void addEqualRowItem(LinearLayout row, View child, boolean startMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 38), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 36), 1f);
         if (startMargin) lp.setMarginStart(Ui.dp(activity, 6));
         row.addView(child, lp);
     }
@@ -428,8 +440,8 @@ final class ScreenshotTab implements Tab {
             stopMirroring();
         }
         this.mirrorMode = toMirror;
-        Ui.styleChoice(tabScreenshot, !toMirror);
-        Ui.styleChoice(tabMirror, toMirror);
+        Ui.styleSegment(tabScreenshot, !toMirror);
+        Ui.styleSegment(tabMirror, toMirror);
         screenshotCard.setVisibility(toMirror ? View.GONE : View.VISIBLE);
         mirrorPane.setVisibility(toMirror ? View.VISIBLE : View.GONE);
         if (toMirror) {
@@ -502,10 +514,23 @@ final class ScreenshotTab implements Tab {
         }
     }
 
+    @Override
+    public boolean onBack() {
+        if (mirrorMode) {
+            switchMode(false);
+            return true;
+        }
+        return false;
+    }
+
     private void refreshScreenshotUi() {
-        captureBtn.setEnabled(conn.ready() && !capturing);
+        boolean ready = conn.ready();
+        Ui.setButtonEnabled(captureBtn, ready && !capturing);
+        captureEmptyState.setVisibility(!ready && !capturing && png == null
+                ? View.VISIBLE : View.GONE);
+        captureStatus.setVisibility(ready || capturing || png != null ? View.VISIBLE : View.GONE);
         if (!capturing && png == null) {
-            Ui.set(captureStatus, conn.ready() ? "Ready to capture" : "Connect to a scooter first.");
+            if (ready) Ui.set(captureStatus, "Ready to capture");
         }
     }
 
@@ -514,16 +539,16 @@ final class ScreenshotTab implements Tab {
     private void capture() {
         Rpc target = conn.rpc();
         if (capturing || target == null) {
-            if (target == null) Ui.set(captureStatus, "Connect to a scooter first.");
+            if (target == null) refreshScreenshotUi();
             return;
         }
         capturing = true;
-        captureBtn.setEnabled(false);
+        Ui.setButtonEnabled(captureBtn, false);
         Ui.set(captureStatus, "Capturing display…");
         conn.run(rpc -> readCapture(rpc, target), (image, error) -> {
             if (activity.isDestroyed()) return;
             capturing = false;
-            captureBtn.setEnabled(conn.ready());
+            Ui.setButtonEnabled(captureBtn, conn.ready());
             if (error != null || conn.rpc() != target || image == null) {
                 Ui.set(captureStatus, error == null ? "Scooter connection changed."
                         : "Capture failed. " + error.getMessage());
@@ -717,7 +742,9 @@ final class ScreenshotTab implements Tab {
                     mirrorPlaceholder.setVisibility(View.GONE);
                     mirrorTexture.setAlpha(1f);
                     resBadge.setVisibility(View.VISIBLE);
-                    Ui.pill(resBadge, videoWidth + " × " + videoHeight, Ui.PRIMARY);
+                    resBadge.setText(videoWidth + " × " + videoHeight);
+        resBadge.setTextColor(Ui.MUTED);
+        resBadge.setBackground(null);
                     refreshMirrorControls();
                 });
 
@@ -746,7 +773,9 @@ final class ScreenshotTab implements Tab {
                                     videoHeight = height;
                                     mirrorPlaceholder.setVisibility(View.GONE);
                                     mirrorTexture.setAlpha(1f);
-                                    Ui.pill(resBadge, width + " × " + height, Ui.PRIMARY);
+                                    resBadge.setText(width + " × " + height);
+        resBadge.setTextColor(Ui.MUTED);
+        resBadge.setBackground(null);
                                     updateTextureLayout();
                                 });
                             }
@@ -897,7 +926,7 @@ final class ScreenshotTab implements Tab {
         }
         int capW = frame.getWidth();
         int capH = frame.getHeight();
-        snapMirrorBtn.setEnabled(false);
+        Ui.setButtonEnabled(snapMirrorBtn, false);
         Ui.set(mirrorStatus, "Saving " + capW + " × " + capH + " PNG…");
         new Thread(() -> {
             try {
@@ -917,7 +946,7 @@ final class ScreenshotTab implements Tab {
                     lastMirrorSnapPng = bytes;
                     snapshotPreview.setImageBitmap(frame);
                     snapshotCard.setVisibility(View.VISIBLE);
-                    snapMirrorBtn.setEnabled(mirroringActive);
+                    Ui.setButtonEnabled(snapMirrorBtn, mirroringActive);
                     if (autoSaved) {
                         String msg = "Snapshot saved (" + capW + " × " + capH + ") to Pictures/Sola/" + name;
                         Ui.set(snapshotNote, msg);
@@ -931,7 +960,7 @@ final class ScreenshotTab implements Tab {
             } catch (Exception e) {
                 frame.recycle();
                 mainHandler.post(() -> {
-                    snapMirrorBtn.setEnabled(mirroringActive);
+                    Ui.setButtonEnabled(snapMirrorBtn, mirroringActive);
                     Ui.set(mirrorStatus, "Snapshot failed: " + e.getMessage());
                     appendLog("Snapshot failed: " + e.getMessage());
                 });
@@ -966,7 +995,7 @@ final class ScreenshotTab implements Tab {
                 recordingStartMs = System.currentTimeMillis();
                 mainHandler.post(recordingTicker);
                 Ui.set(mirrorStatus, "Recording MP4 stream…");
-                appendLog("Recording started -> " + out.getName());
+                appendLog("Recording started → " + out.getName());
                 refreshMirrorControls();
             } catch (Exception e) {
                 Ui.set(mirrorStatus, "Record start failed: " + e.getMessage());
@@ -1095,8 +1124,10 @@ final class ScreenshotTab implements Tab {
 
     private void toggleLogs() {
         logsExpanded = !logsExpanded;
-        logText.setVisibility(logsExpanded ? View.VISIBLE : View.GONE);
-        Ui.pill(logToggleBtn, logsExpanded ? "Hide" : "Show", Ui.MUTED);
+        if (logText.getParent() != null && logText.getParent().getParent() instanceof android.view.View) {
+            ((android.view.View) logText.getParent().getParent()).setVisibility(logsExpanded ? View.VISIBLE : View.GONE);
+        }
+        logToggleBtn.animate().rotation(logsExpanded ? 180f : 0f).setDuration(160L).start();
     }
 
     private void updateTextureLayout() {
@@ -1148,8 +1179,8 @@ final class ScreenshotTab implements Tab {
         boolean busy = connectingMirror;
         boolean rec = active && videoPlayer.isRecording();
 
-        snapMirrorBtn.setEnabled(active);
-        recordMirrorBtn.setEnabled(active);
+        Ui.setButtonEnabled(snapMirrorBtn, active);
+        Ui.setButtonEnabled(recordMirrorBtn, active);
         if (rec) {
             Ui.set(recordMirrorBtn, "Stop rec");
             recordMirrorBtn.setTextColor(Ui.ERROR);
@@ -1161,32 +1192,32 @@ final class ScreenshotTab implements Tab {
         }
 
         snapMirrorBtn.setTextColor(active ? Ui.TEXT : Ui.DIM);
-        volDownBtn.setEnabled(active && ready);
-        volUpBtn.setEnabled(active && ready);
-        homeBtn.setEnabled(active);
-        backBtn.setEnabled(active);
-        rotateBtn.setEnabled(active);
-        muteBtn.setEnabled(active);
+        Ui.setButtonEnabled(volDownBtn, active && ready);
+        Ui.setButtonEnabled(volUpBtn, active && ready);
+        Ui.setButtonEnabled(homeBtn, active);
+        Ui.setButtonEnabled(backBtn, active);
+        Ui.setButtonEnabled(rotateBtn, active);
+        Ui.setButtonEnabled(muteBtn, active);
 
         Ui.styleChoice(rotateBtn, isRotated && active);
         Ui.set(muteBtn, audioPlayer.isMuted() ? "Muted" : "Audio On");
         Ui.styleChoice(muteBtn, active && !audioPlayer.isMuted());
 
         if (busy) {
-            Ui.set(streamActionBtn, "Cancel connection");
+            Ui.set(streamActionBtn, "Cancel Connection");
             streamActionBtn.setTextColor(Ui.ERROR);
             streamActionBtn.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x1E), 10, 0));
-            streamActionBtn.setEnabled(true);
+            Ui.setButtonEnabled(streamActionBtn, true);
         } else if (active) {
-            Ui.set(streamActionBtn, "Stop mirror");
+            Ui.set(streamActionBtn, "Stop Mirror");
             streamActionBtn.setTextColor(Ui.ERROR);
             streamActionBtn.setBackground(Ui.round(activity, Ui.alpha(Ui.ERROR, 0x1E), 10, 0));
-            streamActionBtn.setEnabled(true);
+            Ui.setButtonEnabled(streamActionBtn, true);
         } else {
-            Ui.set(streamActionBtn, "Start live mirror");
+            Ui.set(streamActionBtn, "Start Live Mirror");
             streamActionBtn.setTextColor(Ui.ACCENT_TEXT);
             streamActionBtn.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
-            streamActionBtn.setEnabled(ready);
+            Ui.setButtonEnabled(streamActionBtn, ready);
         }
     }
 
@@ -1222,7 +1253,12 @@ final class ScreenshotTab implements Tab {
                 if (sb.length() > 0) sb.append('\n');
                 sb.append(s);
             }
-            logText.setText(sb.toString());
+            logText.setTextColor(Ui.TEXT);
+            logText.setText(Ui.formatLogText(sb.toString()));
+            if (logText.getParent() != null && logText.getParent().getParent() instanceof android.widget.ScrollView) {
+                android.widget.ScrollView sv = (android.widget.ScrollView) logText.getParent().getParent();
+                sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+            }
         });
     }
 

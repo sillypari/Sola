@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:DFA5856202 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.animation.ValueAnimator;
@@ -12,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.PathInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -22,26 +32,46 @@ import dev.sola.core.CellReadings;
 import dev.sola.core.Live;
 
 final class CellVoltageCard {
+    private static final String PREFS = "sola";
+    private static final String PREF_VIEW = "cell_voltage_view";
     private final Activity activity;
     private final Context ctx;
     final LinearLayout view;
+    private final LinearLayout cellsBody;
+    private final CellFingerprintView fingerprintView;
+    private final ImageView headerIcon;
+    private final LinearLayout[] cellHeaders = new LinearLayout[CellReadings.GROUPS];
+    private final TextView[] tvCellIds = new TextView[CellReadings.GROUPS];
     private final TextView[] tvCellVoltages = new TextView[CellReadings.GROUPS];
     private final TextView[] tvCellTags = new TextView[CellReadings.GROUPS];
-    private final LinearLayout[] cellCards = new LinearLayout[CellReadings.GROUPS];
-    private final VoltageRail[] voltageRails = new VoltageRail[CellReadings.GROUPS];
+    private final FrameLayout[] cellCards = new FrameLayout[CellReadings.GROUPS];
+    private final VerticalVoltageRail[] voltageRails = new VerticalVoltageRail[CellReadings.GROUPS];
     private final int[] tagColors = new int[CellReadings.GROUPS];
     private final TextView balCountBadge;
+    private boolean fingerprintVisible;
 
     CellVoltageCard(Activity activity) {
         this.activity = activity;
         ctx = activity;
         view = Ui.card(ctx);
         balCountBadge = Ui.pin(ctx, "0 BAL", Ui.MUTED);
-        view.addView(Ui.cardHeader(ctx, R.drawable.ic_cell_grid, "14-cell voltages", balCountBadge));
+        headerIcon = Ui.sectionIcon(ctx, R.drawable.ic_cell_grid, Ui.SURFACE_HIGH);
+        headerIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        headerIcon.setClickable(true);
+        headerIcon.setFocusable(true);
+        headerIcon.setOnClickListener(v -> {
+            Ui.haptic(v);
+            setFingerprintVisible(!fingerprintVisible, true);
+            v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(70L).withEndAction(() ->
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120L).start()).start();
+        });
+        view.addView(Ui.cardHeader(ctx, headerIcon, "14-Cell Voltages", balCountBadge));
+
+        cellsBody = Ui.column(ctx);
 
         for (int row = 0; row < 7; row++) {
             LinearLayout rowLayout = Ui.row(ctx);
-            rowLayout.setPadding(0, 0, 0, Ui.dp(ctx, 6));
+            if (row < 6) rowLayout.setPadding(0, 0, 0, Ui.dp(ctx, 6));
 
             int c1Idx = row * 2;
             int c2Idx = row * 2 + 1;
@@ -55,74 +85,139 @@ final class CellVoltageCard {
             rowLayout.addView(space);
             rowLayout.addView(cellCards[c2Idx]);
 
-            view.addView(rowLayout);
+            cellsBody.addView(rowLayout);
         }
+        view.addView(cellsBody);
+
+        fingerprintView = new CellFingerprintView(ctx);
+        view.addView(fingerprintView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 340)));
+        boolean savedFingerprint = "fingerprint".equals(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(PREF_VIEW, "cells"));
+        setFingerprintVisible(savedFingerprint, false);
     }
 
-    private LinearLayout createCellCard(int index) {
-        LinearLayout card = Ui.column(ctx);
-        int padH = Ui.dp(ctx, 10);
-        int padV = Ui.dp(ctx, 6);
-        card.setPadding(padH, padV, padH, padV);
-        card.setBackground(Ui.round(ctx, Ui.SURFACE_HIGH, 10, 0));
-        card.setGravity(Gravity.CENTER_VERTICAL);
+    private void setFingerprintVisible(boolean visible, boolean persist) {
+        fingerprintVisible = visible;
+        cellsBody.setVisibility(visible ? View.GONE : View.VISIBLE);
+        fingerprintView.setVisibility(visible ? View.VISIBLE : View.GONE);
+        headerIcon.setColorFilter(visible ? Ui.PRIMARY : Ui.TEXT);
+        headerIcon.setContentDescription(visible
+                ? "Showing cell fingerprint. Tap for cell list"
+                : "Showing cell list. Tap for fingerprint");
+        headerIcon.setSelected(visible);
+        if (persist) {
+            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(PREF_VIEW, visible ? "fingerprint" : "cells").apply();
+        }
+        if (visible) Ui.reveal(fingerprintView, 0L);
+    }
 
-        LinearLayout top = Ui.row(ctx);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+    private FrameLayout createCellCard(int index) {
+        int leftW = Ui.dp(ctx, 58);
+        int railW = Ui.dp(ctx, 10);
 
-        TextView lbl = Ui.text(ctx, String.format(Locale.US, "CELL %02d", index + 1), 9.5f, Ui.MUTED);
+        FrameLayout card = new FrameLayout(ctx);
+        card.setClipToOutline(true);
+        card.setBackground(Ui.round(ctx, Ui.isDarkTheme() ? Ui.SURFACE_MID : Ui.SURFACE_HIGH, 12, 0));
+        card.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Ui.alpha(Ui.TEXT, 0x14)),
+                null, Ui.round(ctx, android.graphics.Color.WHITE, 12, 0)));
+
+        LinearLayout split = Ui.row(ctx);
+        split.setGravity(Gravity.CENTER_VERTICAL);
+
+        // Left panel: CELL 01 + delta (bg color changes on MAX / MIN / BAL)
+        LinearLayout left = Ui.column(ctx);
+        left.setGravity(Gravity.CENTER);
+        left.setPadding(Ui.dp(ctx, 4), 0, Ui.dp(ctx, 5), 0);
+        left.setBackgroundColor(normalHeaderColor());
+        cellHeaders[index] = left;
+
+        TextView lbl = new TextView(ctx);
+        lbl.setText(String.format(Locale.US, "CELL %02d", index + 1));
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        lbl.setTextColor(Ui.MUTED);
         lbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lbl.setLetterSpacing(0.04f);
+        lbl.setLetterSpacing(0f);
+        lbl.setIncludeFontPadding(false);
+        lbl.setGravity(Gravity.CENTER);
         lbl.setSingleLine(true);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lbl.setLayoutParams(lp);
+        tvCellIds[index] = lbl;
+        left.addView(lbl);
 
         TextView tag = new TextView(ctx);
-        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        tag.setText(Ui.DASH);
+        tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tag.setTextColor(Ui.TEXT);
         tag.setTypeface(Typeface.DEFAULT_BOLD);
-        tag.setLetterSpacing(0.04f);
-        tag.setGravity(Gravity.CENTER);
+        tag.setFontFeatureSettings("tnum");
+        tag.setLetterSpacing(0f);
         tag.setIncludeFontPadding(false);
+        tag.setGravity(Gravity.CENTER);
         tag.setSingleLine(true);
-        tag.setPadding(Ui.dp(ctx, 5), Ui.dp(ctx, 2), Ui.dp(ctx, 5), Ui.dp(ctx, 2));
-        tag.setMinWidth(Ui.dp(ctx, 62));
-        tag.setVisibility(View.GONE);
+        tag.setPadding(0, Ui.dp(ctx, 2), 0, 0);
         tvCellTags[index] = tag;
+        left.addView(tag);
 
-        top.addView(lbl);
-        top.addView(tag);
+        split.addView(left, new LinearLayout.LayoutParams(leftW, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        TextView v = Ui.text(ctx, Ui.DASH + " V", 14.5f, Ui.TEXT);
+        // Right panel: crisp voltage value matched to neighbor metric tiles
+        FrameLayout right = new FrameLayout(ctx);
+        right.setPadding(Ui.dp(ctx, 6), 0, Ui.dp(ctx, 4), 0);
+
+        TextView v = new TextView(ctx);
+        v.setText(Ui.DASH);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        v.setTextColor(Ui.TEXT);
         v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setFontFeatureSettings("tnum");
+        v.setGravity(Gravity.CENTER);
+        v.setIncludeFontPadding(false);
         v.setSingleLine(true);
-        v.setPadding(0, Ui.dp(ctx, 2), 0, 0);
         tvCellVoltages[index] = v;
+        right.addView(v, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
-        card.addView(top);
-        card.addView(v);
-        VoltageRail rail = new VoltageRail(ctx);
+        split.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        card.addView(split, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Thin vertical indicator placed inside the right panel with a clean gap from the left fill
+        VerticalVoltageRail rail = new VerticalVoltageRail(ctx);
         voltageRails[index] = rail;
-        LinearLayout.LayoutParams railParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 7));
-        railParams.topMargin = Ui.dp(ctx, 4);
-        card.addView(rail, railParams);
+        FrameLayout.LayoutParams railLp = new FrameLayout.LayoutParams(
+                railW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
+        railLp.setMarginStart(leftW - railW / 2);
+        card.addView(rail, railLp);
 
-        // Long-Press Tooltip for Individual Cell
+        // Tap (and long-press) opens cell inspection dialog
         card.setClickable(true);
         card.setFocusable(true);
         final int cIdx = index;
-        card.setOnLongClickListener(view -> {
-            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        View.OnClickListener openDetail = view -> {
+            Ui.haptic(view);
             String vStr = tvCellVoltages[cIdx].getText().toString();
             ParameterDialog.show(activity, String.format(Locale.US, "Series Cell %02d", cIdx + 1), "BMS CELL",
-                    vStr, "V", "Cell_Voltage_Cell_" + (cIdx + 1), (cIdx < 4 ? "0x1A5" : (cIdx < 8 ? "0x1A6" : (cIdx < 12 ? "0x1A9" : "0x1AA"))),
-                    "3.00 V - 4.20 V", "Direct terminal voltage of series cell " + (cIdx + 1) + " measured by the Analog Front End (AFE) IC.");
+                    vStr, "V", "Cell_Voltage_Cell_" + (cIdx + 1),
+                    (cIdx < 4 ? "0x1A5" : (cIdx < 8 ? "0x1A6" : (cIdx < 12 ? "0x1A9" : "0x1AA"))),
+                    "3.00 V - 4.20 V",
+                    "Direct terminal voltage of series cell " + (cIdx + 1)
+                            + " measured by the Analog Front End (AFE) IC.");
+        };
+        card.setOnClickListener(openDetail);
+        card.setOnLongClickListener(view -> {
+            openDetail.onClick(view);
             return true;
         });
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, Ui.dp(ctx, 64), 1f);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(0, Ui.dp(ctx, 48), 1f);
         card.setLayoutParams(cardLp);
         return card;
+    }
+
+    private int normalHeaderColor() {
+        return Ui.isDarkTheme() ? Ui.LINE : blendSurface(Ui.SURFACE_HIGH, Ui.MUTED, 0.16f);
     }
 
     void render(Live.Snapshot s, CellReadings cells, long now) {
@@ -132,28 +227,27 @@ final class CellVoltageCard {
             boolean active = hasFlag && s.balancing[i];
             if (active) activeCount++;
             int mv = cells.lastKnownMillivolts(i);
-            Ui.set(tvCellVoltages[i], mv > 0 ? String.format(Locale.US, "%.3f V", mv / 1000.0) : Ui.DASH + " V");
+            Ui.set(tvCellVoltages[i], mv > 0 ? String.format(Locale.US, "%.3f", mv / 1000.0) : Ui.DASH);
             int comparable = cells.millivolts(i);
             double offset = cells.offsetFromMeanMv(i);
             String label = "";
             int tint = Ui.MUTED;
             if (mv > 0) {
                 if (active) {
-                    label = "BAL";
                     tint = Ui.POSITIVE;
                 } else if (cells.highMv != cells.lowMv && comparable == cells.highMv) {
-                    label = "MAX";
                     tint = Ui.WARNING;
                 } else if (comparable > 0 && cells.highMv != cells.lowMv && comparable == cells.lowMv) {
-                    label = "MIN";
                     tint = Ui.PRIMARY;
                 }
                 if (Double.isFinite(offset)) {
                     long deviation = Math.round(offset);
-                    label += (label.isEmpty() ? "" : " ") + (deviation >= 0 ? "+" : "") + deviation + " mV";
-                } else if (label.isEmpty() && !CellReadings.fresh(s.cellAt[i], now)) {
-                    label = "Last seen";
+                    label = (deviation >= 0 ? "+" : "") + deviation;
+                } else if (!CellReadings.fresh(s.cellAt[i], now)) {
+                    label = Ui.DASH;
                 }
+            } else {
+                label = Ui.DASH;
             }
             int railTint = active ? Ui.POSITIVE
                     : !Double.isFinite(offset) ? Ui.MUTED
@@ -162,17 +256,24 @@ final class CellVoltageCard {
             voltageRails[i].setOffsetMillivolts(offset, cells.scaleMv, railTint);
             TextView tag = tvCellTags[i];
             Ui.set(tag, label);
-            tag.setVisibility(label.isEmpty() ? View.GONE : View.VISIBLE);
+            tag.setVisibility(View.VISIBLE);
             if (tagColors[i] != tint) {
                 tagColors[i] = tint;
-                boolean marked = tint != Ui.MUTED;
-                tag.setTextColor(tint);
-                tag.setBackground(Ui.round(ctx, Ui.alpha(tint, marked ? 0x28 : 0x18), 6, 0));
-                cellCards[i].setBackground(Ui.round(ctx, Ui.SURFACE_HIGH, 10, 0));
+                boolean highlighted = tint != Ui.MUTED;
+                if (highlighted) {
+                    int onColor = Ui.isDarkTheme() ? 0xFF0F172A : 0xFFFFFFFF;
+                    cellHeaders[i].setBackgroundColor(tint);
+                    tvCellIds[i].setTextColor(Ui.alpha(onColor, 0xD9));
+                    tag.setTextColor(onColor);
+                } else {
+                    cellHeaders[i].setBackgroundColor(normalHeaderColor());
+                    tvCellIds[i].setTextColor(Ui.MUTED);
+                    tag.setTextColor(Ui.TEXT);
+                }
             }
             String spokenState = label.isEmpty() ? "" : ", " + label;
             cellCards[i].setContentDescription(String.format(Locale.US,
-                    "Cell %d, %s%s. Hold for details", i + 1,
+                    "Cell %d, %s%s. Tap for details", i + 1,
                     mv > 0 ? String.format(Locale.US, "%.3f volts", mv / 1000.0) : "unavailable",
                     spokenState));
         }
@@ -181,9 +282,18 @@ final class CellVoltageCard {
         if (!balText.equals(balCountBadge.getText().toString()) || balCountBadge.getCurrentTextColor() != balColor) {
             balCountBadge.setText(balText);
             balCountBadge.setTextColor(balColor);
-            balCountBadge.setBackground(Ui.round(ctx,
-                    activeCount > 0 ? Ui.alpha(Ui.POSITIVE, 0x24) : Ui.SURFACE_HIGH, 12, 0));
+            balCountBadge.setBackground(activeCount > 0
+                    ? Ui.round(ctx, Ui.alpha(Ui.POSITIVE, 0x24), 12, 0) : null);
         }
+        fingerprintView.setCellReadings(cells, s, now);
+    }
+
+    private static int blendSurface(int base, int tint, float fraction) {
+        float inv = 1f - fraction;
+        int r = Math.round(android.graphics.Color.red(base) * inv + android.graphics.Color.red(tint) * fraction);
+        int g = Math.round(android.graphics.Color.green(base) * inv + android.graphics.Color.green(tint) * fraction);
+        int b = Math.round(android.graphics.Color.blue(base) * inv + android.graphics.Color.blue(tint) * fraction);
+        return android.graphics.Color.argb(255, r, g, b);
     }
 
     static int spreadColor(double millivolts, boolean partial) {
@@ -193,28 +303,29 @@ final class CellVoltageCard {
         return partial ? Ui.TEXT : Ui.POSITIVE;
     }
 
-    /** Mean-centered deviation rail. The vertical marker is the shared mean reference. */
-    private static final class VoltageRail extends View {
+    /** Vertical mean-centered deviation indicator drawn flush along the panel seam. */
+    private static final class VerticalVoltageRail extends View {
         private static final PathInterpolator SETTLE = new PathInterpolator(0.20f, 0f, 0f, 1f);
         private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint marker = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private float fraction = 0.5f;
         private boolean hasValue;
         private int color = Ui.PRIMARY;
         private ValueAnimator animator;
 
-        VoltageRail(Context context) {
+        VerticalVoltageRail(Context context) {
             super(context);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
+        private static final float FIXED_SCALE_MV = 100f;
+
         void setOffsetMillivolts(double offsetMv, int scaleMv, int tint) {
             hasValue = Double.isFinite(offsetMv);
-            float scale = Math.max(10f, scaleMv);
+            // Fixed ±100 mV absolute scale: +100 mV = top, 0 mV = center tick, -100 mV = bottom
             float target = hasValue
-                    ? Math.max(0f, Math.min(1f, 0.5f + (float) offsetMv / (scale * 2f)))
+                    ? Math.max(0f, Math.min(1f, 0.5f - (float) offsetMv / (FIXED_SCALE_MV * 2f)))
                     : 0.5f;
             color = tint;
             if (!Ui.motionEnabled() || !isLaidOut() || Math.abs(target - fraction) < 0.003f) {
@@ -234,37 +345,37 @@ final class CellVoltageCard {
         }
 
         @Override
+        // SOLA-PROV:DFA5856202 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            float centerY = getHeight() * 0.5f;
-            float railHalf = Math.max(1f, Ui.dp(getContext(), 1));
-            float radius = railHalf;
-            rect.set(0f, centerY - railHalf, getWidth(), centerY + railHalf);
-            track.setColor(Ui.LINE);
-            canvas.drawRoundRect(rect, radius, radius, track);
+            float w = getWidth();
+            float h = getHeight();
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float barHalf = Ui.dp(getContext(), 2) * 0.5f;
+            float tickHalf = Math.max(1f, Ui.dp(getContext(), 1) * 0.6f);
 
-            float meanX = getWidth() * 0.5f;
+            int trackColor = Ui.isDarkTheme()
+                    ? Ui.DIM
+                    : blendSurface(Ui.SURFACE_HIGH, Ui.MUTED, 0.36f);
+            track.setColor(trackColor);
+            // Thin full-height vertical track with gap from the left panel
+            canvas.drawRect(cx - barHalf, 0f, cx + barHalf, h, track);
+            // Thin horizontal center mean reference tick
+            canvas.drawRect(cx - Ui.dp(getContext(), 4), cy - tickHalf,
+                    cx + Ui.dp(getContext(), 4), cy + tickHalf, track);
+
             if (hasValue) {
-                float valueX = getWidth() * fraction;
-                rect.left = Math.min(meanX, valueX);
-                rect.right = Math.max(meanX, valueX);
-                if (rect.width() < Ui.dp(getContext(), 2)) {
-                    rect.left = meanX - Ui.dp(getContext(), 1);
-                    rect.right = meanX + Ui.dp(getContext(), 1);
+                float valueY = h * fraction;
+                float top = Math.min(cy, valueY);
+                float bottom = Math.max(cy, valueY);
+                if (bottom - top < Ui.dp(getContext(), 2)) {
+                    top = cy - Ui.dp(getContext(), 1);
+                    bottom = cy + Ui.dp(getContext(), 1);
                 }
+                rect.set(cx - barHalf, top, cx + barHalf, bottom);
                 fill.setColor(color);
-                canvas.drawRoundRect(rect, radius, radius, fill);
-            }
-
-            marker.setColor(Ui.alpha(Ui.TEXT, 0xD8));
-            float markerHalf = Math.max(0.75f, Ui.dp(getContext(), 1) * 0.5f);
-            rect.set(meanX - markerHalf, 0f, meanX + markerHalf, getHeight());
-            canvas.drawRoundRect(rect, markerHalf, markerHalf, marker);
-
-            if (hasValue) {
-                fill.setColor(color);
-                canvas.drawCircle(getWidth() * fraction, centerY,
-                        Math.max(Ui.dp(getContext(), 2), getHeight() * 0.28f), fill);
+                canvas.drawRect(rect, fill);
             }
         }
     }

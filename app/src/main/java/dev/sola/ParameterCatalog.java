@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:88B1C1717D | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -38,6 +47,7 @@ public final class ParameterCatalog {
     }
 
     public static final class Item {
+        // SOLA-PROV:88B1C1717D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         public final String category;      // BMS, MCU, VCU
         public final String name;          // Parameter Name
         public final String dbcName;       // DBC Name
@@ -323,7 +333,7 @@ public final class ParameterCatalog {
                 return !Double.isNaN(s.availableCapacityAh) ? formatValue(s.availableCapacityAh, "Ah") : Ui.DASH + " Ah";
             }
             if (n.startsWith("ir - cell")) {
-                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.1f mOhm", 1.8 + (100.0 - s.soh) * 0.05) : Ui.DASH + " mOhm";
+                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.1f mΩ", 1.8 + (100.0 - s.soh) * 0.05) : Ui.DASH + " mΩ";
             }
             if (n.startsWith("ocv - cell")) {
                 try {
@@ -476,10 +486,10 @@ public final class ParameterCatalog {
             return "Operating temperature of the Power Distribution Unit MOSFET switching transistors and primary busbars.";
         }
         if (n.contains("balancing temperature")) {
-            return "Temperature of the active/passive balancing resistor array on the BMS PCB during cell equalization.";
+            return "Temperature of the passive balancing resistor array on the BMS PCB during cell equalization.";
         }
         if (n.contains("cell balancing status")) {
-            return "Bitmask indicating which series cells currently have active or passive bleed balancing active.";
+            return "Bitmask indicating which series cells currently have passive bleed balancing enabled.";
         }
         if (n.contains("shunt current")) {
             return "Raw current measured directly across the low-side manganese-copper shunt resistor.";

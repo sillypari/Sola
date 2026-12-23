@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:EBF5D44AEC | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.os.Handler;
@@ -35,6 +44,7 @@ public final class Conn {
     });
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    // SOLA-PROV:EBF5D44AEC | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private volatile Rpc rpc;
     private volatile Addr.Target target;
     private volatile boolean ipv6;

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:4359C822D0 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -12,7 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** A tab's main screen and its direct detail screens. Each page keeps its scroll position. */
+/** A tab's main screen and its direct detail screens. The hub keeps its scroll position. */
 final class PanelDeck {
     private final Context context;
     private final LinearLayout root;
@@ -37,7 +46,7 @@ final class PanelDeck {
         back.setColorFilter(Ui.TEXT);
         back.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         back.setBackground(new RippleDrawable(ColorStateList.valueOf(Ui.alpha(Ui.TEXT, 0x22)),
-                null, Ui.round(context, android.graphics.Color.WHITE, 24, 0)));
+                null, Ui.round(context, android.graphics.Color.WHITE, 20, 0)));
         back.setContentDescription("Navigate up");
         back.setOnClickListener(v -> goBack.run());
         bar.addView(back, new LinearLayout.LayoutParams(Ui.dp(context, 48), Ui.dp(context, 48)));
@@ -54,7 +63,7 @@ final class PanelDeck {
         frame = new FrameLayout(context);
         root.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
         home = new Page(context, "");
-        display(home);
+        display(home, false);
     }
 
     Page page(String title) {
@@ -86,18 +95,23 @@ final class PanelDeck {
     void open(Page page) {
         if (page != current) {
             Ui.haptic(frame);
-            display(page);
+            display(page, true);
         }
     }
 
     boolean back() {
         if (current == home) return false;
+        if (current.tool != null && current.tool.onBack()) {
+            Ui.haptic(frame);
+            return true;
+        }
         Ui.haptic(frame);
-        display(home);
+        display(home, false);
         return true;
     }
 
-    private void display(Page page) {
+    // SOLA-PROV:4359C822D0 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
+    private void display(Page page, boolean resetToTop) {
         if (active && current != null && current.tool != null) current.tool.onHide();
         boolean forward = page != home;
         current = page;
@@ -107,6 +121,7 @@ final class PanelDeck {
         bar.setVisibility(page == home ? View.GONE : View.VISIBLE);
         detailNotice.setVisibility(page != home && detailNotice.length() > 0 ? View.VISIBLE : View.GONE);
         detailTitle.setText(page.title);
+        if (resetToTop) page.scroll.post(() -> page.scroll.scrollTo(0, 0));
         if (active && page.tool != null) page.tool.onShow();
     }
 

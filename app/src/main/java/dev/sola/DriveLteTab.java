@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:09E3CD2612 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Activity;
@@ -41,6 +50,7 @@ public final class DriveLteTab implements Tab {
     private final TextView tvSummary;
     private final ProgressBar busyBar;
 
+    // SOLA-PROV:09E3CD2612 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private final Button btnScanPrimary;
     private final Button btnApplyFix;
     private final LinearLayout secondaryRow;
@@ -48,7 +58,7 @@ public final class DriveLteTab implements Tab {
     private final Button btnRestoreDefault;
 
     private final LinearLayout logBody;
-    private final TextView tvLogToggle;
+    private final android.widget.ImageView tvLogToggle;
     private final TextView console;
 
     private volatile boolean busy;
@@ -91,28 +101,26 @@ public final class DriveLteTab implements Tab {
         statusCard.addView(desc);
 
         LinearLayout strip = Ui.row(activity);
-        LinearLayout cardJson = Ui.subCard(activity, "Config file", Ui.DASH, Ui.TEXT);
+        LinearLayout cardJson = Ui.subCard(activity, "Config File", Ui.DASH, Ui.TEXT);
         tvJsonVal = (TextView) cardJson.getChildAt(1);
-        LinearLayout cardPref = Ui.subCard(activity, "Active setting", Ui.DASH, Ui.TEXT);
+        LinearLayout cardPref = Ui.subCard(activity, "Active Setting", Ui.DASH, Ui.TEXT);
         tvPrefVal = (TextView) cardPref.getChildAt(1);
         strip.addView(cardJson);
         strip.addView(hGap(8));
         strip.addView(cardPref);
         statusCard.addView(strip);
 
-        statusCard.addView(Ui.space(activity, 10));
+        statusCard.addView(Ui.space(activity, 12));
 
         tvSummary = Ui.text(activity, "Tap Scan scooter to check status.", 12f, Ui.MUTED);
         tvSummary.setLineSpacing(0, 1.25f);
-        tvSummary.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 10, 0));
+        tvSummary.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
         tvSummary.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
         statusCard.addView(tvSummary, new LinearLayout.LayoutParams(-1, -2));
 
-        busyBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-        busyBar.setIndeterminate(true);
-        busyBar.setIndeterminateTintList(ColorStateList.valueOf(Ui.PRIMARY));
+        busyBar = Ui.progressBar(activity);
         busyBar.setVisibility(View.GONE);
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 3));
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 6));
         bp.topMargin = Ui.dp(activity, 10);
         statusCard.addView(busyBar, bp);
 
@@ -123,12 +131,12 @@ public final class DriveLteTab implements Tab {
         LinearLayout actionCard = Ui.card(activity);
         actionCard.addView(Ui.cardHeader(activity, R.drawable.ic_lte_actions, "Actions"));
 
-        btnScanPrimary = Ui.accent(activity, "Scan scooter", v -> scan());
+        btnScanPrimary = Ui.accent(activity, "Scan Scooter", v -> scan());
         btnScanPrimary.setMinHeight(Ui.dp(activity, 44));
         btnScanPrimary.setMinimumHeight(Ui.dp(activity, 44));
         actionCard.addView(btnScanPrimary, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        btnApplyFix = Ui.accent(activity, "Apply fix",
+        btnApplyFix = Ui.accent(activity, "Apply Fix",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FEATURE_OFF));
         btnApplyFix.setMinHeight(Ui.dp(activity, 44));
         btnApplyFix.setMinimumHeight(Ui.dp(activity, 44));
@@ -138,10 +146,10 @@ public final class DriveLteTab implements Tab {
         secondaryRow = Ui.row(activity);
         LinearLayout.LayoutParams srp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
         srp.topMargin = Ui.dp(activity, 8);
-        btnRescan = Ui.button(activity, "Scan again", v -> scan());
+        btnRescan = Ui.button(activity, "Scan Again", v -> scan());
         btnRescan.setMinHeight(Ui.dp(activity, 44));
         btnRescan.setMinimumHeight(Ui.dp(activity, 44));
-        btnRestoreDefault = Ui.button(activity, "Restore default",
+        btnRestoreDefault = Ui.button(activity, "Restore Default",
                 v -> checkThenConfirm(DriveLteConfig.VALUE_FALSE));
         btnRestoreDefault.setMinHeight(Ui.dp(activity, 44));
         btnRestoreDefault.setMinimumHeight(Ui.dp(activity, 44));
@@ -156,32 +164,49 @@ public final class DriveLteTab implements Tab {
 
         // 3. Collapsible Technical Log Card
         LinearLayout logCard = Ui.card(activity);
-        tvLogToggle = Ui.pin(activity, "Show", Ui.MUTED);
-        LinearLayout logHeader = Ui.cardHeader(activity, R.drawable.ic_terminal, "Technical log", tvLogToggle);
+        tvLogToggle = new android.widget.ImageView(activity);
+        tvLogToggle.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        tvLogToggle.setColorFilter(Ui.MUTED);
+        tvLogToggle.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
+        LinearLayout logHeader = Ui.cardHeader(activity, R.drawable.ic_terminal, "Technical Log", tvLogToggle);
         logHeader.setOnClickListener(v -> toggleLog());
         logCard.addView(logHeader);
 
         logBody = Ui.column(activity);
         logBody.setVisibility(View.GONE);
 
-        console = Ui.text(activity, "No scan run yet.", 11.5f, Ui.DIM);
-        console.setTypeface(Typeface.MONOSPACE);
-        console.setLineSpacing(0, 1.25f);
-        console.setTextIsSelectable(true);
-        console.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
-        console.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10), Ui.dp(activity, 12), Ui.dp(activity, 10));
-        console.setMinLines(3);
-        logBody.addView(console);
+        console = Ui.terminalBox(activity, "No output yet.", 3);
+        android.widget.ScrollView logScroll = Ui.terminalViewport(activity, console, 280);
+        logBody.addView(logScroll, new LinearLayout.LayoutParams(-1, -2));
 
-        Button clearLog = Ui.button(activity, "Clear", v -> {
-            console.setText("No scan run yet.");
-            console.setTextColor(Ui.DIM);
-        });
+        LinearLayout logBtnRow = Ui.row(activity);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
         clp.topMargin = Ui.dp(activity, 8);
-        clearLog.setMinHeight(Ui.dp(activity, 40));
-        clearLog.setMinimumHeight(Ui.dp(activity, 40));
-        logBody.addView(clearLog, clp);
+        Button copyLog = Ui.button(activity, "Copy Log", v -> {
+            CharSequence txt = console.getText();
+            if (txt == null || txt.length() == 0 || "No output yet.".contentEquals(txt)) {
+                Toast.makeText(activity, "No log to copy", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                    activity.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("SOLA Drive-mode log", txt));
+                Toast.makeText(activity, "Log copied", Toast.LENGTH_SHORT).show();
+            }
+        });
+        copyLog.setMinHeight(Ui.dp(activity, 44));
+        copyLog.setMinimumHeight(Ui.dp(activity, 44));
+        Button clearLog = Ui.button(activity, "Clear", v -> {
+            console.setText("No output yet.");
+            console.setTextColor(Ui.DIM);
+        });
+        clearLog.setMinHeight(Ui.dp(activity, 44));
+        clearLog.setMinimumHeight(Ui.dp(activity, 44));
+        logBtnRow.addView(copyLog, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        logBtnRow.addView(hGap(8));
+        logBtnRow.addView(clearLog, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f));
+        logBody.addView(logBtnRow, clp);
 
         logCard.addView(logBody);
         body.addView(logCard);
@@ -215,7 +240,7 @@ public final class DriveLteTab implements Tab {
     private void toggleLog() {
         logExpanded = !logExpanded;
         logBody.setVisibility(logExpanded ? View.VISIBLE : View.GONE);
-        tvLogToggle.setText(logExpanded ? "HIDE" : "SHOW");
+        tvLogToggle.animate().rotation(logExpanded ? 180f : 0f).setDuration(160L).start();
     }
 
     private void scan() {
@@ -229,9 +254,9 @@ public final class DriveLteTab implements Tab {
         }
         setBusy(true);
         setPin("Scanning", Ui.MUTED);
-        tvSummary.setText("Checking your scooter...");
+        tvSummary.setText("Checking scooter…");
         tvSummary.setTextColor(Ui.MUTED);
-        appendLog("Scanning som_service_config.json and connectivityservice prefs...");
+        appendLog("Scanning som_service_config.json and connectivityservice prefs…");
         conn.run(rpc -> {
             if (rpc != expectedRpc) {
                 throw new IllegalStateException("Scooter connection changed.");
@@ -259,8 +284,8 @@ public final class DriveLteTab implements Tab {
             scannedRpc = expectedRpc;
             renderState(state);
             appendLog("Read [" + profileLabel(state) + "] " + state.configSource
-                    + " -> " + state.driveModeLteDisable
-                    + " | Pref -> " + state.sharedPrefLteFlag
+                    + " → " + state.driveModeLteDisable
+                    + " · Pref → " + state.sharedPrefLteFlag
                     + " | Band3=" + state.band3Action
                     + " JioGain=" + state.jioGain
                     + " CFUN0=" + state.activateCfunCloud);
@@ -278,9 +303,9 @@ public final class DriveLteTab implements Tab {
         }
         setBusy(true);
         setPin("Checking", Ui.MUTED);
-        tvSummary.setText("Running safety check...");
+        tvSummary.setText("Running safety check…");
         tvSummary.setTextColor(Ui.MUTED);
-        appendLog("Pre-flight guard check before setting " + targetValue + "...");
+        appendLog("Pre-flight guard check before setting " + targetValue + "…");
         conn.run(rpc -> {
             if (rpc != expectedRpc) {
                 throw new IllegalStateException("Scooter connection changed.");
@@ -336,22 +361,12 @@ public final class DriveLteTab implements Tab {
         msg.append("\nScooter · ").append(scooterTargetLabel())
                 .append("\n\nNothing has been changed yet.");
 
-        AlertDialog dialog = Ui.dialog(activity)
-                .setTitle("Safety warning")
-                .setMessage(msg.toString())
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Override & Apply",
-                        (d, w) -> executeApply(targetValue, state.profile, expectedRpc))
-                .create();
         if (!isUiAlive()) {
             return;
         }
-        dialog.show();
-        Button overrideBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-        if (overrideBtn != null) {
-            overrideBtn.setTextColor(Ui.ERROR);
-            overrideBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        }
+        Ui.confirmDialog(activity, "Safety Warning", msg.toString(),
+                "Cancel", "Override & Apply", true,
+                () -> executeApply(targetValue, state.profile, expectedRpc));
     }
 
     private void showConfirmDialog(
@@ -376,17 +391,9 @@ public final class DriveLteTab implements Tab {
                 : "A backup will be saved first.";
         String msg = detail + "\n\n" + backupNote + "\nScooter · " + scooterTargetLabel();
 
-        AlertDialog dialog = Ui.dialog(activity)
-                .setTitle(actionTitle)
-                .setMessage(msg)
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton(!applyingFix ? "Restore" : (preventive ? "Force On" : "Apply fix"),
-                        (d, w) -> executeApply(targetValue, state.profile, expectedRpc))
-                .create();
-        if (!isUiAlive()) {
-            return;
-        }
-        dialog.show();
+        Ui.confirmDialog(activity, actionTitle, msg,
+                "Cancel", !applyingFix ? "Restore" : (preventive ? "Force on" : "Apply fix"),
+                false, () -> executeApply(targetValue, state.profile, expectedRpc));
     }
 
     private void executeApply(
@@ -404,10 +411,10 @@ public final class DriveLteTab implements Tab {
         setBusy(true);
         setPin("Applying", Ui.MUTED);
         tvSummary.setText(DriveLteConfig.VALUE_FEATURE_OFF.equals(targetValue)
-                ? "Applying fix and verifying..."
-                : "Restoring default and verifying...");
+                ? "Applying fix and verifying…"
+                : "Restoring default and verifying…");
         tvSummary.setTextColor(Ui.MUTED);
-        appendLog("Applying " + targetValue + " (" + profile.dataPath + ") and verifying read-back...");
+        appendLog("Applying " + targetValue + " (" + profile.dataPath + ") and verifying read-back…");
         conn.run(rpc -> {
             if (rpc != expectedRpc) {
                 throw new IllegalStateException("Scooter connection changed.");
@@ -492,7 +499,7 @@ public final class DriveLteTab implements Tab {
                 }
                 updateControls();
             }
-            appendLog("VERIFIED: " + res.dataConfigPath + " -> \"" + res.jsonValue
+            appendLog("VERIFIED: " + res.dataConfigPath + " → \"" + res.jsonValue
                     + "\" | Broadcast: " + res.broadcastOutput);
             if (outcome.refreshError != null && !outcome.refreshError.trim().isEmpty()) {
                 appendLog("NOTE: Post-apply refresh failed (" + outcome.refreshError + ").");
@@ -639,17 +646,15 @@ public final class DriveLteTab implements Tab {
         boolean showSecondary = hasScanned && connected;
 
         btnScanPrimary.setVisibility(showSecondary ? View.GONE : View.VISIBLE);
-        btnScanPrimary.setEnabled(!busy && connected);
-        btnScanPrimary.setAlpha(!busy && connected ? 1f : 0.4f);
+        Ui.setButtonEnabled(btnScanPrimary, !busy && connected);
 
         btnApplyFix.setVisibility(showApply ? View.VISIBLE : View.GONE);
-        btnApplyFix.setEnabled(!busy && showApply);
-        btnApplyFix.setAlpha(!busy && showApply ? 1f : 0.4f);
+        Ui.setButtonEnabled(btnApplyFix, !busy && showApply);
         if (alreadyDefault) {
-            btnApplyFix.setBackground(Ui.round(activity, Ui.SURFACE_MID, 10, 0));
+            btnApplyFix.setBackground(Ui.rippleRound(activity, Ui.SURFACE_MID, 10, Ui.alpha(Ui.TEXT, 0x14)));
             btnApplyFix.setTextColor(Ui.TEXT);
         } else {
-            btnApplyFix.setBackground(Ui.round(activity, Ui.PRIMARY, 10, 0));
+            btnApplyFix.setBackground(Ui.rippleRound(activity, Ui.PRIMARY, 10, Ui.alpha(Ui.ACCENT_TEXT, 0x26)));
             btnApplyFix.setTextColor(Ui.ACCENT_TEXT);
         }
 
@@ -659,13 +664,11 @@ public final class DriveLteTab implements Tab {
             secondaryRow.setLayoutParams(srp);
         }
         secondaryRow.setVisibility(showSecondary ? View.VISIBLE : View.GONE);
-        btnRescan.setEnabled(!busy && connected);
-        btnRescan.setAlpha(!busy && connected ? 1f : 0.4f);
+        Ui.setButtonEnabled(btnRescan, !busy && connected);
 
         boolean restoreEnabled = !busy && connected && actionsPermitted && !alreadyDefault;
         btnRestoreDefault.setVisibility(actionsPermitted ? View.VISIBLE : View.GONE);
-        btnRestoreDefault.setEnabled(restoreEnabled);
-        btnRestoreDefault.setAlpha(restoreEnabled ? 1f : 0.4f);
+        Ui.setButtonEnabled(btnRestoreDefault, restoreEnabled);
     }
 
     private String scooterTargetLabel() {
@@ -690,15 +693,20 @@ public final class DriveLteTab implements Tab {
         }
         String entry = "[" + tsFmt.format(new Date()) + "] " + msg.trim();
         String prev = console.getText().toString();
-        if (prev.startsWith("No scan run yet.")) {
-            console.setText(entry);
+        String combined;
+        if (prev.startsWith("No output yet.")) {
+            combined = entry;
         } else {
-            String combined = prev + "\n" + entry;
+            combined = prev + "\n" + entry;
             if (combined.length() > 6000) {
                 combined = combined.substring(combined.length() - 6000);
             }
-            console.setText(combined);
         }
+        console.setText(Ui.formatLogText(combined));
         console.setTextColor(Ui.TEXT);
+        if (console.getParent() != null && console.getParent().getParent() instanceof android.widget.ScrollView) {
+            android.widget.ScrollView sv = (android.widget.ScrollView) console.getParent().getParent();
+            sv.post(() -> sv.fullScroll(View.FOCUS_DOWN));
+        }
     }
 }

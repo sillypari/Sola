@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:56E4645266 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.animation.ValueAnimator;
@@ -41,6 +50,7 @@ import dev.sola.core.VinDecoder;
 /** SOLA's shared navigation and scooter session. */
 public final class MainActivity extends Activity implements Bus.Listener {
     private static final String PREFS = "sola";
+    // SOLA-PROV:56E4645266 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static final String KEY_ADDRESS = "address";
     private static final int WIFI_LOOKUP_PERMISSION = 41;
     private static final int OVERVIEW = 0;
@@ -84,7 +94,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
     private FrameLayout contentFrame;
     private TextView liveBadge;
     private Button btnConnect;
-    private ImageView brandLogo;
+    private BrandWordmarkView brandLogo;
     private View brandContainer;
     private boolean brandWasConnected;
     private Drawable connectPlug;
@@ -161,22 +171,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
             ui.postDelayed(connectionPanel::startAutomaticConnection, 350);
         }
 
-        // Background updates & diagnostic sync
-        UpdateManager.checkAuto(this, new UpdateManager.CheckCallback() {
-            @Override
-            public void onUpdateAvailable(UpdateManager.ReleaseInfo info) {
-                UpdateManager.promptUpdate(MainActivity.this, info);
-            }
-
-            @Override
-            public void onAlreadyLatest(String currentVersion) {
-            }
-
-            @Override
-            public void onError(String message) {
-            }
-        });
-
+        // Background update check runs in onResume() (always invoked after onCreate()).
         DiagnosticSync.dispatchAuto(this, null, null);
     }
 
@@ -184,6 +179,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
     protected void onResume() {
         super.onResume();
         bus.enterForeground();
+        if (brandLogo != null) brandLogo.resume();
         refreshConnection(bus.snapshot());
         UpdateManager.resumePendingInstall(this);
 
@@ -208,6 +204,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
     @Override
     protected void onPause() {
         if (searchingRing != null) searchingRing.stop();
+        if (brandLogo != null) brandLogo.stop();
         bus.leaveForeground();
         super.onPause();
     }
@@ -230,6 +227,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
     @Override
     protected void onDestroy() {
         if (searchingRing != null) searchingRing.stop();
+        if (brandLogo != null) brandLogo.stop();
         cancelConnect();
         if (connectionPanel != null) connectionPanel.close();
         if (currentTab >= 0) tabs[currentTab].onHide();
@@ -261,23 +259,28 @@ public final class MainActivity extends Activity implements Bus.Listener {
     private void refreshConnection(Live.Snapshot data) {
         if (btnConnect == null || liveBadge == null) return;
         boolean connected = conn.ready();
-        boolean connectionChanged = connected != brandWasConnected;
-        if (brandContainer != null && connectionChanged) {
-            brandContainer.setBackground(Ui.round(this,
-                    connected ? Ui.SURFACE_MID : Ui.SURFACE, 12, 0));
-        }
         if (brandLogo != null && connected && !brandWasConnected) Ui.confirm(brandLogo);
         brandWasConnected = connected;
         boolean live = connected && data != null && data.frames > 0
                 && !data.vehicleStale(System.currentTimeMillis(), 6000);
-        boolean hasRate = connected && data != null && data.pps > 0;
+        boolean hasRate = connected;
         liveBadge.setVisibility(hasRate ? View.VISIBLE : View.GONE);
         if (hasRate) {
-            Ui.set(liveBadge, data.pps + " frames/s");
+            int rate = data == null ? 0 : Math.max(0, data.pps);
+            Ui.set(liveBadge, rate + " frames/s");
             liveBadge.setTextColor(live ? Ui.POSITIVE : Ui.MUTED);
         }
         boolean searching = connectionPanel != null && connectionPanel.isSearching();
         boolean busy = connecting || searching;
+        boolean recording = bus != null && bus.recorder().isRecording();
+        if (brandLogo != null) {
+            BrandWordmarkView.State brandState = recording ? BrandWordmarkView.State.RECORDING
+                    : live ? BrandWordmarkView.State.LIVE
+                    : connected ? BrandWordmarkView.State.STALE
+                    : busy ? BrandWordmarkView.State.SEARCHING
+                    : BrandWordmarkView.State.IDLE;
+            brandLogo.setState(brandState);
+        }
         String label = searching ? "Searching" : connecting ? "Connecting" : connected ? "Connected" : "Connect";
         int btnColor = live ? Ui.POSITIVE : connected || busy ? Ui.TEXT : Ui.ACCENT_TEXT;
         btnConnect.setTextColor(btnColor);
@@ -313,21 +316,18 @@ public final class MainActivity extends Activity implements Bus.Listener {
         topBar.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         topBar.setBackgroundColor(Ui.BG);
 
-        // Left: Clean Brand Logo & Wordmark
+        // Left: Clean Brand Wordmark (transparent background, accented animated 'S' indicator)
         LinearLayout brandCol = Ui.row(this);
         brandContainer = brandCol;
         brandCol.setGravity(Gravity.CENTER_VERTICAL);
-        brandCol.setPadding(Ui.dp(this, 8), Ui.dp(this, 5), Ui.dp(this, 8), Ui.dp(this, 5));
-        brandCol.setBackground(Ui.round(this, Ui.SURFACE, 12, 0));
-        brandCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        brandCol.setPadding(0, 0, 0, 0);
+        brandCol.setBackground(null);
+        brandCol.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 34)));
 
-        brandLogo = new ImageView(this);
-        brandLogo.setImageResource(Ui.isDarkTheme() ? R.drawable.ic_sola_brand : R.drawable.ic_sola_brand_light);
-        brandLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        brandLogo.setAdjustViewBounds(true);
+        brandLogo = new BrandWordmarkView(this, "SOLA", 36f);
         brandLogo.setContentDescription("SOLA");
         LinearLayout.LayoutParams brandLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 24));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
         brandCol.addView(brandLogo, brandLp);
 
         topBar.addView(brandCol);
@@ -343,7 +343,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
 
         liveBadge = Ui.text(this, "OFFLINE", 10, Ui.DIM);
         liveBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        liveBadge.setLetterSpacing(0.06f);
+        liveBadge.setLetterSpacing(0f);
         liveBadge.setIncludeFontPadding(false);
         liveBadge.setGravity(Gravity.CENTER);
         liveBadge.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
@@ -354,9 +354,9 @@ public final class MainActivity extends Activity implements Bus.Listener {
         btnConnect = new Button(this);
         btnConnect.setText("Connect");
         btnConnect.setAllCaps(false);
-        btnConnect.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10);
+        btnConnect.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
         btnConnect.setTypeface(Typeface.DEFAULT_BOLD);
-        btnConnect.setLetterSpacing(0.06f);
+        btnConnect.setLetterSpacing(0f);
         btnConnect.setTextColor(Ui.ACCENT_TEXT);
         connectPlug = getDrawable(R.drawable.ic_connect_plug).mutate();
         int plugSize = Ui.dp(this, 14);
@@ -468,7 +468,7 @@ public final class MainActivity extends Activity implements Bus.Listener {
             navItemContainers[i].setSelected(i == index);
             if (i == index) {
                 // Active: Electric Cyan pill with dark navy/teal icon (Image 2) & Electric Cyan label
-                navPillContainers[i].setBackground(Ui.round(this, Ui.PRIMARY, 16, 0));
+                navPillContainers[i].setBackground(Ui.round(this, Ui.PRIMARY, 20, 0));
                 navIcons[i].setColorFilter(Ui.ACCENT_TEXT);
                 navLabels[i].setTextColor(Ui.PRIMARY);
                 if (i != previousTab) Ui.confirm(navPillContainers[i]);
@@ -685,6 +685,9 @@ public final class MainActivity extends Activity implements Bus.Listener {
         if (requestCode == ScreenshotTab.SAVE_REQUEST) {
             ((DeveloperTab) tabs[DEVELOPER]).screenshotSaved(resultCode == RESULT_OK,
                     data == null ? null : data.getData());
+        } else if (requestCode == TestingTab.SAVE_BMS_BACKUP_REQUEST) {
+            ((TestingTab) tabs[TESTING]).bmsBackupSaveResult(resultCode == RESULT_OK,
+                    data == null ? null : data.getData());
         } else if (requestCode == LogTab.IMPORT_REQUEST) {
             ((DeveloperTab) tabs[DEVELOPER]).canImportResult(resultCode == RESULT_OK,
                     data == null ? null : data.getData());
@@ -796,5 +799,206 @@ public final class MainActivity extends Activity implements Bus.Listener {
         }
 
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    /**
+     * Renders the SOLA display wordmark using tight glyph ink bounds so display-font side bearings
+     * are never clipped. The leading 'S' acts as
+     * an accented status indicator with smooth color transitions and subtle state animations.
+     */
+    private static final class BrandWordmarkView extends View {
+        enum State { IDLE, SEARCHING, LIVE, STALE, RECORDING }
+
+        private final String lead;
+        private final String full;
+        private final Paint leadPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint restPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Rect leadBounds = new Rect();
+        private final Rect wordBounds = new Rect();
+        private final float wordAdvance;
+        private final float opticalHeight;
+        private final ValueAnimator pulse = ValueAnimator.ofFloat(0f, 1f);
+        private final ValueAnimator colorAnim = ValueAnimator.ofFloat(0f, 1f);
+        private final android.animation.ArgbEvaluator argb = new android.animation.ArgbEvaluator();
+        private final Matrix sheenMatrix = new Matrix();
+
+        private State state = State.IDLE;
+        private int currentLeadColor = Ui.PRIMARY;
+        private int fromLeadColor = Ui.PRIMARY;
+        private int targetLeadColor = Ui.PRIMARY;
+        private android.graphics.LinearGradient sheenGradient;
+        private int lastShaderColor;
+        private float lastSpan;
+
+        BrandWordmarkView(android.content.Context ctx, String text, float sizeDp) {
+            super(ctx);
+            this.full = text;
+            this.lead = text.substring(0, 1);
+
+            Typeface tf;
+            try {
+                tf = ctx.getResources().getFont(R.font.bring_the_long_shot);
+            } catch (Throwable ignored) {
+                tf = Typeface.DEFAULT_BOLD;
+            }
+            float px = sizeDp * ctx.getResources().getDisplayMetrics().density;
+            leadPaint.setTypeface(tf);
+            leadPaint.setTextSize(px);
+            leadPaint.setTextScaleX(1.10f);
+            restPaint.setTypeface(tf);
+            restPaint.setTextSize(px);
+            restPaint.setTextScaleX(1.10f);
+
+            leadPaint.getTextBounds(lead, 0, lead.length(), leadBounds);
+            restPaint.getTextBounds(full, 0, full.length(), wordBounds);
+            wordAdvance = restPaint.measureText(full);
+            opticalHeight = Math.max(1f, wordBounds.height());
+
+            pulse.setRepeatCount(ValueAnimator.INFINITE);
+            pulse.setInterpolator(new LinearInterpolator());
+            pulse.addUpdateListener(a -> invalidate());
+
+            colorAnim.setDuration(260L);
+            colorAnim.addUpdateListener(a -> {
+                currentLeadColor = (int) argb.evaluate((float) a.getAnimatedValue(), fromLeadColor, targetLeadColor);
+                invalidate();
+            });
+            applyStateVisuals(false);
+        }
+
+        void setState(State next) {
+            if (next == null || next == state) return;
+            state = next;
+            applyStateVisuals(true);
+        }
+
+        void resume() {
+            if (isAttachedToWindow() && !pulse.isRunning()) startAnimatorForState();
+        }
+
+        void stop() {
+            if (pulse.isRunning()) pulse.cancel();
+            if (colorAnim.isRunning()) colorAnim.cancel();
+            leadPaint.setShader(null);
+        }
+
+        private int colorFor(State s) {
+            switch (s) {
+                case LIVE: return Ui.POSITIVE;
+                case STALE: return Ui.WARNING;
+                case RECORDING: return Ui.ERROR;
+                case SEARCHING:
+                case IDLE:
+                default: return Ui.PRIMARY;
+            }
+        }
+
+        private void applyStateVisuals(boolean animateColor) {
+            int nextColor = colorFor(state);
+            if (colorAnim.isRunning()) colorAnim.cancel();
+            if (animateColor && nextColor != currentLeadColor && ValueAnimator.areAnimatorsEnabled()) {
+                fromLeadColor = currentLeadColor;
+                targetLeadColor = nextColor;
+                colorAnim.start();
+            } else {
+                currentLeadColor = nextColor;
+                targetLeadColor = nextColor;
+            }
+
+            pulse.cancel();
+            leadPaint.setShader(null);
+            sheenGradient = null;
+
+            if (ValueAnimator.areAnimatorsEnabled() && isAttachedToWindow()) {
+                startAnimatorForState();
+            }
+            invalidate();
+        }
+
+        private void startAnimatorForState() {
+            if (!ValueAnimator.areAnimatorsEnabled()) return;
+            if (state == State.SEARCHING) {
+                pulse.setDuration(1400L);
+                pulse.setRepeatMode(ValueAnimator.RESTART);
+                pulse.start();
+            } else if (state == State.STALE) {
+                pulse.setDuration(1800L);
+                pulse.setRepeatMode(ValueAnimator.REVERSE);
+                pulse.start();
+            } else if (state == State.RECORDING) {
+                pulse.setDuration(900L);
+                pulse.setRepeatMode(ValueAnimator.REVERSE);
+                pulse.start();
+            }
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (!pulse.isRunning()) startAnimatorForState();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stop();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = (int) Math.ceil(wordAdvance) + 12 + getPaddingLeft() + getPaddingRight();
+            int h = (int) Math.ceil(opticalHeight) + 6 + getPaddingTop() + getPaddingBottom();
+            setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float wordLeft = (getWidth() - wordAdvance) * 0.5f;
+            float baseline = (getHeight() - opticalHeight) * 0.5f - wordBounds.top;
+            restPaint.setColor(Ui.TEXT);
+            restPaint.setAlpha(255);
+            restPaint.setShader(null);
+
+            float phase = pulse.isRunning() ? (float) pulse.getAnimatedValue() : 0f;
+            if (state == State.SEARCHING && pulse.isRunning()) {
+                float sLeft = leadBounds.left;
+                float sRight = leadBounds.right;
+                float span = Math.max(1f, sRight - sLeft);
+                float sweepW = span * 0.75f;
+                float center = (sLeft - sweepW) + (span + sweepW * 2f) * phase;
+                int base = currentLeadColor;
+                int sheen = Ui.isDarkTheme() ? 0xFFFFFFFF : 0xFF7DD3FC;
+                if (sheenGradient == null || lastShaderColor != base || lastSpan != span) {
+                    lastShaderColor = base;
+                    lastSpan = span;
+                    sheenGradient = new android.graphics.LinearGradient(
+                            -sweepW * 0.5f, 0f,
+                            sweepW * 0.5f, 0f,
+                            new int[]{base, sheen, base},
+                            new float[]{0f, 0.5f, 1f},
+                            android.graphics.Shader.TileMode.CLAMP);
+                }
+                sheenMatrix.setTranslate(center, 0f);
+                sheenGradient.setLocalMatrix(sheenMatrix);
+                leadPaint.setShader(sheenGradient);
+                leadPaint.setAlpha(255);
+            } else {
+                leadPaint.setShader(null);
+                leadPaint.setColor(currentLeadColor);
+                if ((state == State.STALE || state == State.RECORDING) && pulse.isRunning()) {
+                    float smooth = 0.5f - 0.5f * (float) Math.cos(phase * Math.PI);
+                    int minAlpha = state == State.RECORDING ? 115 : 145;
+                    leadPaint.setAlpha(Math.round(minAlpha + (255 - minAlpha) * smooth));
+                } else {
+                    leadPaint.setAlpha(255);
+                }
+            }
+
+            // Draw the word as one native-proportion run so the typeface's spacing and baseline
+            // remain intact. Repainting the leading glyph provides the live-state accent without
+            // stretching individual letters to an artificial common height.
+            canvas.drawText(full, wordLeft, baseline, restPaint);
+            canvas.drawText(lead, wordLeft, baseline, leadPaint);
+        }
     }
 }

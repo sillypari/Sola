@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:F3C69957F2 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -16,12 +25,13 @@ import dev.sola.core.Live;
 final class HandlebarCard {
     private final Context context;
     final LinearLayout view;
+    // SOLA-PROV:F3C69957F2 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private final List<Key> keys = new ArrayList<>();
 
     HandlebarCard(Context context) {
         this.context = context;
         view = Ui.card(context);
-        view.addView(Ui.cardHeader(context, R.drawable.ic_handlebar_switch, "Handlebar inputs"));
+        view.addView(Ui.cardHeader(context, R.drawable.ic_handlebar_switch, "Handlebar Inputs"));
 
         LinearLayout groups = Ui.row(context);
         boolean narrow = context.getResources().getConfiguration().screenWidthDp < 350
@@ -29,21 +39,21 @@ final class HandlebarCard {
         if (narrow) groups.setOrientation(LinearLayout.VERTICAL);
         LinearLayout left = pod(groups, narrow);
         pair(left, key("Lights", R.drawable.ic_ola_high_beam, "High_Low_beam_short_press", "High_Low_beam_long_press_DRL"),
-                key("Cruise / reverse", R.drawable.ic_ola_cruise, "Cruise_Mode_Short_Press", "Cruise_Mode_Long_Press", "Cruise_mode"));
-        pair(left, key("Left indicator", R.drawable.ic_handlebar_turn_left, "Left_Indicator", "Long_press_of_Left_Indicator"),
-                key("Right indicator", R.drawable.ic_handlebar_turn_right, "Right_Indicator", "Long_press_of_Right_Indicator"));
+                key("Cruise / Reverse", R.drawable.ic_ola_cruise, "Cruise_Mode_Short_Press", "Cruise_Mode_Long_Press", "Cruise_mode"));
+        pair(left, key("Left Indicator", R.drawable.ic_handlebar_turn_left, "Left_Indicator", "Long_press_of_Left_Indicator"),
+                key("Right Indicator", R.drawable.ic_handlebar_turn_right, "Right_Indicator", "Long_press_of_Right_Indicator"));
         left.addView(key("Horn", R.drawable.ic_ola_horn, "Horn").view);
 
         if (narrow) groups.addView(Ui.space(context, 12));
         else groups.addView(new android.view.View(context), new LinearLayout.LayoutParams(Ui.dp(context, 8), 1));
         LinearLayout right = pod(groups, narrow);
-        pair(right, key("Ride mode", R.drawable.ic_ola_mode, "Drive_Mode"),
+        pair(right, key("Ride Mode", R.drawable.ic_ola_mode, "Drive_Mode"),
                 key("Power", R.drawable.ic_ola_power, "SSB_Button_Status"));
-        pair(right, key("Volume down / reject", R.drawable.ic_reject, "Reject_Cancel_short_press",
+        pair(right, key("Volume Down / Reject", R.drawable.ic_reject, "Reject_Cancel_short_press",
                         "Reject_Cancel_long_press_Vol_down", "Reject_Cancel_double_press"),
-                key("Volume up / accept", R.drawable.ic_accept, "Accept_Conf_short_press",
+                key("Volume Up / Accept", R.drawable.ic_accept, "Accept_Conf_short_press",
                         "Accept_Conf_long_press_Vol_Up", "Accept_Conf_double_press"));
-        right.addView(key("Play / pause", R.drawable.ic_media_play_pause, "Play_Pause_short_press",
+        right.addView(key("Play / Pause", R.drawable.ic_media_play_pause, "Play_Pause_short_press",
                 "Play_Pause_long_press_Voice_Assist", "Play_pause_double_press").view);
         view.addView(groups);
     }
@@ -63,7 +73,7 @@ final class HandlebarCard {
         row.addView(new android.view.View(context), new LinearLayout.LayoutParams(Ui.dp(context, 4), 1));
         row.addView(right.view, new LinearLayout.LayoutParams(0, -2, 1));
         pod.addView(row);
-        pod.addView(Ui.space(context, 4));
+        pod.addView(Ui.space(context, 12));
     }
 
     private Key key(String name, int icon, String... signals) {
@@ -125,11 +135,11 @@ final class HandlebarCard {
         void render(boolean pressed) {
             if (lit != null && lit == pressed) return;
             lit = pressed;
-            int color = power ? android.graphics.Color.WHITE
+            int color = power ? (pressed ? android.graphics.Color.WHITE : Ui.ERROR)
                     : (pressed ? android.graphics.Color.WHITE : signals.length == 0 ? Ui.MUTED : Ui.TEXT);
-            int background = power ? (pressed ? 0xFFB91C1C : Ui.ERROR)
+            int background = power ? (pressed ? Ui.ERROR : Ui.alpha(Ui.ERROR, Ui.isDarkTheme() ? 0x2A : 0x1E))
                     : (pressed ? Ui.PRIMARY : Ui.SURFACE_HIGH);
-            view.setBackground(Ui.round(context, background, 9, 0));
+            view.setBackground(Ui.round(context, background, 10, 0));
             label.setTextColor(color);
             image.setColorFilter(color);
             if (extra != null) extra.setTextColor(color);

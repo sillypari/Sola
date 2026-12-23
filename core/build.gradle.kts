@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:A6FCED4B4E | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 plugins {
     `java-library`
 }
@@ -8,6 +17,7 @@ java {
 }
 
 dependencies {
+    // SOLA-PROV:A6FCED4B4E | Sola proprietary code; reuse requires written permission (see LICENSE).
     implementation("io.grpc:grpc-okhttp:1.68.1")
     implementation("io.grpc:grpc-stub:1.68.1")
     testImplementation("junit:junit:4.13.2")
