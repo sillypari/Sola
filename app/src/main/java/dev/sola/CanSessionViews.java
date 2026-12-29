@@ -1,5 +1,15 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:21B1C9113C | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
@@ -11,9 +21,14 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.animation.DecelerateInterpolator;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.TimeZone;
 
 import dev.sola.core.CanDumpAnalyzer;
 
@@ -23,6 +38,10 @@ final class CanSessionTimelineView extends View {
     static final int POWER = 1;
     static final int THERMAL = 2;
     static final int CELLS = 3;
+    static final int CHARGE = 4;
+    static final int CHARGE_TAPER = 5;
+    static final int CHARGE_THERMAL = 6;
+    static final int CHARGE_DIVERGENCE = 7;
 
     interface SelectionListener {
         void onSelected(int index);
@@ -38,20 +57,29 @@ final class CanSessionTimelineView extends View {
     private final DashPathEffect zeroDash = new DashPathEffect(new float[]{10f, 8f}, 0f);
     private final TimeViewport viewport = new TimeViewport();
     private final TimeChartTouchHandler touchHandler;
+    // SOLA-PROV:21B1C9113C | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private CanDumpAnalyzer.Session session;
+    private TimelineProjection projection = TimelineProjection.EMPTY;
+    private boolean hideStops;
     private int mode = RIDE;
     private int selectedIndex;
     private SelectionListener listener;
 
     CanSessionTimelineView(Context context) {
         super(context);
+        paint.setTypeface(Ui.uiRegular(context));
         setMinimumHeight(Ui.dp(context, 272));
         setFocusable(true);
-        setContentDescription("Recorded ride timeline");
+        setContentDescription("Recorded session timeline");
         touchHandler = new TimeChartTouchHandler(this, viewport, new TimeChartTouchHandler.Callback() {
             @Override public float plotLeft() { return CanSessionTimelineView.this.plotLeft(); }
             @Override public float plotRight() { return CanSessionTimelineView.this.plotRight(); }
             @Override public CanDumpAnalyzer.Session session() { return session; }
+            @Override public boolean allowZoom() { return !isSocMode(); }
+            @Override public int nearestIndexAtPixel(float x) {
+                if (isSocMode()) return nearestIndexForSocPixel(x, plotLeft(), plotRight());
+                return viewport.nearestIndexAtPixel(session, projection, hideStops, x, plotLeft(), plotRight());
+            }
             @Override public void onSelectIndex(int index) {
                 selectedIndex = index;
                 invalidate();
@@ -62,12 +90,31 @@ final class CanSessionTimelineView extends View {
 
     void setSession(CanDumpAnalyzer.Session session) {
         this.session = session;
+        this.projection = TimelineProjection.build(session);
         viewport.reset();
         selectedIndex = session == null || session.points.isEmpty() ? 0 : session.points.size() - 1;
         invalidate();
     }
 
+    TimelineProjection projection() {
+        return projection;
+    }
+
+    boolean isHideStops() {
+        return hideStops;
+    }
+
+    void setHideStops(boolean hideStops) {
+        if (this.hideStops == hideStops) return;
+        this.hideStops = hideStops;
+        viewport.reset();
+        invalidate();
+    }
+
     void setMode(int mode) {
+        if (isSocMode(this.mode) != isSocMode(mode)) {
+            viewport.reset();
+        }
         this.mode = mode;
         invalidate();
     }
@@ -79,23 +126,57 @@ final class CanSessionTimelineView extends View {
     void setSelectedIndex(int index) {
         if (session == null || session.points.isEmpty()) return;
         selectedIndex = Math.max(0, Math.min(index, session.points.size() - 1));
-        viewport.ensureVisible(session.points.get(selectedIndex).elapsedMs, session.durationMs());
+        long vMs = activeProjection().realToVirtual(session.points.get(selectedIndex).elapsedMs);
+        viewport.ensureVisible(vMs, activeDurationMs());
         invalidate();
     }
 
-    int selectByFraction(float fraction) {
+    int selectByElapsedMs(long elapsedMs) {
         if (session == null || session.points.isEmpty()) return 0;
-        selectedIndex = nearestIndex(fraction);
-        viewport.ensureVisible(session.points.get(selectedIndex).elapsedMs, session.durationMs());
+        selectedIndex = TimeViewport.nearestIndexForTime(session, elapsedMs);
+        long vMs = activeProjection().realToVirtual(session.points.get(selectedIndex).elapsedMs);
+        viewport.ensureVisible(vMs, activeDurationMs());
         invalidate();
         return selectedIndex;
     }
 
-    int progressForSelected(int maxProgress) {
+    int selectByFraction(float fraction) {
         if (session == null || session.points.isEmpty()) return 0;
-        long duration = Math.max(1L, session.durationMs());
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        if (hideStops && !isSocMode()) {
+            long targetVirtual = Math.round(clamped * Math.max(1L, projection.virtualDurationMs));
+            long realMs = projection.virtualToReal(targetVirtual);
+            selectedIndex = TimeViewport.nearestIndexForTime(session, realMs);
+        } else {
+            selectedIndex = nearestIndex(clamped);
+        }
+        long vMs = activeProjection().realToVirtual(session.points.get(selectedIndex).elapsedMs);
+        viewport.ensureVisible(vMs, activeDurationMs());
+        invalidate();
+        return selectedIndex;
+    }
+
+    float selectedFraction() {
+        if (session == null || session.points.isEmpty()) return 0f;
+        long duration = activeDurationMs();
         long elapsed = session.points.get(Math.max(0, Math.min(selectedIndex, session.points.size() - 1))).elapsedMs;
-        return Math.max(0, Math.min(maxProgress, Math.round((float) maxProgress * elapsed / duration)));
+        long mapped = activeProjection().realToVirtual(elapsed);
+        return Math.max(0f, Math.min(1f, mapped / (float) Math.max(1L, duration)));
+    }
+
+    int progressForSelected(int maxProgress) {
+        return Math.max(0, Math.min(maxProgress, Math.round(maxProgress * selectedFraction())));
+    }
+
+    private TimelineProjection activeProjection() {
+        return hideStops && !isSocMode() ? projection : TimelineProjection.EMPTY;
+    }
+
+    private long activeDurationMs() {
+        if (session == null) return 1L;
+        return hideStops && !isSocMode()
+                ? Math.max(1L, projection.virtualDurationMs)
+                : Math.max(1L, session.durationMs());
     }
 
     int plotLeftDp() {
@@ -111,7 +192,15 @@ final class CanSessionTimelineView extends View {
     }
 
     private boolean isDualMode() {
-        return mode != THERMAL;
+        return mode != THERMAL && mode != CHARGE_TAPER;
+    }
+
+    private boolean isSocMode() {
+        return isSocMode(mode);
+    }
+
+    private static boolean isSocMode(int chartMode) {
+        return chartMode == CHARGE_TAPER || chartMode == CHARGE_DIVERGENCE;
     }
 
     private float plotLeft() {
@@ -123,6 +212,7 @@ final class CanSessionTimelineView extends View {
     }
 
     @Override
+    // SOLA-PROV:21B1C9113C | Sola proprietary code; reuse requires written permission (see LICENSE).
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (session == null || session.points.size() < 2) {
@@ -141,14 +231,31 @@ final class CanSessionTimelineView extends View {
         drawGrid(canvas, left, top, right, bottom);
 
         CanDumpAnalyzer.Point selected = session.points.get(selectedIndex);
-        long duration = Math.max(1L, session.durationMs());
-        float markerX = viewport.elapsedToX(selected.elapsedMs, duration, left, right);
+        TimelineProjection proj = activeProjection();
+        long duration = activeDurationMs();
+        float markerX = viewport.elapsedToX(proj.realToVirtual(selected.elapsedMs), duration, left, right);
 
         switch (mode) {
+            case CHARGE:
+                drawDual(canvas, left, top, right, bottom, selected, markerX,
+                        p -> p.packV, Ui.PRIMARY, "Pack", "V", 2, false,
+                        p -> p.packA, Ui.POSITIVE, "Current", "A", 1, false);
+                break;
+            case CHARGE_TAPER:
+                drawChargeTaper(canvas, left, top, right, bottom, selected);
+                return;
+            case CHARGE_THERMAL:
+                drawDual(canvas, left, top, right, bottom, selected, markerX,
+                        p -> p.packC, Ui.POSITIVE, "Pack", "°C", 1, false,
+                        p -> p.packTempSpreadC, Ui.WARNING, "Temp Δ", "°C", 1, false);
+                break;
+            case CHARGE_DIVERGENCE:
+                drawChargeDivergence(canvas, left, top, right, bottom, selected);
+                return;
             case POWER:
                 drawDual(canvas, left, top, right, bottom, selected, markerX,
                         p -> p.powerKw, Ui.PRIMARY, "Power", "kW", 2, true,
-                        p -> p.cellSpreadMv, Ui.WARNING, "Spread", "mV", 0);
+                        p -> p.soc, Ui.POSITIVE, "SoC", "%", 1, false);
                 break;
             case THERMAL:
                 drawShared(canvas, left, top, right, bottom, selected, markerX,
@@ -159,18 +266,19 @@ final class CanSessionTimelineView extends View {
             case CELLS:
                 drawDual(canvas, left, top, right, bottom, selected, markerX,
                         p -> meanCell(p.cells), Ui.PRIMARY, "Cell mean", "V", 3, false,
-                        p -> p.cellSpreadMv, Ui.WARNING, "Spread", "mV", 0);
+                        p -> p.cellSpreadMv, Ui.WARNING, "Spread", "mV", 0, false);
                 break;
             case RIDE:
             default:
                 drawDual(canvas, left, top, right, bottom, selected, markerX,
                         p -> p.speedKph, Ui.PRIMARY, "Speed", "km/h", 1, false,
-                        p -> p.soc, Ui.POSITIVE, "SoC", "%", 1);
+                        p -> p.acceleration, Ui.alpha(Ui.WARNING, 0xCC), "Accel", "m/s²", 1, true, 1.35f);
                 break;
         }
 
         viewport.drawZoomBadge(canvas, paint, right, top, dp(1), sp(9.5f));
-        viewport.drawTimeAxis(canvas, paint, left, right, getHeight() - dp(7), duration, sp(10));
+        viewport.drawTimeAxis(canvas, paint, session, projection, hideStops,
+                left, right, getHeight() - dp(7), sp(10));
     }
 
     private void drawGrid(Canvas canvas, float left, float top, float right, float bottom) {
@@ -188,12 +296,26 @@ final class CanSessionTimelineView extends View {
                           CanDumpAnalyzer.Point selected, float markerX,
                           Value first, int firstColor, String firstName, String firstUnit, int firstDecimals,
                           boolean zeroCenteredFirst,
-                          Value second, int secondColor, String secondName, String secondUnit, int secondDecimals) {
+                          Value second, int secondColor, String secondName, String secondUnit, int secondDecimals,
+                          boolean zeroCenteredSecond) {
+        drawDual(canvas, left, top, right, bottom, selected, markerX,
+                first, firstColor, firstName, firstUnit, firstDecimals, zeroCenteredFirst,
+                second, secondColor, secondName, secondUnit, secondDecimals, zeroCenteredSecond, 1.9f);
+    }
+
+    private void drawDual(Canvas canvas, float left, float top, float right, float bottom,
+                          CanDumpAnalyzer.Point selected, float markerX,
+                          Value first, int firstColor, String firstName, String firstUnit, int firstDecimals,
+                          boolean zeroCenteredFirst,
+                          Value second, int secondColor, String secondName, String secondUnit, int secondDecimals,
+                          boolean zeroCenteredSecond, float secondStrokeDp) {
         Range a = paddedRange(first, zeroCenteredFirst);
-        Range b = paddedRange(second, false);
+        Range b = paddedRange(second, zeroCenteredSecond);
 
         canvas.save();
         canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+
+        viewport.drawStopMarkers(canvas, paint, projection, hideStops, left, top, right, bottom, dp(1), sp(8.5f));
 
         if (zeroCenteredFirst && a.min < 0.0 && a.max > 0.0) {
             float zeroY = valueToY(0.0, a, top, bottom);
@@ -204,10 +326,19 @@ final class CanSessionTimelineView extends View {
             canvas.drawLine(left, zeroY, right, zeroY, paint);
             paint.setPathEffect(null);
             paint.setStyle(Paint.Style.FILL);
+        } else if (zeroCenteredSecond && b.min < 0.0 && b.max > 0.0) {
+            float zeroY = valueToY(0.0, b, top, bottom);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(Ui.alpha(secondColor, 0x60));
+            paint.setPathEffect(zeroDash);
+            canvas.drawLine(left, zeroY, right, zeroY, paint);
+            paint.setPathEffect(null);
+            paint.setStyle(Paint.Style.FILL);
         }
 
-        drawSeries(canvas, first, a, firstColor, left, top, right, bottom);
-        drawSeries(canvas, second, b, secondColor, left, top, right, bottom);
+        drawSeries(canvas, first, a, firstColor, left, top, right, bottom, 1.9f);
+        drawSeries(canvas, second, b, secondColor, left, top, right, bottom, secondStrokeDp);
 
         drawScrubberLine(canvas, markerX, top, bottom);
         drawSelectionDot(canvas, markerX, first.get(selected), a, firstColor, top, bottom);
@@ -235,6 +366,7 @@ final class CanSessionTimelineView extends View {
 
         canvas.save();
         canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+        viewport.drawStopMarkers(canvas, paint, projection, hideStops, left, top, right, bottom, dp(1), sp(8.5f));
         for (int i = 0; i < values.length; i++) {
             drawSeries(canvas, values[i], range, colors[i], left, top, right, bottom);
         }
@@ -285,11 +417,11 @@ final class CanSessionTimelineView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setTextAlign(Paint.Align.LEFT);
         paint.setTextSize(sp(10.5f));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(color);
         canvas.drawText(label, x, dp(14f), paint);
         float labelW = paint.measureText(label + " ");
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setFontFeatureSettings("tnum");
         paint.setColor(Ui.TEXT);
         canvas.drawText(valText, x + labelW, dp(14f), paint);
@@ -298,9 +430,9 @@ final class CanSessionTimelineView extends View {
 
     private void drawLegendItemCenter(Canvas canvas, String label, String valText, int color, float centerX) {
         paint.setTextSize(sp(10.5f));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         float labelW = paint.measureText(label + " ");
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setFontFeatureSettings("tnum");
         float valW = paint.measureText(valText);
         paint.setFontFeatureSettings(null);
@@ -310,9 +442,9 @@ final class CanSessionTimelineView extends View {
 
     private void drawLegendItemRight(Canvas canvas, String label, String valText, int color, float rightX) {
         paint.setTextSize(sp(10.5f));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         float spaceW = paint.measureText(" ");
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setFontFeatureSettings("tnum");
         float valW = paint.measureText(valText);
         paint.setFontFeatureSettings(null);
@@ -324,10 +456,10 @@ final class CanSessionTimelineView extends View {
         canvas.drawText(valText, rightX, dp(14f), paint);
         paint.setFontFeatureSettings(null);
 
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(color);
         canvas.drawText(label, rightX - valW - spaceW, dp(14f), paint);
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setTextAlign(Paint.Align.LEFT);
     }
 
@@ -372,20 +504,136 @@ final class CanSessionTimelineView extends View {
         return bottom - (float) ((v - range.min) / range.span()) * (bottom - top);
     }
 
-    private void drawSeries(Canvas canvas, Value value, Range range, int color,
-                            float left, float top, float right, float bottom) {
-        List<CanDumpAnalyzer.Point> points = session.points;
-        long duration = Math.max(1L, session.durationMs());
+    private void drawChargeTaper(Canvas canvas, float left, float top, float right, float bottom,
+                                 CanDumpAnalyzer.Point selected) {
+        Range socRange = socRange();
+        Range kwRange = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (finite(point.soc) && finite(point.powerKw)) kwRange.add(point.powerKw);
+        }
+        kwRange.add(0.0);
+        kwRange.pad();
+
+        float markerX = finite(selected.soc) ? socToX(selected.soc, socRange, left, right) : left;
+
+        canvas.save();
+        canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+        if (kwRange.min < 0.0 && kwRange.max > 0.0) {
+            float zeroY = valueToY(0.0, kwRange, top, bottom);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1));
+            paint.setColor(Ui.alpha(Ui.MUTED, 0x88));
+            paint.setPathEffect(zeroDash);
+            canvas.drawLine(left, zeroY, right, zeroY, paint);
+            paint.setPathEffect(null);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        drawSocSeries(canvas, p -> p.powerKw, socRange, kwRange, Ui.PRIMARY, dp(2.0f), left, top, right, bottom);
+        if (finite(selected.soc)) {
+            drawScrubberLine(canvas, markerX, top, bottom);
+            drawSelectionDot(canvas, markerX, selected.powerKw, kwRange, Ui.PRIMARY, top, bottom);
+        }
+        canvas.restore();
+
+        drawAxis(canvas, kwRange, "kW", 2, Ui.PRIMARY, left, top, bottom, true);
+        drawLegendItem(canvas, "Charge", formatLegendValue(selected.powerKw, 2, "kW"), Ui.PRIMARY, left);
+        drawLegendItemRight(canvas, "SoC", formatLegendValue(selected.soc, 1, "%"), Ui.POSITIVE, right);
+        drawSocAxis(canvas, socRange, left, right, getHeight() - dp(7));
+    }
+
+    private void drawChargeDivergence(Canvas canvas, float left, float top, float right, float bottom,
+                                      CanDumpAnalyzer.Point selected) {
+        Range socRange = socRange();
+        Range vRange = new Range();
+        Range sRange = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (!finite(point.soc)) continue;
+            vRange.add(minCell(point));
+            vRange.add(maxCell(point));
+            vRange.add(meanCell(point.cells));
+            sRange.add(spreadCellMv(point));
+        }
+        vRange.padWithMinSpan(0.05);
+        sRange.add(0.0);
+        sRange.pad();
+
+        float markerX = finite(selected.soc) ? socToX(selected.soc, socRange, left, right) : left;
+
+        canvas.save();
+        canvas.clipRect(left, top - dp(6), right, bottom + dp(6));
+        drawSocSeries(canvas, CanSessionTimelineView::spreadCellMv, socRange, sRange,
+                Ui.alpha(Ui.ERROR, 0xCC), dp(1.5f), left, top, right, bottom);
+        drawSocSeries(canvas, p -> meanCell(p.cells), socRange, vRange,
+                Ui.PRIMARY, dp(1.8f), left, top, right, bottom);
+        drawSocSeries(canvas, CanSessionTimelineView::minCell, socRange, vRange,
+                Ui.POSITIVE, dp(1.7f), left, top, right, bottom);
+        drawSocSeries(canvas, CanSessionTimelineView::maxCell, socRange, vRange,
+                Ui.WARNING, dp(1.7f), left, top, right, bottom);
+
+        if (finite(selected.soc)) {
+            drawScrubberLine(canvas, markerX, top, bottom);
+            drawSelectionDot(canvas, markerX, spreadCellMv(selected), sRange, Ui.ERROR, top, bottom);
+            drawSelectionDot(canvas, markerX, meanCell(selected.cells), vRange, Ui.PRIMARY, top, bottom);
+            drawSelectionDot(canvas, markerX, minCell(selected), vRange, Ui.POSITIVE, top, bottom);
+            drawSelectionDot(canvas, markerX, maxCell(selected), vRange, Ui.WARNING, top, bottom);
+        }
+        canvas.restore();
+
+        drawAxis(canvas, vRange, "V", 3, Ui.PRIMARY, left, top, bottom, true);
+        drawAxis(canvas, sRange, "mV", 0, Ui.ERROR, right, top, bottom, false);
+
+        String[] names = {"Max", "Mean", "Min", "Δ"};
+        String[] vals = {
+                finite(maxCell(selected)) ? String.format(Locale.ROOT, "%.3f", maxCell(selected)) : "-",
+                finite(meanCell(selected.cells)) ? String.format(Locale.ROOT, "%.3f", meanCell(selected.cells)) : "-",
+                finite(minCell(selected)) ? String.format(Locale.ROOT, "%.3f", minCell(selected)) : "-",
+                finite(spreadCellMv(selected)) ? String.format(Locale.ROOT, "%.0f mV", spreadCellMv(selected)) : "-"
+        };
+        int[] colors = {Ui.WARNING, Ui.PRIMARY, Ui.POSITIVE, Ui.ERROR};
+        drawCompactLegendRow(canvas, names, vals, colors, left, right);
+        drawSocAxis(canvas, socRange, left, right, getHeight() - dp(7));
+    }
+
+    private void drawCompactLegendRow(Canvas canvas, String[] labels, String[] vals, int[] colors,
+                                      float left, float right) {
+        float slot = (right - left) / labels.length;
+        for (int i = 0; i < labels.length; i++) {
+            paint.setTextSize(sp(9.5f));
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
+            float lw = paint.measureText(labels[i] + " ");
+            paint.setTypeface(Ui.uiRegular(getContext()));
+            paint.setFontFeatureSettings("tnum");
+            float vw = paint.measureText(vals[i]);
+            paint.setFontFeatureSettings(null);
+            float total = lw + vw;
+            float x = i == 0 ? left : (i == labels.length - 1 ? right - total : left + slot * (i + 0.5f) - total * 0.5f);
+
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
+            paint.setColor(colors[i]);
+            canvas.drawText(labels[i], x, dp(14f), paint);
+            paint.setTypeface(Ui.uiRegular(getContext()));
+            paint.setFontFeatureSettings("tnum");
+            paint.setColor(Ui.TEXT);
+            canvas.drawText(vals[i], x + lw, dp(14f), paint);
+            paint.setFontFeatureSettings(null);
+        }
+    }
+
+    private void drawSocSeries(Canvas canvas, Value value, Range socRange, Range yRange, int color,
+                               float strokeWidth, float left, float top, float right, float bottom) {
         path.reset();
         boolean started = false;
-        for (CanDumpAnalyzer.Point point : points) {
+        for (CanDumpAnalyzer.Point point : session.points) {
+            double soc = point.soc;
             double v = value.get(point);
-            if (!finite(v)) {
+            if (!finite(soc) || !finite(v)) {
                 started = false;
                 continue;
             }
-            float x = viewport.elapsedToX(point.elapsedMs, duration, left, right);
-            float y = valueToY(v, range, top, bottom);
+            float x = socToX(soc, socRange, left, right);
+            float y = valueToY(v, yRange, top, bottom);
             if (!started) {
                 path.moveTo(x, y);
                 started = true;
@@ -394,7 +642,170 @@ final class CanSessionTimelineView extends View {
             }
         }
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(1.9f));
+        paint.setStrokeWidth(strokeWidth);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(color);
+        canvas.drawPath(path, paint);
+        paint.setStyle(Paint.Style.FILL);
+    }
+
+    private void drawSocAxis(Canvas canvas, Range socRange, float left, float right, float y) {
+        double mid = (socRange.min + socRange.max) * 0.5;
+        paint.setColor(Ui.MUTED);
+        paint.setTextSize(sp(10));
+        paint.setFontFeatureSettings("tnum");
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%%", socRange.min), left, y, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%% SoC", mid), (left + right) / 2f, y, paint);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(String.format(Locale.ROOT, "%.0f%%", socRange.max), right, y, paint);
+        paint.setTextAlign(Paint.Align.LEFT);
+        paint.setFontFeatureSettings(null);
+    }
+
+    private Range socRange() {
+        Range range = new Range();
+        for (CanDumpAnalyzer.Point point : session.points) {
+            if (finite(point.soc)) range.add(point.soc);
+        }
+        if (!finite(range.min) || !finite(range.max)) {
+            range.min = 0.0;
+            range.max = 100.0;
+            return range;
+        }
+        double lo = Math.max(0.0, Math.floor(range.min));
+        double hi = Math.min(100.0, Math.ceil(range.max));
+        if (hi - lo < 1.0) {
+            lo = Math.max(0.0, Math.min(99.0, lo));
+            hi = Math.min(100.0, lo + 1.0);
+        }
+        range.min = lo;
+        range.max = hi;
+        return range;
+    }
+
+    private float socToX(double soc, Range socRange, float left, float right) {
+        double t = (soc - socRange.min) / socRange.span();
+        t = Math.max(0.0, Math.min(1.0, t));
+        return left + (float) t * (right - left);
+    }
+
+    private int nearestIndexForSocPixel(float x, float left, float right) {
+        if (session == null || session.points.isEmpty()) return 0;
+        Range range = socRange();
+        double frac = Math.max(0.0, Math.min(1.0, (x - left) / Math.max(1f, right - left)));
+        double wantedSoc = range.min + frac * range.span();
+        int best = selectedIndex;
+        double bestDist = Double.MAX_VALUE;
+        for (int i = 0; i < session.points.size(); i++) {
+            double soc = session.points.get(i).soc;
+            if (!finite(soc)) continue;
+            double d = Math.abs(soc - wantedSoc);
+            if (d < bestDist || (d == bestDist && Math.abs(i - selectedIndex) < Math.abs(best - selectedIndex))) {
+                bestDist = d;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private static double minCell(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        double min = Double.NaN;
+        if (point.cells != null) {
+            for (double v : point.cells) {
+                if (finite(v) && v > 1.5 && v < 5.0 && (!finite(min) || v < min)) min = v;
+            }
+        }
+        return finite(min) ? min : point.cellMinV;
+    }
+
+    private static double maxCell(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        double max = Double.NaN;
+        if (point.cells != null) {
+            for (double v : point.cells) {
+                if (finite(v) && v > 1.5 && v < 5.0 && (!finite(max) || v > max)) max = v;
+            }
+        }
+        return finite(max) ? max : point.cellMaxV;
+    }
+
+    private static double spreadCellMv(CanDumpAnalyzer.Point point) {
+        if (point == null) return Double.NaN;
+        if (finite(point.cellSpreadMv)) return point.cellSpreadMv;
+        double lo = minCell(point);
+        double hi = maxCell(point);
+        return finite(lo) && finite(hi) ? (hi - lo) * 1000.0 : Double.NaN;
+    }
+
+    private void drawSeries(Canvas canvas, Value value, Range range, int color,
+                            float left, float top, float right, float bottom) {
+        drawSeries(canvas, value, range, color, left, top, right, bottom, 1.9f);
+    }
+
+    private void drawSeries(Canvas canvas, Value value, Range range, int color,
+                            float left, float top, float right, float bottom, float strokeDp) {
+        List<CanDumpAnalyzer.Point> points = session.points;
+        TimelineProjection proj = activeProjection();
+        long duration = activeDurationMs();
+        boolean collapsing = hideStops && !isSocMode() && !projection.stops.isEmpty();
+        path.reset();
+        boolean started = false;
+        int runLength = 0;
+        long prevElapsedMs = -1L;
+        float lastX = 0f;
+        float lastY = 0f;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(color);
+        for (CanDumpAnalyzer.Point point : points) {
+            if (collapsing && projection.isStrictlyInsideStop(point.elapsedMs)) {
+                if (started && runLength == 1) {
+                    canvas.drawCircle(lastX, lastY, dp(1.8f), paint);
+                }
+                started = false;
+                runLength = 0;
+                prevElapsedMs = -1L;
+                continue;
+            }
+            double v = value.get(point);
+            if (!finite(v)) {
+                if (started && runLength == 1) {
+                    canvas.drawCircle(lastX, lastY, dp(1.8f), paint);
+                }
+                started = false;
+                runLength = 0;
+                prevElapsedMs = -1L;
+                continue;
+            }
+            if (collapsing && prevElapsedMs >= 0L && projection.stopBetween(prevElapsedMs, point.elapsedMs) != null) {
+                if (started && runLength == 1) {
+                    canvas.drawCircle(lastX, lastY, dp(1.8f), paint);
+                }
+                started = false;
+                runLength = 0;
+            }
+            float x = viewport.elapsedToX(proj.realToVirtual(point.elapsedMs), duration, left, right);
+            float y = valueToY(v, range, top, bottom);
+            if (!started) {
+                path.moveTo(x, y);
+                started = true;
+                runLength = 1;
+            } else {
+                path.lineTo(x, y);
+                runLength++;
+            }
+            lastX = x;
+            lastY = y;
+            prevElapsedMs = point.elapsedMs;
+        }
+        if (started && runLength == 1) {
+            canvas.drawCircle(lastX, lastY, dp(1.8f), paint);
+        }
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(strokeDp));
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setColor(color);
@@ -404,11 +815,14 @@ final class CanSessionTimelineView extends View {
 
     private Range rawRange(Value value, boolean zeroCentered) {
         Range range = new Range();
-        long duration = Math.max(1L, session.durationMs());
+        TimelineProjection proj = activeProjection();
+        long duration = activeDurationMs();
+        boolean collapsing = hideStops && !isSocMode() && !projection.stops.isEmpty();
         int windowCount = 0;
         if (viewport.isZoomed()) {
             for (CanDumpAnalyzer.Point point : session.points) {
-                if (viewport.inWindow(point.elapsedMs, duration)) {
+                if (collapsing && projection.isStrictlyInsideStop(point.elapsedMs)) continue;
+                if (viewport.inWindow(proj.realToVirtual(point.elapsedMs), duration)) {
                     double v = value.get(point);
                     if (finite(v)) {
                         range.add(v);
@@ -419,7 +833,10 @@ final class CanSessionTimelineView extends View {
         }
         if (windowCount < 2) {
             range = new Range();
-            for (CanDumpAnalyzer.Point point : session.points) range.add(value.get(point));
+            for (CanDumpAnalyzer.Point point : session.points) {
+                if (collapsing && projection.isStrictlyInsideStop(point.elapsedMs)) continue;
+                range.add(value.get(point));
+            }
         }
         if (zeroCentered) range.add(0.0);
         return range;
@@ -517,7 +934,7 @@ final class CanSessionTimelineView extends View {
 
     private static String formatAxis(double value, String unit, int decimals) {
         if (!finite(value)) return "-";
-        if ("V".equals(unit)) return String.format(Locale.ROOT, "%.2f", value);
+        if ("V".equals(unit)) return String.format(Locale.ROOT, decimals >= 3 ? "%.3f" : "%.2f", value);
         double abs = Math.abs(value);
         if (abs >= 100 || decimals == 0) return String.format(Locale.ROOT, "%.0f", value);
         return String.format(Locale.ROOT, "%.1f", value);
@@ -528,8 +945,87 @@ final class CanSessionTimelineView extends View {
         return String.format(Locale.ROOT, "%." + decimals + "f %s", value, unit);
     }
 
+    static final long IST_WALL_CLOCK_MIN_MS = 1_000_000_000_000L;
+    private static final TimeZone IST = TimeZone.getTimeZone("Asia/Kolkata");
+    private static final ThreadLocal<SimpleDateFormat> IST_CLOCK = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm:ss", Locale.ROOT);
+        f.setTimeZone(IST);
+        return f;
+    });
+    private static final ThreadLocal<SimpleDateFormat> IST_SHORT = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.ROOT);
+        f.setTimeZone(IST);
+        return f;
+    });
+    private static final ThreadLocal<SimpleDateFormat> IST_CLOCK_MS = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
+        f.setTimeZone(IST);
+        return f;
+    });
+    private static final ThreadLocal<SimpleDateFormat> IST_SESSION_DATE = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US);
+        f.setTimeZone(IST);
+        return f;
+    });
+    private static final ThreadLocal<SimpleDateFormat> IST_FILE_DATE = ThreadLocal.withInitial(() -> {
+        SimpleDateFormat f = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT);
+        f.setTimeZone(IST);
+        return f;
+    });
+
+    static boolean isWallClock(CanDumpAnalyzer.Session session) {
+        return session != null && session.firstTimestampMs >= IST_WALL_CLOCK_MIN_MS;
+    }
+
+    static String formatClockIst(long epochMs) {
+        return IST_CLOCK.get().format(new Date(epochMs));
+    }
+
+    static String formatClockShortIst(long epochMs) {
+        return IST_SHORT.get().format(new Date(epochMs));
+    }
+
+    static String formatClockMsIst(long epochMs) {
+        return IST_CLOCK_MS.get().format(new Date(epochMs));
+    }
+
+    static String formatSessionDateIst(long epochMs) {
+        return IST_SESSION_DATE.get().format(new Date(epochMs));
+    }
+
+    static String formatFileDateIst(long epochMs) {
+        return IST_FILE_DATE.get().format(new Date(epochMs));
+    }
+
+    static String formatAxisTime(CanDumpAnalyzer.Session session, long elapsedMs, boolean shortFormat) {
+        if (isWallClock(session)) {
+            long epochMs = session.firstTimestampMs + Math.max(0L, elapsedMs);
+            return shortFormat ? formatClockShortIst(epochMs) : formatClockIst(epochMs);
+        }
+        return formatDuration(elapsedMs);
+    }
+
+    static String formatCompactDuration(long ms) {
+        long sec = Math.max(0L, Math.round(ms / 1000.0));
+        if (sec >= 3600L) {
+            long h = sec / 3600L;
+            long m = (sec % 3600L) / 60L;
+            return m > 0 ? h + "h" + m + "m" : h + "h";
+        }
+        if (sec >= 60L) {
+            long m = sec / 60L;
+            long s = sec % 60L;
+            return (s >= 10 && m < 10) ? m + "m" + s + "s" : m + "m";
+        }
+        return sec + "s";
+    }
+
     static String formatDuration(long ms) {
-        long seconds = ms / 1000L;
+        long seconds = Math.max(0L, ms) / 1000L;
+        if (seconds >= 3600L) {
+            return String.format(Locale.ROOT, "%d:%02d:%02d",
+                    seconds / 3600L, (seconds % 3600L) / 60L, seconds % 60L);
+        }
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60L, seconds % 60L);
     }
 
@@ -538,7 +1034,7 @@ final class CanSessionTimelineView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }
 
@@ -567,6 +1063,7 @@ final class CanCellGraphView extends View {
 
     CanCellGraphView(Context context) {
         super(context);
+        paint.setTypeface(Ui.uiRegular(context));
         for (int i = 0; i < visibleCells.length; i++) visibleCells[i] = true;
         setMinimumHeight(Ui.dp(context, 256));
         setFocusable(true);
@@ -713,7 +1210,8 @@ final class CanCellGraphView extends View {
         drawAxisLabels(canvas, range, left, top, bottom);
         drawTopLegend(canvas, selected, visibleCount, left, right);
         viewport.drawZoomBadge(canvas, paint, right, top, dp(1), sp(9.5f));
-        viewport.drawTimeAxis(canvas, paint, left, right, getHeight() - dp(7), duration, sp(10));
+        viewport.drawTimeAxis(canvas, paint, session, TimelineProjection.EMPTY, false,
+                left, right, getHeight() - dp(7), sp(10));
     }
 
     private CanSessionTimelineView.Range computeCellRange(long duration) {
@@ -932,11 +1430,11 @@ final class CanCellGraphView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setTextAlign(Paint.Align.LEFT);
         paint.setTextSize(sp(10.5f));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(labelColor);
         canvas.drawText(label, x, dp(14f), paint);
         float labelW = paint.measureText(label + " ");
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setFontFeatureSettings("tnum");
         paint.setColor(Ui.TEXT);
         canvas.drawText(valText, x + labelW, dp(14f), paint);
@@ -945,9 +1443,9 @@ final class CanCellGraphView extends View {
 
     private void drawLegendPairRight(Canvas canvas, String label, String valText, int labelColor, float rightX) {
         paint.setTextSize(sp(10.5f));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         float spaceW = paint.measureText(" ");
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setFontFeatureSettings("tnum");
         float valW = paint.measureText(valText);
         paint.setStyle(Paint.Style.FILL);
@@ -956,10 +1454,10 @@ final class CanCellGraphView extends View {
         canvas.drawText(valText, rightX, dp(14f), paint);
         paint.setFontFeatureSettings(null);
 
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(labelColor);
         canvas.drawText(label, rightX - valW - spaceW, dp(14f), paint);
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
         paint.setTextAlign(Paint.Align.LEFT);
     }
 
@@ -982,7 +1480,176 @@ final class CanCellGraphView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
+    }
+}
+
+/** Detects long stationary/idle/off spans and projects elapsed time onto a collapsed active timeline. */
+final class TimelineProjection {
+    static final long MIN_STOP_MS = 30_000L;
+    static final long EDGE_KEEP_MS = 2_000L;
+    static final TimelineProjection EMPTY = new TimelineProjection(new ArrayList<>(), 0L, 1L, 1L);
+
+    static final class StopSpan {
+        final long startMs;
+        final long endMs;
+        final long rawDurationMs;
+        final boolean mcuOffline;
+        final long virtualStartMs;
+        final long virtualWidthMs;
+
+        StopSpan(long startMs, long endMs, boolean mcuOffline, long virtualStartMs, long virtualWidthMs) {
+            this.startMs = startMs;
+            this.endMs = endMs;
+            this.rawDurationMs = Math.max(0L, endMs - startMs);
+            this.mcuOffline = mcuOffline;
+            this.virtualStartMs = virtualStartMs;
+            this.virtualWidthMs = virtualWidthMs;
+        }
+
+        String label() {
+            return CanSessionTimelineView.formatCompactDuration(rawDurationMs)
+                    + (mcuOffline ? " off" : " stop");
+        }
+    }
+
+    final List<StopSpan> stops;
+    final long totalStoppedMs;
+    final long realDurationMs;
+    final long virtualDurationMs;
+
+    private TimelineProjection(List<StopSpan> stops, long totalStoppedMs, long realDurationMs, long virtualDurationMs) {
+        this.stops = stops;
+        this.totalStoppedMs = totalStoppedMs;
+        this.realDurationMs = Math.max(1L, realDurationMs);
+        this.virtualDurationMs = Math.max(1L, virtualDurationMs);
+    }
+
+    static TimelineProjection build(CanDumpAnalyzer.Session session) {
+        if (session == null || session.points.size() < 4) return EMPTY;
+        long totalDuration = Math.max(1L, session.durationMs());
+        List<long[]> rawSpans = new ArrayList<>();
+        List<Boolean> rawOffline = new ArrayList<>();
+
+        int runStart = -1;
+        int offlineCount = 0;
+        int runCount = 0;
+        List<CanDumpAnalyzer.Point> pts = session.points;
+        for (int i = 0; i < pts.size(); i++) {
+            CanDumpAnalyzer.Point p = pts.get(i);
+            boolean speedIdle = !CanSessionTimelineView.finite(p.speedKph) || p.speedKph < 1.0;
+            boolean currentIdle = !CanSessionTimelineView.finite(p.packA) || Math.abs(p.packA) < 2.0;
+            boolean stopped = speedIdle && currentIdle && !p.charging;
+            if (stopped) {
+                if (runStart < 0) {
+                    runStart = i;
+                    offlineCount = 0;
+                    runCount = 0;
+                }
+                if (!CanSessionTimelineView.finite(p.mcuC)) offlineCount++;
+                runCount++;
+            } else if (runStart >= 0) {
+                maybeAddSpan(pts, runStart, i - 1, offlineCount, runCount, rawSpans, rawOffline);
+                runStart = -1;
+            }
+        }
+        if (runStart >= 0) {
+            maybeAddSpan(pts, runStart, pts.size() - 1, offlineCount, runCount, rawSpans, rawOffline);
+        }
+        if (rawSpans.isEmpty()) return new TimelineProjection(new ArrayList<>(), 0L, totalDuration, totalDuration);
+
+        long totalStopped = 0L;
+        for (long[] s : rawSpans) totalStopped += (s[1] - s[0]);
+        long activeRaw = Math.max(1L, totalDuration - totalStopped);
+        if (activeRaw < 5_000L && totalStopped > totalDuration * 0.96) {
+            return new TimelineProjection(new ArrayList<>(), 0L, totalDuration, totalDuration);
+        }
+
+        long rawSlot = Math.max(1_000L, Math.round(activeRaw * 0.032));
+        long maxAllSlots = Math.round(activeRaw * 0.22);
+        long slotWidth = rawSpans.size() * rawSlot > maxAllSlots
+                ? Math.max(500L, maxAllSlots / rawSpans.size())
+                : rawSlot;
+
+        List<StopSpan> spans = new ArrayList<>(rawSpans.size());
+        long realCursor = 0L;
+        long virtualCursor = 0L;
+        for (int i = 0; i < rawSpans.size(); i++) {
+            long start = rawSpans.get(i)[0];
+            long end = rawSpans.get(i)[1];
+            virtualCursor += Math.max(0L, start - realCursor);
+            spans.add(new StopSpan(start, end, rawOffline.get(i), virtualCursor, slotWidth));
+            virtualCursor += slotWidth;
+            realCursor = end;
+        }
+        virtualCursor += Math.max(0L, totalDuration - realCursor);
+        return new TimelineProjection(spans, totalStopped, totalDuration, Math.max(1L, virtualCursor));
+    }
+
+    private static void maybeAddSpan(List<CanDumpAnalyzer.Point> pts, int startIdx, int endIdx,
+                                     int offlineCount, int runCount,
+                                     List<long[]> outSpans, List<Boolean> outOffline) {
+        if (endIdx <= startIdx) return;
+        long s = pts.get(startIdx).elapsedMs;
+        long e = pts.get(endIdx).elapsedMs;
+        if (e - s < MIN_STOP_MS) return;
+        long trimS = startIdx == 0 ? s : s + EDGE_KEEP_MS;
+        long trimE = endIdx == pts.size() - 1 ? e : e - EDGE_KEEP_MS;
+        if (trimE - trimS < 20_000L) return;
+        outSpans.add(new long[]{trimS, trimE});
+        outOffline.add(runCount > 0 && offlineCount * 2 > runCount);
+    }
+
+    boolean hasStops() {
+        return !stops.isEmpty();
+    }
+
+    boolean isStrictlyInsideStop(long elapsedMs) {
+        for (StopSpan s : stops) {
+            if (elapsedMs > s.startMs && elapsedMs < s.endMs) return true;
+        }
+        return false;
+    }
+
+    StopSpan stopBetween(long fromMs, long toMs) {
+        for (StopSpan s : stops) {
+            if (fromMs <= s.startMs && toMs >= s.endMs) return s;
+        }
+        return null;
+    }
+
+    long realToVirtual(long elapsedMs) {
+        if (stops.isEmpty()) return elapsedMs;
+        long clamped = Math.max(0L, Math.min(realDurationMs, elapsedMs));
+        long removed = 0L;
+        for (StopSpan s : stops) {
+            if (clamped <= s.startMs) {
+                return Math.max(0L, clamped - removed);
+            }
+            if (clamped < s.endMs) {
+                double frac = (clamped - s.startMs) / (double) Math.max(1L, s.rawDurationMs);
+                return s.virtualStartMs + Math.round(frac * s.virtualWidthMs);
+            }
+            removed += s.rawDurationMs - s.virtualWidthMs;
+        }
+        return Math.max(0L, Math.min(virtualDurationMs, clamped - removed));
+    }
+
+    long virtualToReal(long virtualMs) {
+        if (stops.isEmpty()) return virtualMs;
+        long clamped = Math.max(0L, Math.min(virtualDurationMs, virtualMs));
+        long added = 0L;
+        for (StopSpan s : stops) {
+            if (clamped <= s.virtualStartMs) {
+                return Math.max(0L, clamped + added);
+            }
+            if (clamped < s.virtualStartMs + s.virtualWidthMs) {
+                double frac = (clamped - s.virtualStartMs) / (double) Math.max(1L, s.virtualWidthMs);
+                return s.startMs + Math.round(frac * s.rawDurationMs);
+            }
+            added += s.rawDurationMs - s.virtualWidthMs;
+        }
+        return Math.max(0L, Math.min(realDurationMs, clamped + added));
     }
 }
 
@@ -994,6 +1661,8 @@ final class TimeViewport {
     private float endFrac = 1f;
     private final RectF resetRect = new RectF();
     private final RectF resetHitRect = new RectF();
+    private final DashPathEffect stopDash = new DashPathEffect(new float[]{6f, 5f}, 0f);
+    private final RectF stopPill = new RectF();
 
     boolean isZoomed() {
         return (endFrac - startFrac) < 0.985f;
@@ -1085,14 +1754,21 @@ final class TimeViewport {
         return isZoomed() && resetHitRect.contains(x, y);
     }
 
-    int nearestIndexAtPixel(CanDumpAnalyzer.Session session, float x, float left, float right) {
+    int nearestIndexAtPixel(CanDumpAnalyzer.Session session, TimelineProjection proj, boolean hideStops,
+                              float x, float left, float right) {
         if (session == null || session.points.isEmpty()) return 0;
-        long d = Math.max(1L, session.durationMs());
+        boolean collapse = hideStops && proj != null && proj.hasStops();
+        long d = collapse ? proj.virtualDurationMs : Math.max(1L, session.durationMs());
         long s = startMs(d);
         long e = endMs(d);
         float fraction = Math.max(0f, Math.min(1f, (x - left) / Math.max(1f, right - left)));
-        long wanted = s + Math.round(fraction * (e - s));
-        return nearestIndexForTime(session, wanted);
+        long wantedVirtual = s + Math.round(fraction * (e - s));
+        long wantedReal = collapse ? proj.virtualToReal(wantedVirtual) : wantedVirtual;
+        return nearestIndexForTime(session, wantedReal);
+    }
+
+    int nearestIndexAtPixel(CanDumpAnalyzer.Session session, float x, float left, float right) {
+        return nearestIndexAtPixel(session, TimelineProjection.EMPTY, false, x, left, right);
     }
 
     static int nearestIndexForTime(CanDumpAnalyzer.Session session, long wantedMs) {
@@ -1109,6 +1785,94 @@ final class TimeViewport {
             }
         }
         return best;
+    }
+
+    void drawStopMarkers(Canvas canvas, Paint paint, TimelineProjection proj, boolean hideStops,
+                         float left, float top, float right, float bottom, float dp1, float textSizeSp) {
+        if (proj == null || !proj.hasStops()) return;
+        long d = hideStops ? proj.virtualDurationMs : proj.realDurationMs;
+        float lastLabelEnd = -999f;
+        for (TimelineProjection.StopSpan s : proj.stops) {
+            float x0 = elapsedToX(hideStops ? s.virtualStartMs : s.startMs, d, left, right);
+            float x1 = elapsedToX(hideStops ? s.virtualStartMs + s.virtualWidthMs : s.endMs, d, left, right);
+            if (x1 < left || x0 > right) continue;
+            if (hideStops) {
+                float cx = (x0 + x1) * 0.5f;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Ui.alpha(Ui.SURFACE_HIGH, 0xA8));
+                canvas.drawRect(Math.max(left, x0), top, Math.min(right, x1), bottom, paint);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp1 * 1.1f);
+                paint.setColor(Ui.alpha(Ui.MUTED, 0x99));
+                paint.setPathEffect(stopDash);
+                canvas.drawLine(cx, top, cx, bottom, paint);
+                paint.setPathEffect(null);
+                paint.setStyle(Paint.Style.FILL);
+                String lbl = s.label();
+                paint.setTextSize(textSizeSp);
+                paint.setFontFeatureSettings("tnum");
+                float tw = paint.measureText(lbl);
+                float pillL = cx - tw * 0.5f - dp1 * 4f;
+                float pillR = cx + tw * 0.5f + dp1 * 4f;
+                if (pillL >= left + dp1 * 2f && pillR <= right - dp1 * 2f && pillL > lastLabelEnd + dp1 * 6f) {
+                    stopPill.set(pillL, top + dp1 * 4f, pillR, top + dp1 * 18f);
+                    paint.setColor(Ui.alpha(Ui.SURFACE, 0xE8));
+                    canvas.drawRoundRect(stopPill, dp1 * 4f, dp1 * 4f, paint);
+                    paint.setColor(Ui.alpha(Ui.MUTED, 0xDD));
+                    paint.setTextAlign(Paint.Align.CENTER);
+                    Paint.FontMetrics fm = paint.getFontMetrics();
+                    canvas.drawText(lbl, cx, stopPill.centerY() - (fm.ascent + fm.descent) * 0.5f, paint);
+                    paint.setTextAlign(Paint.Align.LEFT);
+                    lastLabelEnd = pillR;
+                }
+                paint.setFontFeatureSettings(null);
+            } else {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Ui.alpha(Ui.MUTED, s.mcuOffline ? 0x20 : 0x16));
+                canvas.drawRect(Math.max(left, x0), top, Math.min(right, x1), bottom, paint);
+                if (x1 - x0 >= dp1 * 34f) {
+                    float cx = (Math.max(left, x0) + Math.min(right, x1)) * 0.5f;
+                    String lbl = s.label();
+                    paint.setTextSize(textSizeSp);
+                    paint.setFontFeatureSettings("tnum");
+                    float tw = paint.measureText(lbl);
+                    if (tw + dp1 * 8f <= Math.min(right, x1) - Math.max(left, x0)
+                            && cx - tw * 0.5f > lastLabelEnd + dp1 * 6f) {
+                        paint.setColor(Ui.alpha(Ui.MUTED, 0xB8));
+                        paint.setTextAlign(Paint.Align.CENTER);
+                        canvas.drawText(lbl, cx, top + dp1 * 13f, paint);
+                        paint.setTextAlign(Paint.Align.LEFT);
+                        lastLabelEnd = cx + tw * 0.5f;
+                    }
+                    paint.setFontFeatureSettings(null);
+                }
+            }
+        }
+    }
+
+    void drawTimeAxis(Canvas canvas, Paint paint, CanDumpAnalyzer.Session session,
+                      TimelineProjection proj, boolean hideStops,
+                      float left, float right, float y, float textSizeSp) {
+        boolean collapse = hideStops && proj != null && proj.hasStops();
+        long d = collapse ? proj.virtualDurationMs : Math.max(1L, session.durationMs());
+        long vs = startMs(d);
+        long ve = endMs(d);
+        long sReal = collapse ? proj.virtualToReal(vs) : vs;
+        long mReal = collapse ? proj.virtualToReal((vs + ve) / 2L) : (vs + ve) / 2L;
+        long eReal = collapse ? proj.virtualToReal(ve) : ve;
+        boolean shortIst = CanSessionTimelineView.isWallClock(session) && (eReal - sReal) > 30L * 60_000L;
+
+        paint.setColor(Ui.MUTED);
+        paint.setTextSize(textSizeSp);
+        paint.setFontFeatureSettings("tnum");
+        paint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(CanSessionTimelineView.formatAxisTime(session, sReal, shortIst), left, y, paint);
+        paint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(CanSessionTimelineView.formatAxisTime(session, mReal, shortIst), (left + right) / 2f, y, paint);
+        paint.setTextAlign(Paint.Align.RIGHT);
+        canvas.drawText(CanSessionTimelineView.formatAxisTime(session, eReal, shortIst), right, y, paint);
+        paint.setTextAlign(Paint.Align.LEFT);
+        paint.setFontFeatureSettings(null);
     }
 
     void drawTimeAxis(Canvas canvas, Paint paint, float left, float right, float y, long durationMs, float textSizeSp) {
@@ -1170,6 +1934,8 @@ final class TimeChartTouchHandler {
         float plotLeft();
         float plotRight();
         CanDumpAnalyzer.Session session();
+        default boolean allowZoom() { return true; }
+        default int nearestIndexAtPixel(float x) { return -1; }
         void onSelectIndex(int index);
     }
 
@@ -1236,10 +2002,12 @@ final class TimeChartTouchHandler {
             handledDoubleTap = false;
         }
 
-        scaleDetector.onTouchEvent(event);
-        doubleTapDetector.onTouchEvent(event);
+        if (cb.allowZoom()) {
+            scaleDetector.onTouchEvent(event);
+            doubleTapDetector.onTouchEvent(event);
+        }
 
-        if (event.getPointerCount() > 1 || scaleDetector.isInProgress()) {
+        if (cb.allowZoom() && (event.getPointerCount() > 1 || scaleDetector.isInProgress())) {
             wasMultiTouch = true;
             dragging = false;
             if (host.getParent() != null) host.getParent().requestDisallowInterceptTouchEvent(true);
@@ -1263,11 +2031,12 @@ final class TimeChartTouchHandler {
                 if (host.getParent() != null) host.getParent().requestDisallowInterceptTouchEvent(true);
             }
             if (dragging) {
-                if (viewport.isZoomed()) {
+                if (cb.allowZoom() && viewport.isZoomed()) {
                     viewport.panByPixels(x - lastX, cb.plotLeft(), cb.plotRight());
                     host.invalidate();
                 } else {
-                    int best = viewport.nearestIndexAtPixel(session, x, cb.plotLeft(), cb.plotRight());
+                    int best = cb.nearestIndexAtPixel(x);
+                    if (best < 0) best = viewport.nearestIndexAtPixel(session, x, cb.plotLeft(), cb.plotRight());
                     cb.onSelectIndex(best);
                 }
                 lastX = x;
@@ -1276,12 +2045,13 @@ final class TimeChartTouchHandler {
         }
         if (action == MotionEvent.ACTION_UP) {
             if (!wasMultiTouch && !handledDoubleTap && !dragging && Math.abs(event.getX() - downX) <= touchSlop) {
-                if (viewport.hitResetBadge(event.getX(), event.getY())) {
+                if (cb.allowZoom() && viewport.hitResetBadge(event.getX(), event.getY())) {
                     viewport.reset();
                     Ui.haptic(host);
                     host.invalidate();
                 } else {
-                    int best = viewport.nearestIndexAtPixel(session, event.getX(), cb.plotLeft(), cb.plotRight());
+                    int best = cb.nearestIndexAtPixel(event.getX());
+                    if (best < 0) best = viewport.nearestIndexAtPixel(session, event.getX(), cb.plotLeft(), cb.plotRight());
                     cb.onSelectIndex(best);
                 }
             }
@@ -1310,6 +2080,7 @@ final class CanCellReplayView extends View {
 
     CanCellReplayView(Context context) {
         super(context);
+        paint.setTypeface(Ui.uiRegular(context));
         setMinimumHeight(Ui.dp(context, 196));
         setContentDescription("Fourteen cell voltage replay");
     }
@@ -1362,13 +2133,13 @@ final class CanCellReplayView extends View {
             paint.setTextAlign(Paint.Align.CENTER);
             canvas.drawText(String.format(Locale.ROOT, "C%02d", i + 1), tile.centerX(), y + dp(21), paint);
             paint.setColor(color);
-            paint.setFakeBoldText(true);
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
             paint.setFontFeatureSettings("tnum");
             paint.setTextSize(sp(11.5f));
             canvas.drawText(finite(value) ? String.format(Locale.ROOT, "%.3f", value) : "-",
                     tile.centerX(), y + dp(45), paint);
             paint.setFontFeatureSettings(null);
-            paint.setFakeBoldText(false);
+            paint.setTypeface(Ui.uiRegular(getContext()));
         }
 
         // Clean 4-column balanced summary strip directly under the 14 tiles
@@ -1407,12 +2178,12 @@ final class CanCellReplayView extends View {
             paint.setColor(Ui.MUTED);
             canvas.drawText(labels[i], tile.centerX(), summaryTop + dp(15.5f), paint);
             paint.setTextSize(sp(12f));
-            paint.setFakeBoldText(true);
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
             paint.setFontFeatureSettings("tnum");
             paint.setColor(colors[i]);
             canvas.drawText(vals[i], tile.centerX(), summaryTop + dp(32.5f), paint);
             paint.setFontFeatureSettings(null);
-            paint.setFakeBoldText(false);
+            paint.setTypeface(Ui.uiRegular(getContext()));
         }
         paint.setTextAlign(Paint.Align.LEFT);
     }
@@ -1450,7 +2221,7 @@ final class CanCellReplayView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }
 
@@ -1462,6 +2233,7 @@ final class CanSessionBreakdownView extends View {
 
     CanSessionBreakdownView(Context context) {
         super(context);
+        paint.setTypeface(Ui.uiRegular(context));
         setMinimumHeight(Ui.dp(context, 236));
         setContentDescription("Session efficiency and speed distribution");
     }
@@ -1478,10 +2250,10 @@ final class CanSessionBreakdownView extends View {
         float right = getWidth() - dp(4);
         paint.setTextAlign(Paint.Align.LEFT);
         paint.setTextSize(sp(11));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(Ui.TEXT);
         canvas.drawText("Energy flow", left, dp(16), paint);
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
 
         double gross = Math.max(0.0, session.energyUsedWh);
         double regen = Math.max(0.0, session.regenWh);
@@ -1492,10 +2264,10 @@ final class CanSessionBreakdownView extends View {
         drawEnergyBar(canvas, "Net", net, gross, Ui.PRIMARY, left, dp(81), fullWidth);
 
         paint.setTextSize(sp(11));
-        paint.setFakeBoldText(true);
+        paint.setTypeface(Ui.uiSemiBold(getContext()));
         paint.setColor(Ui.TEXT);
         canvas.drawText("Time by speed (km/h)", left, dp(124), paint);
-        paint.setFakeBoldText(false);
+        paint.setTypeface(Ui.uiRegular(getContext()));
 
         String[] labels = {"0-10", "10-25", "25-40", "40-55", "55+"};
         long maximum = 1L;
@@ -1557,6 +2329,284 @@ final class CanSessionBreakdownView extends View {
     }
 
     private float sp(float value) {
-        return value * getResources().getDisplayMetrics().scaledDensity;
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
+    }
+}
+
+/** Tactile timeline scrubber with stop bands, fault pins, expanding thumb, and IST drag bubble. */
+final class TimelineScrubberView extends View {
+    interface Listener {
+        void onScrub(float fraction);
+    }
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF trackRect = new RectF();
+    private final RectF fillRect = new RectF();
+    private final RectF stopRect = new RectF();
+    private final RectF bubbleRect = new RectF();
+    private final Path pointerPath = new Path();
+    private final int touchSlop;
+
+    private CanDumpAnalyzer.Session session;
+    private TimelineProjection projection = TimelineProjection.EMPTY;
+    private boolean hideStops;
+    private float fraction = 1f;
+    private long selectedElapsedMs = -1L;
+    private boolean dragging;
+    private float dragScale = 0f;
+    private ValueAnimator dragAnim;
+    private int lastFaultHaptic = -1;
+    private int sidePadPx;
+    private Listener listener;
+
+    TimelineScrubberView(Context context) {
+        super(context);
+        paint.setTypeface(Ui.uiRegular(context));
+        this.touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        this.sidePadPx = Ui.dp(context, 10);
+        setMinimumHeight(Ui.dp(context, 58));
+        setFocusable(true);
+        setContentDescription("Session timeline scrubber");
+    }
+
+    void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    void setSession(CanDumpAnalyzer.Session session, TimelineProjection projection, boolean hideStops) {
+        this.session = session;
+        this.projection = projection == null ? TimelineProjection.EMPTY : projection;
+        this.hideStops = hideStops;
+        this.selectedElapsedMs = -1L;
+        this.lastFaultHaptic = -1;
+        invalidate();
+    }
+
+    void setHideStops(boolean hideStops) {
+        if (this.hideStops == hideStops) return;
+        this.hideStops = hideStops;
+        invalidate();
+    }
+
+    void setFraction(float fraction) {
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        if (Math.abs(this.fraction - clamped) < 0.0005f) return;
+        this.fraction = clamped;
+        invalidate();
+    }
+
+    void setSelectedElapsedMs(long elapsedMs) {
+        this.selectedElapsedMs = elapsedMs;
+        if (dragScale > 0.05f) invalidate();
+    }
+
+    void setSidePaddingPx(int px) {
+        this.sidePadPx = Math.max(Ui.dp(getContext(), 8), px);
+        invalidate();
+    }
+
+    private float trackLeft() {
+        return Math.max(dp(10), sidePadPx);
+    }
+
+    private float trackRight() {
+        return getWidth() - Math.max(dp(10), sidePadPx);
+    }
+
+    private void animateDrag(boolean active) {
+        if (dragAnim != null) dragAnim.cancel();
+        dragAnim = ValueAnimator.ofFloat(dragScale, active ? 1f : 0f);
+        dragAnim.setDuration(active ? 110L : 170L);
+        dragAnim.setInterpolator(new DecelerateInterpolator());
+        dragAnim.addUpdateListener(a -> {
+            dragScale = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        dragAnim.start();
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        float left = trackLeft();
+        float right = trackRight();
+        if (right <= left + dp(12)) return;
+        float trackY = getHeight() - dp(15);
+        float trackH = dp(4.5f) + dp(1.5f) * dragScale;
+        float halfH = trackH * 0.5f;
+        float width = right - left;
+
+        // Base track
+        trackRect.set(left, trackY - halfH, right, trackY + halfH);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Ui.SURFACE_HIGH);
+        canvas.drawRoundRect(trackRect, halfH, halfH, paint);
+
+        // Stop bands (Full) or compact break notches (Active)
+        boolean collapse = hideStops && projection != null && projection.hasStops();
+        if (projection != null && projection.hasStops()) {
+            long denom = collapse ? projection.virtualDurationMs : projection.realDurationMs;
+            for (TimelineProjection.StopSpan s : projection.stops) {
+                float u0 = (collapse ? s.virtualStartMs : s.startMs) / (float) Math.max(1L, denom);
+                float u1 = (collapse ? s.virtualStartMs + s.virtualWidthMs : s.endMs) / (float) Math.max(1L, denom);
+                float sx0 = left + Math.max(0f, Math.min(1f, u0)) * width;
+                float sx1 = left + Math.max(0f, Math.min(1f, u1)) * width;
+                if (collapse) {
+                    float cx = (sx0 + sx1) * 0.5f;
+                    paint.setColor(Ui.alpha(Ui.MUTED, 0xA8));
+                    stopRect.set(cx - dp(1f), trackY - halfH - dp(2.5f), cx + dp(1f), trackY + halfH + dp(2.5f));
+                    canvas.drawRoundRect(stopRect, dp(1f), dp(1f), paint);
+                } else {
+                    paint.setColor(Ui.alpha(Ui.MUTED, s.mcuOffline ? 0x55 : 0x38));
+                    stopRect.set(sx0, trackY - halfH, Math.max(sx0 + dp(2f), sx1), trackY + halfH);
+                    canvas.drawRect(stopRect, paint);
+                }
+            }
+        }
+
+        // Active fill
+        float thumbX = left + fraction * width;
+        fillRect.set(left, trackY - halfH, Math.max(left, thumbX), trackY + halfH);
+        paint.setColor(Ui.PRIMARY);
+        canvas.drawRoundRect(fillRect, halfH, halfH, paint);
+
+        // Fault markers pinned cleanly above the track
+        if (session != null && !session.faultEvents.isEmpty()) {
+            long denom = collapse ? projection.virtualDurationMs : Math.max(1L, session.durationMs());
+            for (CanDumpAnalyzer.FaultEvent fe : session.faultEvents) {
+                long mapped = collapse ? projection.realToVirtual(fe.firstElapsedMs) : fe.firstElapsedMs;
+                float fx = left + Math.max(0f, Math.min(1f, mapped / (float) Math.max(1L, denom))) * width;
+                int fColor = fe.critical() ? Ui.ERROR : fe.warning() ? Ui.WARNING : Ui.PRIMARY;
+                paint.setColor(Ui.SURFACE);
+                canvas.drawCircle(fx, trackY - halfH - dp(4.5f), dp(3.4f), paint);
+                paint.setColor(fColor);
+                canvas.drawCircle(fx, trackY - halfH - dp(4.5f), dp(2.3f), paint);
+            }
+        }
+
+        // Thumb halo + ring + core
+        if (dragScale > 0.01f) {
+            paint.setColor(Ui.alpha(Ui.PRIMARY, Math.round(0x2E * dragScale)));
+            canvas.drawCircle(thumbX, trackY, dp(11.5f) + dp(3f) * dragScale, paint);
+        }
+        float outerR = dp(8.5f) + dp(2.2f) * dragScale;
+        float innerR = dp(6.0f) + dp(1.8f) * dragScale;
+        paint.setColor(Ui.SURFACE);
+        canvas.drawCircle(thumbX, trackY, outerR, paint);
+        paint.setColor(Ui.PRIMARY);
+        canvas.drawCircle(thumbX, trackY, innerR, paint);
+
+        // Floating IST time pill while scrubbing (synced to exact snapped sample timestamp)
+        if (dragScale > 0.05f && session != null && session.durationMs() > 0L) {
+            long realMs = selectedElapsedMs >= 0L ? selectedElapsedMs
+                    : (collapse
+                        ? projection.virtualToReal(Math.round(fraction * projection.virtualDurationMs))
+                        : Math.round(fraction * session.durationMs()));
+            String label = CanSessionTimelineView.isWallClock(session)
+                    ? CanSessionTimelineView.formatClockIst(session.firstTimestampMs + realMs)
+                            + " · " + CanSessionTimelineView.formatDuration(realMs)
+                    : CanSessionTimelineView.formatDuration(realMs);
+            paint.setTextSize(sp(10f));
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
+            paint.setFontFeatureSettings("tnum");
+            float tw = paint.measureText(label);
+            float pillW = tw + dp(14f);
+            float pillH = dp(19f);
+            float cx = Math.max(left + pillW * 0.5f, Math.min(right - pillW * 0.5f, thumbX));
+            float pillB = trackY - outerR - dp(4.5f);
+            float pillT = Math.max(dp(2f), pillB - pillH);
+            pillB = pillT + pillH;
+            bubbleRect.set(cx - pillW * 0.5f, pillT, cx + pillW * 0.5f, pillB);
+
+            int alpha = Math.round(0xF0 * dragScale);
+            paint.setColor(Ui.alpha(Ui.TEXT, alpha));
+            canvas.drawRoundRect(bubbleRect, dp(7f), dp(7f), paint);
+
+            // Subtle pointer nub aimed at thumbX
+            float tipX = Math.max(bubbleRect.left + dp(7f), Math.min(bubbleRect.right - dp(7f), thumbX));
+            pointerPath.reset();
+            pointerPath.moveTo(tipX - dp(4f), pillB - dp(0.5f));
+            pointerPath.lineTo(tipX + dp(4f), pillB - dp(0.5f));
+            pointerPath.lineTo(tipX, pillB + dp(3.5f));
+            pointerPath.close();
+            canvas.drawPath(pointerPath, paint);
+
+            paint.setColor(Ui.alpha(Ui.SURFACE, alpha));
+            paint.setTextAlign(Paint.Align.CENTER);
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            canvas.drawText(label, cx, bubbleRect.centerY() - (fm.ascent + fm.descent) * 0.5f, paint);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setFontFeatureSettings(null);
+            paint.setTypeface(Ui.uiRegular(getContext()));
+        }
+    }
+
+    private void updateFromX(float x) {
+        float left = trackLeft();
+        float width = Math.max(1f, trackRight() - left);
+        float next = Math.max(0f, Math.min(1f, (x - left) / width));
+        boolean crossedFault = false;
+        if (session != null && !session.faultEvents.isEmpty()) {
+            boolean collapse = hideStops && projection != null && projection.hasStops();
+            long denom = collapse ? projection.virtualDurationMs : Math.max(1L, session.durationMs());
+            int nearest = -1;
+            for (int i = 0; i < session.faultEvents.size(); i++) {
+                long mapped = collapse
+                        ? projection.realToVirtual(session.faultEvents.get(i).firstElapsedMs)
+                        : session.faultEvents.get(i).firstElapsedMs;
+                float ff = mapped / (float) Math.max(1L, denom);
+                if (Math.abs(next - ff) < 0.014f) {
+                    nearest = i;
+                    break;
+                }
+            }
+            if (nearest >= 0 && nearest != lastFaultHaptic) {
+                lastFaultHaptic = nearest;
+                crossedFault = true;
+            } else if (nearest < 0) {
+                lastFaultHaptic = -1;
+            }
+        }
+        if ((fraction > 0.002f && next <= 0.002f) || (fraction < 0.998f && next >= 0.998f) || crossedFault) {
+            Ui.haptic(this);
+        }
+        fraction = next;
+        invalidate();
+        if (listener != null) listener.onScrub(fraction);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        if (session == null || session.points.size() < 2) return false;
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            dragging = true;
+            if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            animateDrag(true);
+            updateFromX(event.getX());
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!dragging) return false;
+            updateFromX(event.getX());
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (dragging) {
+                dragging = false;
+                animateDrag(false);
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+            }
+            return true;
+        }
+        return super.onTouchEvent(event);
+    }
+
+    private float dp(float value) {
+        return value * getResources().getDisplayMetrics().density;
+    }
+
+    private float sp(float value) {
+        return Ui.typeSize(value) * getResources().getDisplayMetrics().scaledDensity;
     }
 }

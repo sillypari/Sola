@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:8897555C84 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.text.Editable;
@@ -48,6 +57,7 @@ public final class SignalsTab implements Tab {
         }
     };
 
+    // SOLA-PROV:8897555C84 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public SignalsTab(MainActivity activity, Conn conn, Bus bus) {
         this.bus = bus;
         this.page = Ui.page(activity);
@@ -55,23 +65,12 @@ public final class SignalsTab implements Tab {
 
         body.addView(Ui.text(activity, "Signals", 18, Ui.TEXT));
 
-        TextView note = Ui.note(activity,
-                "Decoded from can_database.json. Leave the box empty to list the "
-                        + "messages seen so far; type part of a message or signal name "
-                        + "to see its value.");
+        TextView note = Ui.note(activity, "Search by message or signal name.");
         note.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 10));
         body.addView(note);
 
-        search = new EditText(activity);
-        search.setHint("message or signal name");
-        search.setTextSize(13);
-        search.setTextColor(Ui.TEXT);
-        search.setHintTextColor(Ui.DIM);
-        search.setSingleLine(true);
+        search = Ui.inputField(activity, "Message or signal name", false);
         search.setInputType(InputType.TYPE_CLASS_TEXT);
-        search.setBackground(Ui.round(activity, Ui.CARD, 10, Ui.LINE));
-        search.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
-                Ui.dp(activity, 12), Ui.dp(activity, 8));
         search.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b, int c) {
@@ -89,18 +88,16 @@ public final class SignalsTab implements Tab {
         });
         body.addView(search);
 
-        status = Ui.note(activity, "Waiting for the first frame ...");
+        status = Ui.note(activity, "Waiting for the first frame…");
         status.setPadding(0, Ui.dp(activity, 8), 0, Ui.dp(activity, 8));
         body.addView(status);
 
         table = Ui.text(activity, "", 11, Ui.TEXT);
-        table.setTypeface(android.graphics.Typeface.MONOSPACE);
+        table.setTypeface(Ui.monoRegular(table.getContext()));
         table.setTextIsSelectable(true);
         body.addView(table);
 
-        TextView footer = Ui.note(activity,
-                "Values are raw * scaling + offset, exactly as the table says. "
-                        + "A dash means the vehicle has not reported that signal yet.");
+        TextView footer = Ui.note(activity, "Scaled from DBC. — = not seen yet.");
         footer.setPadding(0, Ui.dp(activity, 12), 0, 0);
         body.addView(footer);
     }
@@ -136,7 +133,7 @@ public final class SignalsTab implements Tab {
         Live live = bus.live();
         if (live == null || snapshot == null) {
             status.setText(bus.state());
-            table.setText("Loading the signal table ...");
+            table.setText("Loading the signal table…");
             return;
         }
 
@@ -188,7 +185,7 @@ public final class SignalsTab implements Tab {
             }
             sb.append('\n');
             if (++shown >= MAX_LINES) {
-                sb.append("... more messages\n");
+                sb.append("… more messages\n");
                 break;
             }
         }
@@ -226,7 +223,7 @@ public final class SignalsTab implements Tab {
             return "Nothing matches \"" + query + "\".";
         }
         if (total > shown) {
-            sb.append("... ").append(total - shown).append(" more matches\n");
+            sb.append("… ").append(total - shown).append(" more matches\n");
         }
         return sb.toString();
     }

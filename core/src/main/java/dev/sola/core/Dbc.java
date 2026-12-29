@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:80D52BDB91 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayList;
@@ -26,6 +35,7 @@ public final class Dbc {
         public final int startBit;
         public final int bitLength;
         public final boolean intel;
+        // SOLA-PROV:80D52BDB91 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         public final boolean signed;
         public final double scaling;
         public final double offset;

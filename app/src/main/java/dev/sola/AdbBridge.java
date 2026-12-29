@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:59204862D9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -30,6 +39,7 @@ import dev.sola.core.Rpc;
  */
 final class AdbBridge {
     private static final String PREFS = "ola";
+    // SOLA-PROV:59204862D9 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static final String KEY_PRIVATE = "adb_private_pem";
     private static final String KEY_PUBLIC = "adb_public_pem";
     private static final String KEY_PREVIOUS = "adb_previous_mode";
@@ -104,7 +114,7 @@ final class AdbBridge {
             return;
         }
 
-        if (logger != null) logger.accept("Provisioning SOLA ADB key over gRPC...");
+        if (logger != null) logger.accept("Provisioning SOLA ADB key over gRPC…");
         String previous = rpc.networkMode();
         String line = Provision.publicKeyLine((RSAPublicKey) pair.getPublic(), "olatool");
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

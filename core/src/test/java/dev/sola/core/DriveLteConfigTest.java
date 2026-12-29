@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:0EB3A6D308 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import org.junit.Test;
@@ -60,6 +69,7 @@ public final class DriveLteConfigTest {
     }
 
     @Test
+    // SOLA-PROV:0EB3A6D308 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public void parseInspectGen1DefaultState() {
         String raw = inspectPayload(
                 "GEN1_GEN2",

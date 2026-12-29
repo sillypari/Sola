@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:9C8EEC924A | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.BufferedWriter;
@@ -28,6 +37,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class CanRecorder {
 
+    // SOLA-PROV:9C8EEC924A | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     public enum Profile {
         RAW("Raw CAN"),
         RIDE_REPORT("Ride log");
@@ -71,6 +81,7 @@ public final class CanRecorder {
     private volatile long startNanos;
     private volatile Thread workerThread;
     private volatile Profile profile = Profile.RAW;
+    private volatile boolean chargingIntent;
     private volatile boolean[] standardFilter;
     private volatile Set<Integer> extendedFilter;
     private volatile String lastError = "";
@@ -111,6 +122,7 @@ public final class CanRecorder {
         sb.append(micros);
     }
 
+    // SOLA-PROV:9C8EEC924A | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public CanRecorder() {
     }
 
@@ -126,6 +138,12 @@ public final class CanRecorder {
 
     /** Starts a raw or filtered recording. Filter ids are only applied to ride reports. */
     public synchronized boolean start(File targetFile, Profile requestedProfile, int[] includedIds) {
+        return start(targetFile, requestedProfile, includedIds, false);
+    }
+
+    /** Starts a recording and persists the user's intended session type in the log header. */
+    public synchronized boolean start(File targetFile, Profile requestedProfile, int[] includedIds,
+                                      boolean treatAsCharging) {
         if (recording.get()) {
             return false;
         }
@@ -142,6 +160,7 @@ public final class CanRecorder {
         this.startTimeMs = System.currentTimeMillis();
         this.startNanos = System.nanoTime();
         this.profile = requestedProfile == null ? Profile.RAW : requestedProfile;
+        this.chargingIntent = treatAsCharging;
         this.frameCount.set(0);
         this.bytesWritten.set(0);
         this.droppedFrames.set(0);
@@ -264,6 +283,10 @@ public final class CanRecorder {
         return profile;
     }
 
+    public boolean chargingIntent() {
+        return chargingIntent;
+    }
+
     public String lastError() {
         return lastError;
     }
@@ -292,8 +315,11 @@ public final class CanRecorder {
 
             // Header comments with metadata
             String header = String.format(Locale.ROOT,
-                    "# CAN Recording Session\n# Started: %d (%s)\n# Profile: %s\n# Interface: vcan0\n# Format: (timestamp) vcan0 ID#DATA\n",
-                    startTimeMs, new java.util.Date(startTimeMs).toString(), profile.label);
+                    "# CAN Recording Session\n# Started: %d (%s)\n# Profile: %s\n"
+                            + "# Intended session: %s\n# Interface: vcan0\n"
+                            + "# Format: (timestamp) vcan0 ID#DATA\n",
+                    startTimeMs, new java.util.Date(startTimeMs).toString(), profile.label,
+                    chargingIntent ? "Charging" : "Automatic");
             writer.write(header);
             bytesWritten.addAndGet(header.length());
 

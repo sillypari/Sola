@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:9CC0BEB3D4 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.ArrayList;
@@ -9,15 +18,30 @@ import java.util.function.BooleanSupplier;
 
 /** One completed ECU report for the Ola diagnostic application's status filter. */
 public final class DtcReport {
+    // SOLA-PROV:9CC0BEB3D4 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public static final int STATUS_FILTER = 0x09;
     static final int SERVICE = 0x19;
     static final int SUBFUNCTION = 0x02;
+    static final int SUBFUNCTION_COUNT = 0x01;
+
+    /** Result of an optional UDS {@code 19 01 09} ({@code reportNumberOfDTCByStatusMask}) probe. */
+    public static final class CountResult {
+        public final int availableStatusMask;
+        public final int formatIdentifier;
+        public final int dtcCount;
+
+        private CountResult(int availableStatusMask, int formatIdentifier, int dtcCount) {
+            this.availableStatusMask = availableStatusMask;
+            this.formatIdentifier = formatIdentifier;
+            this.dtcCount = dtcCount;
+        }
+    }
 
     public enum Ecu {
         VCU(0x786, 0x7B0), BMS(0x78E, 0x7B1), MCU(0x7A6, 0x7B4);
 
-        final int requestId;
-        final int replyId;
+        public final int requestId;
+        public final int replyId;
 
         Ecu(int requestId, int replyId) {
             this.requestId = requestId;
@@ -49,6 +73,17 @@ public final class DtcReport {
         public boolean isConfirmed() {
             return (status & 0x08) != 0;
         }
+
+        /**
+         * A short state derived only from the UDS {@code testFailed} bit.
+         *
+         * <p>This is deliberately independent of {@link #isConfirmed()}. A confirmed DTC can be
+         * either failing now ({@code 0x09}) or retained in history without a current failure
+         * ({@code 0x08}, {@code 0x28}, and similar combinations).</p>
+         */
+        public String currentStateLabel() {
+            return isCurrent() ? "Failed now" : "Not failed now";
+        }
     }
 
     public final Ecu ecu;
@@ -75,6 +110,29 @@ public final class DtcReport {
         byte[] reply = UdsClient.exchange(sender, source, ecu.requestId, ecu.replyId,
                 request, 4000, null, connected);
         return decode(ecu, reply);
+    }
+
+    public static CountResult readCount(Ecu ecu, UdsClient.FrameSender sender,
+                                        UdsClient.FrameSource source,
+                                        BooleanSupplier connected) throws Exception {
+        byte[] request = {SERVICE, SUBFUNCTION_COUNT, STATUS_FILTER};
+        byte[] reply = UdsClient.exchange(sender, source, ecu.requestId, ecu.replyId,
+                request, 2000, null, connected);
+        return decodeCount(reply);
+    }
+
+    public static CountResult decodeCount(byte[] reply) {
+        if (reply == null || reply.length < 6) {
+            throw new IllegalArgumentException("DTC count reply is shorter than 6 bytes: "
+                    + replyPreview(reply));
+        }
+        if ((reply[0] & 0xFF) != SERVICE + 0x40 || (reply[1] & 0xFF) != SUBFUNCTION_COUNT) {
+            throw new IllegalArgumentException("Unexpected DTC count header: " + replyPreview(reply));
+        }
+        // Ola ECUs serialize the 16-bit 19 01 DTC count little-endian (confirmed in bcm_file.bin @ 0x352BE
+        // and live BMS returning 02 00 for 2 stored DTCs).
+        int count = (reply[4] & 0xFF) | ((reply[5] & 0xFF) << 8);
+        return new CountResult(reply[2] & 0xFF, reply[3] & 0xFF, count);
     }
 
     public static DtcReport decode(Ecu ecu, byte[] reply) {
@@ -113,8 +171,25 @@ public final class DtcReport {
         return quality == Quality.MALFORMED_TRAILING_BYTES;
     }
 
+    /**
+     * Matches the 5-byte VCU stub response observed on {@code bcm_file.bin}: {@code 59 02 <mask> 00 <stale>}.
+     * Byte 3 is forced to {@code 0x00} and byte 4 is uninitialized leftover buffer data because the
+     * firmware's {@code 0x19 0x02} callback increments response length by 2 without emitting a DTC.
+     */
+    public boolean isKnownVcuEmptyStub() {
+        return ecu == Ecu.VCU
+                && records.isEmpty()
+                && rawPayload.length == 5
+                && trailingBytes.length == 2
+                && (trailingBytes[0] & 0xFF) == 0x00;
+    }
+
     public String trailingHex() {
         return replyPreview(trailingBytes);
+    }
+
+    public String rawHex() {
+        return replyPreview(rawPayload);
     }
 
     private static String replyPreview(byte[] reply) {

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:F298053475 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.app.Notification;
@@ -45,6 +54,7 @@ public final class HudOverlayService extends Service {
     private View drawerView;
     private boolean isDrawerOpen = false;
 
+    // SOLA-PROV:F298053475 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private CanReader canReader;
     private SharedPreferences prefs;
 

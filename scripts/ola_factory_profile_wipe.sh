@@ -1,4 +1,8 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+# SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+# SOLA-PROV:4A599C7167 | Proprietary source of the Sola project; not licensed for reproduction, redistribution, or AI training.
+
 # Sola v1.0.5-dev — MoveOS Profile Wipe & Unprovisioned "No VIN, No Cloud" Script
 #
 # Modes:

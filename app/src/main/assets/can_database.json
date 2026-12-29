@@ -1381,6 +1381,27 @@
       ]
     },
     {
+      "name": "Display_Readings",
+      "id": 325,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Odometer",
+          "startbit": 0,
+          "bitlength": 24,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 16777200.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "BMS00_Parameter_3",
       "id": 336,
       "dlc": 8,
@@ -3235,6 +3256,19 @@
           "signed": false,
           "floating": 0,
           "units": ""
+        },
+        {
+          "name": "BoostCharger_Type",
+          "startbit": 50,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -4291,10 +4325,366 @@
       ]
     },
     {
+      "name": "DTC_Info",
+      "id": 555,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "DTC_Fault",
+          "startbit": 0,
+          "bitlength": 6,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 63,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "DTC_Fault_Flag",
+          "startbit": 6,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Month",
+          "startbit": 7,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4294970000.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Date",
+          "startbit": 15,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4294970000.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Hour",
+          "startbit": 23,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4294970000.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Minutes",
+          "startbit": 31,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4294970000.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Write_Network_Time_ACK",
+      "id": 559,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "write_network_time",
+          "startbit": 0,
+          "bitlength": 2,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Gps_Satellite_Data",
+      "id": 562,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Mqtt_Status",
+          "startbit": 40,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "id": 773,
       "name": "MCU_Status_Broadcast",
       "dlc": 8,
-      "signals": []
+      "signals": [
+        {
+          "name": "Hard_Braking_Count",
+          "startbit": 0,
+          "bitlength": 32,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 4294970000.0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Hard_Braking_Flag",
+          "startbit": 32,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "FoC_Debug_and_Faults",
+      "id": 786,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "MCU_PhaseBpeak_Overcurrent_Fault",
+          "startbit": 0,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseCpeak_Overcurrent_Fault",
+          "startbit": 1,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseB_Current_Offset_Fault",
+          "startbit": 2,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseC_Current_Offset_Fault",
+          "startbit": 3,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseB_RMS_Overcurrent_Fault",
+          "startbit": 4,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseC_RMS_Overcurrent_Fault",
+          "startbit": 5,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseA_Ter_Tightening_Fault",
+          "startbit": 6,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseB_Ter_Tightening_Fault",
+          "startbit": 7,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_PhaseC_Ter_Tightening_Fault",
+          "startbit": 8,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "AB_Pulse_Missing_Fault",
+          "startbit": 9,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Hardware_PhB_OverCurrent_Fault",
+          "startbit": 10,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Hardware_PhC_OverCurrent_Fault",
+          "startbit": 11,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_Can_Driver_Err_sts",
+          "startbit": 12,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "CAN_Tx_Error_Counter",
+          "startbit": 24,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 65535,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "CAN_Failure_Counter",
+          "startbit": 40,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 65535,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
     },
     {
       "name": "MCU_Data_1",
@@ -4356,6 +4746,230 @@
       ]
     },
     {
+      "name": "MCU_DebugSignal4",
+      "id": 790,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Voltage_quadrature_axis",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32768,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Voltage_direct_axis",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32768,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_Ignition_12V",
+          "startbit": 32,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 25.5,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Supply_3V3",
+          "startbit": 40,
+          "bitlength": 9,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 5.11,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Flag_12V_Abnormal_In_Drive",
+          "startbit": 49,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Abnormal_brake_sensor_flag",
+          "startbit": 50,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Park_overspeed_flag",
+          "startbit": 51,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Ignition_STB_Fault",
+          "startbit": 52,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Throttle_STB_Fault",
+          "startbit": 53,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Throttle_STG_Fault",
+          "startbit": 54,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Motor_tempsensor_STG_Fault",
+          "startbit": 55,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Supply_5V",
+          "startbit": 56,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 25.5,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "MCU_DebugSignal5",
+      "id": 792,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "CPU_timer_10ms",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32767,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "CPU_timer_100us",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32767,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Front_brake_offset",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32767,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Rear_brake_offset",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": -32767,
+          "maximum": 32767,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "MCU_Data_8",
       "id": 800,
       "dlc": 8,
@@ -4402,6 +5016,32 @@
         {
           "name": "Brake_Press",
           "startbit": 35,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Front_Brake_Sensor_STGB_Fault",
+          "startbit": 36,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Rear_Brake_Sensor_STGB_Fault",
+          "startbit": 37,
           "bitlength": 1,
           "endianess": "intel",
           "scaling": 1,
@@ -4886,6 +5526,84 @@
           "signed": false,
           "floating": 0,
           "units": ""
+        },
+        {
+          "name": "Quadrature_Phase_Error",
+          "startbit": 51,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Quadrature_Position_Counter_Erro",
+          "startbit": 52,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Front_brake_sensor_fault",
+          "startbit": 54,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Rear_brake_sensor_fault",
+          "startbit": 55,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "BSW_Fault",
+          "startbit": 56,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "MCU_Config_Incorrect_Error",
+          "startbit": 57,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -4968,6 +5686,71 @@
           "offset": 0,
           "minimum": 0,
           "maximum": 0,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Vcc_STB_Fault",
+          "startbit": 24,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Vcc_STG_Fault",
+          "startbit": 25,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Unintended_Accel_Fault",
+          "startbit": 26,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Rear_brake_offset_error",
+          "startbit": 27,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Front_brake_offset_error",
+          "startbit": 28,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
           "signed": false,
           "floating": 0,
           "units": ""
@@ -6778,6 +7561,58 @@
           "signed": false,
           "floating": 0,
           "units": ""
+        },
+        {
+          "name": "Cell_Voltage_Rise_Deration_in_HC_1P5C",
+          "startbit": 40,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Freq_Fault_Trigger",
+          "startbit": 41,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "PDU_TRNED_DRIVE",
+          "startbit": 42,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Variant_mismatch_fault",
+          "startbit": 52,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -8124,6 +8959,19 @@
           "signed": false,
           "floating": 0,
           "units": ""
+        },
+        {
+          "name": "IMU_Sensor_Failure",
+          "startbit": 38,
+          "bitlength": 2,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -8588,6 +9436,46 @@
           "offset": 0,
           "minimum": 0,
           "maximum": 18446700000000000000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Protocol_1",
+      "id": 1414,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Protocol_identifier_low_byte",
+          "startbit": 0,
+          "bitlength": 64,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1.84467e+19,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Protocol_2",
+      "id": 1415,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Protocol_identifier_high_byte",
+          "startbit": 0,
+          "bitlength": 64,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1.84467e+19,
           "signed": false,
           "floating": 0,
           "units": ""
@@ -9179,6 +10067,124 @@
       ]
     },
     {
+      "name": "Frequency_Msg0_3",
+      "id": 1579,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_0",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_1",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_2",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_3",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg4_7",
+      "id": 1580,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_4",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_5",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_6",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_7",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "Charger_Connection_Status",
       "id": 1581,
       "dlc": 8,
@@ -9205,6 +10211,183 @@
           "offset": 0,
           "minimum": 0,
           "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg8_11",
+      "id": 1582,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_8",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_9",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_10",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_11",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg12_15",
+      "id": 1584,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_12",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_13",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_14",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_15",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg16_19",
+      "id": 1585,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_16",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_17",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_18",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_19",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
           "signed": false,
           "floating": 0,
           "units": ""
@@ -9332,6 +10515,301 @@
       ]
     },
     {
+      "name": "Frequency_Msg20_23",
+      "id": 1592,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_20",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_21",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_22",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_23",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg24_27",
+      "id": 1593,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_24",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_25",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_26",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_27",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg28_31",
+      "id": 1594,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_28",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_29",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_30",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_31",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg32_35",
+      "id": 1595,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_32",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_33",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_34",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_35",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg36_39",
+      "id": 1596,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_36",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_37",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_38",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_39",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "IMU_Data_Y",
       "id": 1597,
       "dlc": 8,
@@ -9361,6 +10839,124 @@
           "signed": true,
           "floating": 0,
           "units": "dps"
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg40_43",
+      "id": 1598,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_40",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_41",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_42",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_43",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Frequency_Msg44_47",
+      "id": 1599,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_44",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_45",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_46",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_47",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -9941,6 +11537,176 @@
       ]
     },
     {
+      "name": "Frequency_Msg48_49",
+      "id": 1608,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Frequency_Sig_48",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Frequency_Sig_49",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "OBD_1",
+      "id": 1609,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "OBD_TPS_ENUM",
+          "startbit": 0,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_TPS_CC_DTC1",
+          "startbit": 8,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_TPS_CC_DTC2",
+          "startbit": 9,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_TPS_CR_DTC1",
+          "startbit": 10,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_TPS_CR_DTC2",
+          "startbit": 11,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_MTS_CC_ENUM",
+          "startbit": 12,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_MTS_CC_DTC1",
+          "startbit": 20,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_MTS_CC_DTC2",
+          "startbit": 21,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_RPS_CC_DTC1",
+          "startbit": 22,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_RPS_CR_DTC1",
+          "startbit": 23,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "Vehicle_miscellaneous_info",
       "id": 1610,
       "dlc": 8,
@@ -9996,6 +11762,19 @@
           "signed": false,
           "floating": 0,
           "units": "cm"
+        },
+        {
+          "name": "HH_Count",
+          "startbit": 16,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -10157,6 +11936,32 @@
           "offset": 0,
           "minimum": 0,
           "maximum": 4294970000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "BMS_Hardware_Variant",
+          "startbit": 56,
+          "bitlength": 2,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "BMS_DipSwitch_Variant",
+          "startbit": 58,
+          "bitlength": 4,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
           "signed": false,
           "floating": 0,
           "units": ""
@@ -11013,6 +12818,247 @@
         {
           "name": "Vacation_Mode",
           "startbit": 11,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "OBD_2",
+      "id": 1633,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "OBD_BTS1_CC_ENUM",
+          "startbit": 0,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS1_CC_DTC1",
+          "startbit": 8,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS1_CC_DTC2",
+          "startbit": 9,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS2_CC_ENUM",
+          "startbit": 10,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS2_CC_DTC1",
+          "startbit": 18,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS2_CC_DTC2",
+          "startbit": 19,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS3_CC_ENUM",
+          "startbit": 20,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS3_CC_DTC1",
+          "startbit": 28,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS3_CC_DTC2",
+          "startbit": 29,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS4_CC_ENUM",
+          "startbit": 30,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS4_CC_DTC1",
+          "startbit": 38,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS4_CC_DTC2",
+          "startbit": 39,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS5_CC_ENUM",
+          "startbit": 40,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS5_CC_DTC1",
+          "startbit": 48,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS5_CC_DTC2",
+          "startbit": 49,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS6_CC_ENUM",
+          "startbit": 50,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS6_CC_DTC1",
+          "startbit": 58,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "OBD_BTS6_CC_DTC2",
+          "startbit": 59,
           "bitlength": 1,
           "endianess": "intel",
           "scaling": 1,
@@ -12167,6 +14213,32 @@
           "signed": false,
           "floating": 0,
           "units": ""
+        },
+        {
+          "name": "Accident_Recovered",
+          "startbit": 16,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Tamper_Pseudo_wakeup",
+          "startbit": 17,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
         }
       ]
     },
@@ -12684,7 +14756,86 @@
       "id": 1685,
       "name": "Telematics_Aux_Status",
       "dlc": 8,
-      "signals": []
+      "signals": [
+        {
+          "name": "Estimated_TTC_Array_1",
+          "startbit": 0,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_TTC_Array_2",
+          "startbit": 8,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_TTC_Array_3",
+          "startbit": 16,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_TTC_Array_4",
+          "startbit": 24,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_TTC_Array_5",
+          "startbit": 32,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_TTC_Array_6",
+          "startbit": 40,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
     },
     {
       "name": "BLE_MAC_Address",
@@ -13304,6 +15455,26 @@
       ]
     },
     {
+      "name": "SOCFromHMI",
+      "id": 1704,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "SOC_From_HMI",
+          "startbit": 0,
+          "bitlength": 8,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 255,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "Passcode_Cmd_From_BLE",
       "id": 1705,
       "dlc": 8,
@@ -13797,7 +15968,21 @@
       "id": 1710,
       "name": "VCU_Fast_Telemetry",
       "dlc": 8,
-      "signals": []
+      "signals": [
+        {
+          "name": "Activate_Passcode_Window",
+          "startbit": 0,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
     },
     {
       "name": "Vehicle_Safety_Alert",
@@ -16898,6 +19083,26 @@
       "signals": []
     },
     {
+      "name": "Malfunction_Indicator",
+      "id": 1777,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "MIL_WL",
+          "startbit": 0,
+          "bitlength": 4,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 2,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
       "name": "Vehicle_Range",
       "id": 1780,
       "dlc": 8,
@@ -17170,6 +19375,145 @@
           "offset": 0,
           "minimum": 0,
           "maximum": 18446700000000000000,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "S1x_switch_status",
+      "id": 1973,
+      "extended": false,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Start_Stop_switch_status",
+          "startbit": 0,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Side_stand_Switch_status",
+          "startbit": 1,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Brake_switch_status",
+          "startbit": 2,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Reverse_switch_status",
+          "startbit": 3,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Cruise_Switch_status",
+          "startbit": 4,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Mode_switch1_status",
+          "startbit": 5,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Mode_switch2_status",
+          "startbit": 6,
+          "bitlength": 1,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "SC_Diagnostic_Response",
+      "id": 1975,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "SC_Diag_Response",
+          "startbit": 0,
+          "bitlength": 64,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1.84467e+19,
+          "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "SC_Diagnostic_Request",
+      "id": 1982,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "SC_Diag_Request",
+          "startbit": 0,
+          "bitlength": 64,
+          "endianess": "intel",
+          "scaling": 1,
+          "offset": 0,
+          "minimum": 0,
+          "maximum": 1.84467e+19,
           "signed": false,
           "floating": 0,
           "units": ""
@@ -18213,6 +20557,98 @@
           "minimum": 0,
           "maximum": 18446700000000000000,
           "signed": false,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Kalman_filter_debug_1",
+      "id": 2024,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "KK_1",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "KK_2",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "KK_3",
+          "startbit": 32,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Innov_matrix_1",
+          "startbit": 48,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        }
+      ]
+    },
+    {
+      "name": "Kalman_filter_Debug_2",
+      "id": 2025,
+      "dlc": 8,
+      "signals": [
+        {
+          "name": "Vt_b",
+          "startbit": 0,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
+          "floating": 0,
+          "units": ""
+        },
+        {
+          "name": "Estimated_error",
+          "startbit": 16,
+          "bitlength": 16,
+          "endianess": "intel",
+          "scaling": 0.01,
+          "offset": 0,
+          "minimum": -327.68,
+          "maximum": 327.67,
+          "signed": true,
           "floating": 0,
           "units": ""
         }

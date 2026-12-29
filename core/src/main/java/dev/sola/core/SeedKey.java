@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:66833DA4AF | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.nio.charset.StandardCharsets;
@@ -19,7 +28,7 @@ public final class SeedKey {
     /** Diagnostic ECU addressing pairs (physical request ID -> physical response ID). */
     public enum Ecu {
         BMS(0x078E, 0x07B1, new int[]{0x36, 0x2B, 0x4F, 0x13}, new int[]{0x4D, 0x0D, 0x35, 0x2F}),
-        VCU(0x0786, 0x07B0, new int[]{0x63, 0x3D, 0x45, 0x13}, new int[]{0x1E, 0x2B, 0x04, 0x3E}),
+        VCU(0x0786, 0x07B0, new int[]{0x63, 0x3D, 0x45, 0x13}, new int[]{0x1E, 0x2B, 0x05, 0x3E}),
         MCU(0x07A6, 0x07B4, new int[]{0x27, 0x43, 0x02, 0x17}, new int[]{0x27, 0x43, 0x02, 0x17});
 
         public final int txId;
@@ -40,6 +49,7 @@ public final class SeedKey {
     }
 
     private static final int[] MOD255_MULT = {7, 5, 1, 8};
+    // SOLA-PROV:66833DA4AF | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final int[] XOR_CONST = {0x17, 0x43, 0x08, 0x2D};
     private static final char[] HEX_DIGITS = "0123456789ABCDEF".toCharArray();
 
@@ -65,10 +75,10 @@ public final class SeedKey {
     }
 
     private static byte[] generateLegacyKey(String level, byte[] seed) {
-        byte[] out = new byte[seed.length];
         if (!"01".equals(level) && !"03".equals(level)) {
-            return out;
+            throw new IllegalArgumentException("Unsupported legacy SecurityAccess level: " + level);
         }
+        byte[] out = new byte[seed.length];
         for (int i = 0; i < seed.length; i++) {
             int b = seed[i] & 0xFF;
             out[i] = (byte) ((((b ^ 0x33) + 1) & 0xFF) ^ 0x96);
@@ -118,6 +128,7 @@ public final class SeedKey {
         return asciiHex.toString().getBytes(StandardCharsets.US_ASCII);
     }
 
+    // SOLA-PROV:66833DA4AF | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static int hex2decPair(int lowAscii, int highAscii) {
         return asciiHexDigit(lowAscii) + 16 * asciiHexDigit(highAscii);
     }
@@ -129,7 +140,8 @@ public final class SeedKey {
         if (code >= 'A' && code <= 'F') {
             return code - 0x37;
         }
-        return 0;
+        throw new IllegalArgumentException("Invalid ASCII hex digit in seed: 0x"
+                + Integer.toHexString(code & 0xFF));
     }
 
     /** Returns true if every byte in the seed is zero (ECU already unlocked). */

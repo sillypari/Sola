@@ -8,3 +8,18 @@ captures/
 .cxx/
 .DS_Store
 docs/ota-release-guide.md
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+
+# Local diagnostic captures & QA scratch artifacts
+.diagnostic-*
+.qa/
+local-logs/
+candump*.log*
+candump*.txt
+docs/sola_typography_and_microcopy_audit.html

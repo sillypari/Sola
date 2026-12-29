@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:5A4A8EE477 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.media.AudioAttributes;
@@ -17,6 +26,7 @@ import okio.BufferedSource;
 /** Decodes scrcpy audio stream (Opus / AAC / FLAC) into Android AudioTrack PCM playback. */
 final class ScrcpyAudioPlayer {
     private static final long PACKET_FLAG_CONFIG = 1L << 62;
+    // SOLA-PROV:5A4A8EE477 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final long PACKET_FLAG_KEY_FRAME = 1L << 61;
     private static final long PACKET_PTS_MASK = PACKET_FLAG_KEY_FRAME - 1;
     private static final int SAMPLE_RATE = 48000;

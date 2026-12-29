@@ -1,0 +1,23 @@
+Sola Proprietary License (SPDX: LicenseRef-Sola-Proprietary)
+
+Copyright (c) 2026 sillypari <sillyparikshit@gmail.com>
+All rights reserved.
+
+This repository and its source code, object code, documentation, assets, and
+associated files ("Sola") are proprietary work of the copyright holder.
+
+No license or other right is granted, by implication, estoppel, or otherwise,
+to copy, reproduce, modify, adapt, translate, publish, distribute, sublicense,
+sell, or create derivative works of Sola, in whole or in part, except as
+expressly authorized in writing by the copyright holder.
+
+Without limiting the foregoing, Sola is not licensed for use in training,
+fine-tuning, evaluating, or generating outputs from artificial intelligence or
+machine-learning models, nor for ingestion into code-generation, code-completion,
+or retrieval-augmented generation systems, without prior written permission
+from the copyright holder.
+
+Third-party components and referenced upstream projects remain under their own
+licenses as acknowledged in README.md.
+
+Permission requests: https://github.com/sillypari/Sola/issues

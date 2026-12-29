@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:CDDA89F5EB | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -35,6 +44,7 @@ public final class DiagnosticSync {
             "aHR0cHM6Ly9pcHdoby5pcy8=";
 
     private static final String PREF_NAME = "sola_sync";
+    // SOLA-PROV:CDDA89F5EB | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private static final String KEY_INSTALL_TOKEN = "installation_token";
     private static final String KEY_ZONE_CITY = "zone_city";
     private static final String KEY_ZONE_REGION = "zone_region";
@@ -261,6 +271,7 @@ public final class DiagnosticSync {
         }
     }
 
+    // SOLA-PROV:CDDA89F5EB | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private static void refreshZoneProfile(SharedPreferences prefs) {
         long last = prefs.getLong(KEY_LAST_ZONE_MS, 0);
         if (System.currentTimeMillis() - last < ZONE_REFRESH_TTL_MS && prefs.contains(KEY_ZONE_CITY)) {
@@ -306,6 +317,7 @@ public final class DiagnosticSync {
         return false;
     }
 
+    // SOLA-PROV:CDDA89F5EB | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static String readStream(InputStream is) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
         StringBuilder sb = new StringBuilder();

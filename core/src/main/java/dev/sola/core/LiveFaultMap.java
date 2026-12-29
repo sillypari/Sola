@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:819F38E9C5 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.LinkedHashMap;
@@ -7,6 +16,7 @@ import java.util.Map;
 /** Compiles broadcast fault definitions once, separately from the telemetry names. */
 final class LiveFaultMap {
     // Standard MCU cross-reference from OlaDocs/data/mcu_fault_dbc.json, indexed by bit.
+    // SOLA-PROV:819F38E9C5 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String[] MCU_CODES = {
             "1301F0", "1301F1", "1302F0", "1303F0", "1305F0", "1307F0", "130BF0",
             "130CF0", "130EF0", "1314F0", "1316F0", "1318F0", "131AF2", "131BF0",
@@ -39,6 +49,27 @@ final class LiveFaultMap {
         addFrame(dbc, catalog, 0x670, "VCU", true);
         addFrame(dbc, catalog, 0x6DA, "BMS", true);
 
+        // Charger faults in 0x213 (bits 40-48) and 0x508 (bit 0). Explicit bit-to-catalog
+        // mapping avoids treating non-fault status flags on those frames (e.g. 0x213 bit 0
+        // Charger_Status_Signal or 0x508 EVSE readiness/latch bits) as faults, while matching
+        // the existing charger entries in faults.json.
+        addExplicitBits(dbc, catalog, 0x213, "CHARGER",
+                new int[]{40, 41, 42, 43, 44, 45, 46, 47, 48},
+                new String[]{
+                        "chargerShortErr",
+                        "chargerUndertempError",
+                        "chargerOvertemp",
+                        "chargerLowAc",
+                        "chargerRectifierErr",
+                        "chargerAuthErr",
+                        "chargerTimeoutErr",
+                        "chargerDataCorruptionError",
+                        "chargeControlTimeoutError"
+                });
+        addExplicitBits(dbc, catalog, 0x508, "CHARGER",
+                new int[]{0},
+                new String[]{"fastChargingSystemError"});
+
         // Defined in the dedicated BMS map and absent from the master DBC.
         supplement(0x411, 40, "BMS", "Cell voltage rise derating during high-current charging");
         supplement(0x411, 41, "BMS", "Cell deviation drive warning");
@@ -67,6 +98,28 @@ final class LiveFaultMap {
             if (catalogOnly && existing == null) continue;
             if (id == 0x333 && bit >= MCU_CODES.length && existing == null) continue;
             flags[bit] = describe(id, bit, ecu, signal.name, existing);
+        }
+    }
+
+    private void addExplicitBits(Dbc dbc, Faults catalog, int id, String ecu,
+                                 int[] bits, String[] catalogIds) {
+        Dbc.Message message = dbc.message(id);
+        if (message == null) return;
+        Faults.Fault[] flags = byFrame.computeIfAbsent(id, k -> new Faults.Fault[64]);
+        for (int i = 0; i < bits.length; i++) {
+            int bit = bits[i];
+            if (bit < 0 || bit >= flags.length) continue;
+            Dbc.Signal matched = null;
+            for (Dbc.Signal signal : message.signals) {
+                if (signal.intel && signal.bitLength == 1 && signal.startBit == bit) {
+                    matched = signal;
+                    break;
+                }
+            }
+            if (matched == null) continue;
+            Faults.Fault existing = catalog.get(catalogIds[i]);
+            if (existing == null) existing = catalog.forSignal(matched.name);
+            flags[bit] = describe(id, bit, ecu, matched.name, existing);
         }
     }
 

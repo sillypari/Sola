@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:F09B9028C0 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.io.BufferedReader;
@@ -63,6 +72,7 @@ public final class CanDumpAnalyzer {
         public final double rpm;
         public final double odoKm;
         public final double packC;
+        // SOLA-PROV:F09B9028C0 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
         public final double mcuC;
         public final double motorC;
         public final double inclinationDeg;
@@ -80,22 +90,29 @@ public final class CanDumpAnalyzer {
         public final double cellSpreadMv;
         public final double[] cells;
         public final boolean cellsSynchronized;
+        public final boolean[] balancing;
+        public final boolean charging;
+        public final boolean plugged;
         public final String driveMode;
         public final int activeFaults;
         public final String[] faultLabels;
 
         Point(long elapsedMs, Live.Snapshot s, boolean cellsSynchronized) {
+            this(elapsedMs, s, cellsSynchronized, false);
+        }
+
+        Point(long elapsedMs, Live.Snapshot s, boolean cellsSynchronized, boolean mcuSilent) {
             this.elapsedMs = elapsedMs;
-            this.speedKph = s.speedKph;
+            this.speedKph = mcuSilent ? Double.NaN : s.speedKph;
             this.soc = s.soc;
             this.packV = s.packV;
             this.packA = s.packA;
             this.powerKw = finite(s.powerW()) ? s.powerW() / 1000.0 : Double.NaN;
-            this.rpm = s.rpm;
+            this.rpm = mcuSilent ? Double.NaN : s.rpm;
             this.odoKm = s.odoKm;
             this.packC = s.packC;
-            this.mcuC = s.mcuC;
-            this.motorC = s.motorC;
+            this.mcuC = mcuSilent ? Double.NaN : s.mcuC;
+            this.motorC = mcuSilent ? Double.NaN : s.motorC;
             this.inclinationDeg = s.inclinationDeg;
             this.acceleration = s.acceleration;
             this.dischargeLimitKw = s.maxDischargePower;
@@ -111,6 +128,9 @@ public final class CanDumpAnalyzer {
             this.cellSpreadMv = finite(s.cellSpreadV()) ? s.cellSpreadV() * 1000.0 : Double.NaN;
             this.cells = s.cells.clone();
             this.cellsSynchronized = cellsSynchronized;
+            this.balancing = s.balancing.clone();
+            this.charging = s.charging == 1;
+            this.plugged = s.plugged == 1;
             this.driveMode = s.driveMode == null ? "" : s.driveMode;
             this.activeFaults = s.activeFaults == null ? 0 : s.activeFaults.size();
             if (s.activeFaults == null || s.activeFaults.isEmpty()) {
@@ -122,6 +142,53 @@ public final class CanDumpAnalyzer {
                     this.faultLabels[i] = fault.component + ": " + fault.title;
                 }
             }
+        }
+    }
+
+    /** Aggregated fault occurrence window captured from decoded frames. */
+    public static final class FaultEvent {
+        public final String id;
+        public final String title;
+        public final String component;
+        public final String severity;
+        public final String source;
+        public final String mappedCode;
+        public final long firstElapsedMs;
+        public long lastElapsedMs;
+        public int occurrences;
+
+        FaultEvent(Faults.Fault fault, long elapsedMs) {
+            this.id = fault.id;
+            this.title = fault.title;
+            this.component = fault.component;
+            this.severity = fault.severity;
+            this.source = fault.source == null ? "" : fault.source;
+            this.mappedCode = fault.mappedCode == null ? "" : fault.mappedCode;
+            this.firstElapsedMs = elapsedMs;
+            this.lastElapsedMs = elapsedMs;
+            this.occurrences = 1;
+        }
+
+        public String label() {
+            return component + ": " + title;
+        }
+
+        public long durationMs() {
+            return Math.max(0L, lastElapsedMs - firstElapsedMs);
+        }
+
+        public boolean critical() {
+            return Faults.CRITICAL.equals(severity);
+        }
+
+        public boolean warning() {
+            return Faults.WARNING.equals(severity);
+        }
+
+        private int severityRank() {
+            if (critical()) return 0;
+            if (warning()) return 1;
+            return 2;
         }
     }
 
@@ -148,7 +215,9 @@ public final class CanDumpAnalyzer {
     public static final class Session {
         public final String sourceName;
         public final long sourceBytes;
+        // SOLA-PROV:F09B9028C0 | Sola proprietary code; reuse requires written permission (see LICENSE).
         public String profile = "Imported recording";
+        public String intendedSession = "Automatic";
         public long frames;
         public long knownFrames;
         public long invalidLines;
@@ -166,6 +235,8 @@ public final class CanDumpAnalyzer {
         public double dischargeAh;
         public double regenAh;
         public double chargeInputAh;
+        public long chargeInputMs;
+        public boolean chargeInferredFromFlow;
         public double brakeRegenWh;
         public double coastRegenWh;
         public int energySamples;
@@ -178,6 +249,8 @@ public final class CanDumpAnalyzer {
         public double peakRpm = Double.NaN;
         public double peakDischargeKw = Double.NaN;
         public double peakRegenKw = Double.NaN;
+        public double peakChargeKw = Double.NaN;
+        public double peakChargeA = Double.NaN;
         public double minPackV = Double.NaN;
         public double maxPackV = Double.NaN;
         public double minPackA = Double.NaN;
@@ -202,6 +275,7 @@ public final class CanDumpAnalyzer {
         public int rearBrakePresses;
         public long brakeHeldMs;
         public long brakeRegenMs;
+        // SOLA-PROV:F09B9028C0 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
         public int maxMcuDeration;
         public int maxMotorDeration;
         public long deratingMs;
@@ -215,6 +289,8 @@ public final class CanDumpAnalyzer {
         public long maxSpeedGapMs;
         public int streamGapCount;
         public int movingSpeedGapCount;
+        public int mcuZeroFramesSkipped;
+        public int mcuTempZeroDropouts;
         /** Ride-derived DC step resistance. It is not a controlled HPPC result. */
         public double apparentPackResistanceMilliOhm = Double.NaN;
         public final double[] apparentCellResistanceMilliOhm = new double[14];
@@ -235,6 +311,7 @@ public final class CanDumpAnalyzer {
         public final List<Point> points = new ArrayList<>();
         public final List<IdStat> topIds = new ArrayList<>();
         public final Set<String> faults = new LinkedHashSet<>();
+        public final List<FaultEvent> faultEvents = new ArrayList<>();
         public final Map<String, Long> modeMs = new LinkedHashMap<>();
         public final Map<String, ModeStat> modeStats = new LinkedHashMap<>();
 
@@ -276,6 +353,7 @@ public final class CanDumpAnalyzer {
             return energyUsedWh > 1.0 ? regenWh * 100.0 / energyUsedWh : Double.NaN;
         }
 
+        // SOLA-PROV:F09B9028C0 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
         public double averageMovingSpeedKph() {
             return movingMs > 0 ? distanceKm / (movingMs / 3_600_000.0) : Double.NaN;
         }
@@ -289,9 +367,37 @@ public final class CanDumpAnalyzer {
         }
 
         public String sessionKind() {
-            if (chargeInputWh > 5.0 && distanceKm < 0.2) return "Charging";
-            if (distanceKm > 0.2 || movingMs > 30_000L) return "Ride";
+            boolean charging = hasChargingEvidence();
+            boolean ride = hasRideEvidence();
+            if (charging && ride) return "Mixed";
+            if (charging || (intendedCharging() && !ride)) return "Charging";
+            if (ride) return "Ride";
             return "Stationary capture";
+        }
+
+        public boolean intendedCharging() {
+            return "Charging".equalsIgnoreCase(intendedSession);
+        }
+
+        public boolean hasChargingEvidence() {
+            return chargeInputWh > 5.0 && chargeInputMs >= 5_000L;
+        }
+
+        public boolean hasRideEvidence() {
+            return distanceKm > 0.2 || movingMs > 30_000L;
+        }
+
+        /** The explicit switch wins; otherwise only a charging-only capture opens as charging. */
+        public boolean prefersChargingReport() {
+            return intendedCharging() || "Charging".equals(sessionKind());
+        }
+
+        public boolean chargingIntentMismatch() {
+            return intendedCharging() && !hasChargingEvidence();
+        }
+
+        public double averageChargeKw() {
+            return chargeInputMs > 0L ? chargeInputWh * 3_600.0 / chargeInputMs : Double.NaN;
         }
 
         /** Full-window projection is intentionally unavailable for narrow SOC slices. */
@@ -323,13 +429,18 @@ public final class CanDumpAnalyzer {
 
         Session out = new Session(file.getName(), file.length());
         Live live = new Live(dbc, faults);
+        LiveFaultMap faultMap = new LiveFaultMap(dbc, faults);
         RawStatistics raw = new RawStatistics(dbc, out);
         Map<Integer, Long> idCounts = new LinkedHashMap<>();
+        Map<String, FaultEvent> faultEventMap = new LinkedHashMap<>();
+        Set<String> prevActiveFaultIds = new LinkedHashSet<>();
+        Set<String> currentActiveFaultIds = new LinkedHashSet<>();
         ParsedFrame parsed = new ParsedFrame();
         long readChars = 0L;
         long lastProgressAt = 0L;
         long sampleIntervalMs = INITIAL_SAMPLE_MS;
         long nextSampleAt = Long.MIN_VALUE;
+        long lastMcuFrameAt = -1L;
         long cell1To4At = -1L;
         long cell5To8At = -1L;
         long cell9To12At = -1L;
@@ -350,6 +461,8 @@ public final class CanDumpAnalyzer {
                 if (line.startsWith("#")) {
                     if (line.startsWith("# Profile:")) {
                         out.profile = line.substring("# Profile:".length()).trim();
+                    } else if (line.startsWith("# Intended session:")) {
+                        out.intendedSession = line.substring("# Intended session:".length()).trim();
                     }
                     continue;
                 }
@@ -371,6 +484,14 @@ public final class CanDumpAnalyzer {
                 Can.Frame frame = new Can.Frame(parsed.id, parsed.payload.length, parsed.payload);
                 live.onFrame(frame);
                 raw.onFrame(parsed.timestampMs, parsed.id, parsed.payload, live);
+                if (parsed.id == 0x313 && !isAllZero(parsed.payload)) {
+                    lastMcuFrameAt = parsed.timestampMs;
+                }
+                if (parsed.id == 0x6D0 || faultMap.flags(parsed.id) != null) {
+                    updateFaultEvents(parsed.timestampMs - out.firstTimestampMs,
+                            live.activeFaults(), faultEventMap,
+                            prevActiveFaultIds, currentActiveFaultIds, out.faults);
+                }
 
                 if (parsed.id == 0x1A5) cell1To4At = parsed.timestampMs;
                 else if (parsed.id == 0x1A6) cell5To8At = parsed.timestampMs;
@@ -387,11 +508,15 @@ public final class CanDumpAnalyzer {
                 boolean overdue = !cellFragment
                         && parsed.timestampMs >= nextSampleAt + sampleIntervalMs;
                 boolean emitPoint = parsed.timestampMs >= nextSampleAt && (cellSweepComplete || overdue);
+                boolean mcuSilent = lastMcuFrameAt >= 0L && parsed.timestampMs - lastMcuFrameAt > 5_000L;
                 Point emittedPoint = null;
                 if (emitPoint) {
+                    Live.Snapshot snap = live.snapshot();
                     emittedPoint = new Point(parsed.timestampMs - out.firstTimestampMs,
-                            live.snapshot(), cellSweepComplete);
+                            snap, cellSweepComplete, mcuSilent);
                     accumulate(out, previousPoint, emittedPoint);
+                    updateFaultEvents(emittedPoint.elapsedMs, snap.activeFaults,
+                            faultEventMap, prevActiveFaultIds, currentActiveFaultIds, out.faults);
                     previousPoint = emittedPoint;
                     out.points.add(emittedPoint);
                     nextSampleAt = parsed.timestampMs + sampleIntervalMs;
@@ -403,7 +528,7 @@ public final class CanDumpAnalyzer {
                 }
                 if (cellSweepComplete) {
                     Point syncPoint = emittedPoint != null ? emittedPoint
-                            : new Point(parsed.timestampMs - out.firstTimestampMs, live.snapshot(), true);
+                            : new Point(parsed.timestampMs - out.firstTimestampMs, live.snapshot(), true, mcuSilent);
                     accumulateBatteryEvidence(out, previousSyncPoint, syncPoint,
                             packResistanceSamples, cellResistanceSamples);
                     previousSyncPoint = syncPoint;
@@ -418,10 +543,19 @@ public final class CanDumpAnalyzer {
 
         if (out.frames == 0) throw new IOException("No candump frames were found");
         if (out.points.isEmpty() || out.points.get(out.points.size() - 1).elapsedMs < out.durationMs()) {
-            Point point = new Point(out.durationMs(), live.snapshot(), false);
+            boolean mcuSilent = lastMcuFrameAt >= 0L && out.lastTimestampMs - lastMcuFrameAt > 5_000L;
+            Live.Snapshot snap = live.snapshot();
+            Point point = new Point(out.durationMs(), snap, false, mcuSilent);
             accumulate(out, previousPoint, point);
+            updateFaultEvents(point.elapsedMs, snap.activeFaults,
+                    faultEventMap, prevActiveFaultIds, currentActiveFaultIds, out.faults);
             out.points.add(point);
         }
+        out.faultEvents.addAll(faultEventMap.values());
+        out.faultEvents.sort((a, b) -> {
+            int cmp = Integer.compare(a.severityRank(), b.severityRank());
+            return cmp != 0 ? cmp : Long.compare(a.firstElapsedMs, b.firstElapsedMs);
+        });
 
         if (finite(out.startOdoKm) && finite(out.endOdoKm)
                 && out.endOdoKm >= out.startOdoKm && out.endOdoKm - out.startOdoKm < 1_000.0) {
@@ -501,6 +635,8 @@ public final class CanDumpAnalyzer {
         private long lastPowerAt = -1L;
         private double lastSpeed = Double.NaN;
         private long lastSpeedAt = -1L;
+        private double lastValidMcuC = Double.NaN;
+        private double lastValidMotorC = Double.NaN;
         private long lastFrameAt = -1L;
         private String driveMode = "Unknown";
         private long lastModeAt = -1L;
@@ -518,6 +654,11 @@ public final class CanDumpAnalyzer {
         private double regenLimitKw = Double.NaN;
         private double dcdcSum;
         private int dcdcSamples;
+        private double stationaryInputWh;
+        private double stationaryInputAh;
+        private long stationaryInputMs;
+        private double stationaryInputPeakKw = Double.NaN;
+        private double stationaryInputPeakA = Double.NaN;
 
         RawStatistics(Dbc dbc, Session out) {
             this.dbc = dbc;
@@ -605,8 +746,19 @@ public final class CanDumpAnalyzer {
             if (!finite(currentA) || !finite(busV)) return;
 
             double powerW = currentA * busV;
-            if (powerW < 0.0) out.peakDischargeKw = max(out.peakDischargeKw, -powerW / 1000.0);
-            else out.peakRegenKw = max(out.peakRegenKw, powerW / 1000.0);
+            boolean stationary = !finite(lastSpeed) || lastSpeed < 1.0;
+            boolean chargeFlow = powerW > 0.0 && (charging || plugged) && stationary;
+            if (powerW < 0.0) {
+                out.peakDischargeKw = max(out.peakDischargeKw, -powerW / 1000.0);
+            } else if (chargeFlow) {
+                out.peakChargeKw = max(out.peakChargeKw, powerW / 1000.0);
+                out.peakChargeA = max(out.peakChargeA, currentA);
+            } else if (stationary) {
+                stationaryInputPeakKw = max(stationaryInputPeakKw, powerW / 1000.0);
+                stationaryInputPeakA = max(stationaryInputPeakA, currentA);
+            } else {
+                out.peakRegenKw = max(out.peakRegenKw, powerW / 1000.0);
+            }
 
             if (finite(lastPowerW) && lastPowerAt >= 0L) {
                 long dt = at - lastPowerAt;
@@ -621,9 +773,14 @@ public final class CanDumpAnalyzer {
                         out.energyUsedWh += wh;
                         out.dischargeAh += ah;
                         mode.dischargeWh += wh;
-                    } else if ((charging || plugged) && (!finite(lastSpeed) || lastSpeed < 1.0)) {
+                    } else if ((charging || plugged) && stationary) {
                         out.chargeInputWh += wh;
                         out.chargeInputAh += ah;
+                        out.chargeInputMs += dt;
+                    } else if (stationary) {
+                        stationaryInputWh += wh;
+                        stationaryInputAh += ah;
+                        stationaryInputMs += dt;
                     } else {
                         out.regenWh += wh;
                         out.regenAh += ah;
@@ -653,10 +810,26 @@ public final class CanDumpAnalyzer {
         }
 
         private void onSpeed(long at, byte[] payload) {
+            if (isAllZero(payload)) {
+                out.mcuZeroFramesSkipped++;
+                lastSpeed = Double.NaN;
+                lastSpeedAt = -1L;
+                return;
+            }
             double speed = signal(dbc, 0x313, payload, "Vehicle_speed_in_kmph");
             double rpm = signal(dbc, 0x313, payload, "Motor_RPM");
             double mcuC = signal(dbc, 0x313, payload, "MCU_Temperatute");
             double motorC = signal(dbc, 0x313, payload, "Motor_Temprature");
+            boolean warmBefore = (finite(lastValidMcuC) && lastValidMcuC >= 10.0)
+                    || (finite(lastValidMotorC) && lastValidMotorC >= 10.0);
+            if (warmBefore && finite(mcuC) && finite(motorC) && mcuC == 0.0 && motorC == 0.0) {
+                out.mcuTempZeroDropouts++;
+                mcuC = Double.NaN;
+                motorC = Double.NaN;
+            } else {
+                if (finite(mcuC) && mcuC != 0.0) lastValidMcuC = mcuC;
+                if (finite(motorC) && motorC != 0.0) lastValidMotorC = motorC;
+            }
             out.peakSpeedKph = max(out.peakSpeedKph, speed);
             if (finite(rpm)) out.peakRpm = max(out.peakRpm, Math.abs(rpm));
             out.maxMcuC = max(out.maxMcuC, mcuC);
@@ -808,6 +981,24 @@ public final class CanDumpAnalyzer {
 
         void finish() {
             if (dcdcSamples > 0) out.averageDcdcV = dcdcSum / dcdcSamples;
+            boolean inferredCharge = out.chargeInputWh <= 5.0
+                    && stationaryInputWh > 5.0
+                    && stationaryInputMs >= 10_000L
+                    && finite(out.socChange()) && out.socChange() >= 0.2
+                    && !out.hasRideEvidence();
+            if (out.chargeInputMs > 0L || inferredCharge) {
+                out.chargeInputWh += stationaryInputWh;
+                out.chargeInputAh += stationaryInputAh;
+                out.chargeInputMs += stationaryInputMs;
+                out.peakChargeKw = max(out.peakChargeKw, stationaryInputPeakKw);
+                out.peakChargeA = max(out.peakChargeA, stationaryInputPeakA);
+                out.chargeInferredFromFlow = inferredCharge;
+            } else {
+                out.regenWh += stationaryInputWh;
+                out.regenAh += stationaryInputAh;
+                out.coastRegenWh += stationaryInputWh;
+                out.peakRegenKw = max(out.peakRegenKw, stationaryInputPeakKw);
+            }
         }
     }
 
@@ -1019,6 +1210,42 @@ public final class CanDumpAnalyzer {
             high = max(high, value);
         }
         return finite(low) && finite(high) ? high - low : Double.NaN;
+    }
+
+    private static void updateFaultEvents(long elapsedMs,
+                                          List<Faults.Fault> activeFaults,
+                                          Map<String, FaultEvent> faultEventMap,
+                                          Set<String> prevActiveIds,
+                                          Set<String> currentActiveIds,
+                                          Set<String> faultLabels) {
+        currentActiveIds.clear();
+        if (activeFaults != null) {
+            for (Faults.Fault fault : activeFaults) {
+                if (fault == null || fault.id == null) continue;
+                currentActiveIds.add(fault.id);
+                FaultEvent event = faultEventMap.get(fault.id);
+                if (event == null) {
+                    event = new FaultEvent(fault, elapsedMs);
+                    faultEventMap.put(fault.id, event);
+                } else {
+                    if (!prevActiveIds.contains(fault.id)) {
+                        event.occurrences++;
+                    }
+                    event.lastElapsedMs = Math.max(event.lastElapsedMs, elapsedMs);
+                }
+                faultLabels.add(event.label());
+            }
+        }
+        prevActiveIds.clear();
+        prevActiveIds.addAll(currentActiveIds);
+    }
+
+    private static boolean isAllZero(byte[] payload) {
+        if (payload == null || payload.length == 0) return true;
+        for (byte b : payload) {
+            if (b != 0) return false;
+        }
+        return true;
     }
 
     private static boolean finite(double value) {

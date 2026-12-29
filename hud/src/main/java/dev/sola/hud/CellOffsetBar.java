@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:DB0E63419A | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.content.Context;
@@ -23,6 +32,7 @@ final class CellOffsetBar extends View {
     }
 
     @Override
+    // SOLA-PROV:DB0E63419A | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     protected void onDraw(Canvas canvas) {
         if (!Double.isFinite(offset)) return;
         float mid = getWidth() / 2f;

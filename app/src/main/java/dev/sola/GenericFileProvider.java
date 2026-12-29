@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:0E522B9F90 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.ContentProvider;
@@ -17,6 +26,7 @@ import java.io.FileNotFoundException;
  */
 public final class GenericFileProvider extends ContentProvider {
 
+    // SOLA-PROV:0E522B9F90 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public static final String AUTHORITY = "dev.sola.files";
 
     @Override
@@ -26,6 +36,13 @@ public final class GenericFileProvider extends ContentProvider {
 
     private File getDirForUri(Uri uri) {
         String path = uri.getPath();
+        if (path != null && path.contains("/backups/")) {
+            File dir = new File(getContext().getFilesDir(), "scooter_backups");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            return dir;
+        }
         if (path != null && path.contains("/updates/")) {
             File dir = getContext().getExternalFilesDir("updates");
             if (dir == null) {
@@ -50,8 +67,8 @@ public final class GenericFileProvider extends ContentProvider {
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         File dir = getDirForUri(uri);
         String fileName = uri.getLastPathSegment();
-        if (fileName == null) {
-            throw new FileNotFoundException("No file name specified");
+        if (fileName == null || fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) {
+            throw new FileNotFoundException("No valid file name specified");
         }
         File target = new File(dir, fileName);
         if (!target.exists()) {
@@ -89,6 +106,12 @@ public final class GenericFileProvider extends ContentProvider {
             if (path.endsWith(".csv")) {
                 return "text/csv";
             }
+            if (path.endsWith(".json")) {
+                return "application/json";
+            }
+            if (path.endsWith(".tar.gz") || path.endsWith(".gz")) {
+                return "application/gzip";
+            }
         }
         return "text/plain";
     }
@@ -114,5 +137,9 @@ public final class GenericFileProvider extends ContentProvider {
 
     public static Uri getUriForApk(File file) {
         return Uri.parse("content://" + AUTHORITY + "/updates/" + file.getName());
+    }
+
+    public static Uri getUriForBackup(File file) {
+        return Uri.parse("content://" + AUTHORITY + "/backups/" + file.getName());
     }
 }

@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:A17928896D | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.content.Context;
@@ -30,6 +39,7 @@ public final class CanReader {
 
     boolean isDemo() { return demo; }
 
+    // SOLA-PROV:A17928896D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String TAG = "SolaHud:CanReader";
 
     public interface Listener {
@@ -79,12 +89,14 @@ public final class CanReader {
         if (candumpProcess != null) {
             try {
                 candumpProcess.destroy();
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to destroy candump process: " + e.getMessage());
+            }
         }
     }
 
     private void runLoop() {
-        lastPpsTime = System.currentTimeMillis();
+        lastPpsTime = android.os.SystemClock.elapsedRealtime();
         boolean socketCanAvailable = tryStartCandump();
 
         if (socketCanAvailable) {
@@ -96,6 +108,7 @@ public final class CanReader {
         }
     }
 
+    // SOLA-PROV:A17928896D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private boolean tryStartCandump() {
         try {
             candumpProcess = new ProcessBuilder("candump", "vcan0").redirectErrorStream(true).start();
@@ -150,12 +163,14 @@ public final class CanReader {
 
             live.onFrame(new Can.Frame(canId, payload.length, payload));
             checkChargeCap(live.snapshot());
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            Log.d(TAG, "Skipped malformed CAN line: " + e.getMessage());
+        }
     }
 
     private void tickPps() {
         frameCount++;
-        long now = System.currentTimeMillis();
+        long now = android.os.SystemClock.elapsedRealtime();
         if (now - lastPpsTime >= 1000) {
             currentPps = frameCount;
             frameCount = 0;
@@ -207,7 +222,10 @@ public final class CanReader {
                 sendFrame(0x6BC, "1900000000000000");
                 try {
                     Thread.sleep(100);
-                } catch (InterruptedException ignored) {}
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
             }
         });
     }
@@ -292,6 +310,7 @@ public final class CanReader {
             int read = is.read(bytes);
             return Faults.parse(new String(bytes, 0, read, StandardCharsets.UTF_8));
         } catch (Exception e) {
+            Log.w(TAG, "Could not load faults.json: " + e.getMessage());
             return Faults.parse("{}");
         }
     }

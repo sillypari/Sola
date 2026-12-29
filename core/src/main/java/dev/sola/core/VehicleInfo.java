@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:C4E4B4F047 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import java.util.List;
@@ -24,6 +33,7 @@ public final class VehicleInfo {
 
     private static final String VARIANT_COMMAND = "cat " + VARIANT_XML;
 
+    // SOLA-PROV:C4E4B4F047 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static final String PROFILE_QUERY =
             "sqlite3 -json /data/data/com.olaelectric.profilemanagerservice/databases/"
                     + "profile-manager-database \"SELECT purchased_on, registration_number "

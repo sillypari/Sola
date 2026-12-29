@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:EBF5D44AEC | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.os.Handler;
@@ -33,8 +42,16 @@ public final class Conn {
         t.setDaemon(true);
         return t;
     });
+    // Separate bounded pool for independent non-UDS tasks so long stateful ECU routines
+    // on ola-io do not block unrelated reads.
+    private final ExecutorService background = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "ola-bg");
+        t.setDaemon(true);
+        return t;
+    });
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    // SOLA-PROV:EBF5D44AEC | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private volatile Rpc rpc;
     private volatile Addr.Target target;
     private volatile boolean ipv6;
@@ -83,7 +100,16 @@ public final class Conn {
     }
 
     public <T> void run(Task<T> task, Done<T> done) {
-        io.execute(() -> {
+        submit(io, task, done);
+    }
+
+    /** Runs an independent read-only/non-UDS task without waiting behind stateful ECU routines. */
+    public <T> void runConcurrent(Task<T> task, Done<T> done) {
+        submit(background, task, done);
+    }
+
+    private <T> void submit(ExecutorService executor, Task<T> task, Done<T> done) {
+        executor.execute(() -> {
             T value = null;
             Exception error = null;
             try {
@@ -109,6 +135,7 @@ public final class Conn {
 
     public void close() {
         io.shutdownNow();
+        background.shutdownNow();
         clear();
     }
 }

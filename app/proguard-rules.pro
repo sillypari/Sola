@@ -1,5 +1,11 @@
--keepattributes Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
--keepnames class dev.sola.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod
+-renamesourcefileattribute ''
+-repackageclasses 'o'
+-allowaccessmodification
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}
 
 # gRPC (OkHttp transport, NameResolver SPI, LoadBalancer SPI)
 -keep class io.grpc.ManagedChannelProvider { *; }
@@ -43,3 +49,13 @@
 }
 -dontwarn kotlin.**
 -dontwarn kotlinx.**
+
+# Optional extensions
+-keep class dev.sola.OlaMapFixTab {
+    public static void attach(android.app.Activity, dev.sola.Conn, dev.sola.Bus, dev.sola.PanelDeck, dev.sola.Ui$RouteGroup);
+}
+-keep class dev.sola.EcuConfigPanels {
+    public <init>(dev.sola.TestingTab, android.app.Activity, dev.sola.Conn, dev.sola.Bus, dev.sola.PanelDeck);
+}
+-dontwarn dev.sola.OlaMapFixTab
+-dontwarn dev.sola.EcuConfigPanels

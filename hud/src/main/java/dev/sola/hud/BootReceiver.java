@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:3E0984C9BC | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.hud;
 
 import android.content.BroadcastReceiver;
@@ -13,6 +22,7 @@ import android.util.Log;
  */
 public final class BootReceiver extends BroadcastReceiver {
 
+    // SOLA-PROV:3E0984C9BC | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final String TAG = "SolaHud:BootReceiver";
     private static final String PREFS_NAME = "sola_hud_prefs";
 

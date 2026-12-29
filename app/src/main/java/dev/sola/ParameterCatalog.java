@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:88B1C1717D | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -38,6 +47,7 @@ public final class ParameterCatalog {
     }
 
     public static final class Item {
+        // SOLA-PROV:88B1C1717D | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
         public final String category;      // BMS, MCU, VCU
         public final String name;          // Parameter Name
         public final String dbcName;       // DBC Name
@@ -320,10 +330,17 @@ public final class ParameterCatalog {
                 return !Double.isNaN(s.acceleration) ? formatValue(s.acceleration, "m/s²") : Ui.DASH + " m/s²";
             }
             if (n.startsWith("ah - cell")) {
-                return !Double.isNaN(s.availableCapacityAh) ? formatValue(s.availableCapacityAh, "Ah") : Ui.DASH + " Ah";
+                return !Double.isNaN(s.learnedUsableCellAh) ? formatValue(s.learnedUsableCellAh, "Ah") : Ui.DASH + " Ah";
             }
             if (n.startsWith("ir - cell")) {
-                return !Double.isNaN(s.soh) ? String.format(Locale.US, "%.1f mOhm", 1.8 + (100.0 - s.soh) * 0.05) : Ui.DASH + " mOhm";
+                try {
+                    int cIdx = Integer.parseInt(n.replaceAll("[^0-9]", "")) - 1;
+                    if (cIdx >= 0 && cIdx < s.cellDcirMilliOhm.length
+                            && !Double.isNaN(s.cellDcirMilliOhm[cIdx]) && s.cellDcirMilliOhm[cIdx] > 0.0) {
+                        return String.format(Locale.US, "%.2f mΩ", s.cellDcirMilliOhm[cIdx]);
+                    }
+                } catch (Exception ignored) {}
+                return Ui.DASH + " mΩ";
             }
             if (n.startsWith("ocv - cell")) {
                 try {
@@ -464,10 +481,10 @@ public final class ParameterCatalog {
             return "Individual thermistor temperature reading at this physical location inside the battery pack to catch local hot spots.";
         }
         if (n.startsWith("ah - cell")) {
-            return "Estimated usable capacity in Ampere-hours for this specific cell in the series string.";
+            return "Learned usable cell capacity in Ah (pack-wide BMS estimate).";
         }
         if (n.startsWith("ir - cell")) {
-            return "Direct-current internal resistance in milliohms for this series cell. Elevated internal resistance indicates internal degradation.";
+            return "BMS-reported DC internal resistance in milliohms.";
         }
         if (n.startsWith("ocv - cell")) {
             return "Open-Circuit Voltage of this cell measured at electrochemical resting equilibrium without active charge or discharge load.";
@@ -476,10 +493,10 @@ public final class ParameterCatalog {
             return "Operating temperature of the Power Distribution Unit MOSFET switching transistors and primary busbars.";
         }
         if (n.contains("balancing temperature")) {
-            return "Temperature of the active/passive balancing resistor array on the BMS PCB during cell equalization.";
+            return "Temperature of the passive balancing resistor array on the BMS PCB during cell equalization.";
         }
         if (n.contains("cell balancing status")) {
-            return "Bitmask indicating which series cells currently have active or passive bleed balancing active.";
+            return "Bitmask indicating which series cells currently have passive bleed balancing enabled.";
         }
         if (n.contains("shunt current")) {
             return "Raw current measured directly across the low-side manganese-copper shunt resistor.";
@@ -567,7 +584,7 @@ public final class ParameterCatalog {
             return "Estimated driving range in kilometers remaining based on current battery charge and riding mode.";
         }
 
-        return "Vehicle diagnostic parameter monitored by the " + cat + " controller over CAN bus.";
+        return "Live " + cat + " reading.";
     }
 
     private static String generateSafeRange(String name, String dbc, String unit, double min, double max) {

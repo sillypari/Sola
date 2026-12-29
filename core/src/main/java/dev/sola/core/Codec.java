@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:3FDA37EEE9 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 /**
@@ -7,6 +16,7 @@ package dev.sola.core;
  */
 public final class Codec {
 
+    // SOLA-PROV:3FDA37EEE9 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final char[] HEX = "0123456789abcdef".toCharArray();
     private static final char[] B64 =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();

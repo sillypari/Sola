@@ -211,10 +211,10 @@
     },
     {
       "Parameter Name": "Charge mode",
-      "DBC Name": "Charger_Mode_Request",
+      "DBC Name": "Charging_Mode_00",
       "Source": "CAN",
-      "CAN ID (Hex)": "120",
-      "CAN ID (Dec)": "288",
+      "CAN ID (Hex)": "130",
+      "CAN ID (Dec)": "304",
       "Conversion": {
         "00": "Charge Disabled",
         "01": "CC",

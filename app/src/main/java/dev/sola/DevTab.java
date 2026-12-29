@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:6A0FA7BD07 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.text.InputType;
@@ -21,6 +30,7 @@ import dev.sola.core.Live;
  */
 public final class DevTab implements Tab {
 
+    // SOLA-PROV:6A0FA7BD07 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final long RENDER_MS = 1000;
 
     private final MainActivity activity;
@@ -51,73 +61,59 @@ public final class DevTab implements Tab {
 
         body.addView(Ui.text(activity, "Developer", 18, Ui.TEXT));
 
-        TextView note = Ui.note(activity,
-                "Everything here is local. No command is sent to the scooter from this "
-                        + "screen.");
+        TextView note = Ui.note(activity, "Local only — sends nothing to scooter.");
         note.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 10));
         body.addView(note);
 
         LinearLayout state = Ui.card(activity);
         state.addView(Ui.heading(activity, "State"));
         info = Ui.text(activity, "-", 12, Ui.TEXT);
-        info.setTypeface(android.graphics.Typeface.MONOSPACE);
+        info.setTypeface(Ui.monoRegular(info.getContext()));
         info.setTextIsSelectable(true);
         state.addView(info);
         body.addView(state, topMargin(0));
 
-        body.addView(Ui.heading(activity, "Local switches"));
+        body.addView(Ui.heading(activity, "Local Switches"));
 
         result = Ui.text(activity, "", 12, Ui.DIM);
         result.setPadding(0, Ui.dp(activity, 0), 0, Ui.dp(activity, 8));
         body.addView(result);
 
         LinearLayout row1 = Ui.row(activity);
-        row1.addView(Ui.button(activity, "Reset live data", v -> {
+        row1.addView(Ui.button(activity, "Reset Live Data", v -> {
             bus.reset();
             result.setText("Live data cleared. The next frame starts a new set.");
             result.setTextColor(Ui.ACCENT);
         }), weight());
         LinearLayout.LayoutParams gap = weight();
         gap.leftMargin = Ui.dp(activity, 8);
-        row1.addView(Ui.button(activity, "Clear latched", v -> {
+        row1.addView(Ui.button(activity, "Clear Latched", v -> {
             bus.clearLatched();
             result.setText("Latched faults cleared.");
             result.setTextColor(Ui.ACCENT);
         }), gap);
         body.addView(row1, topMargin(8));
 
-        body.addView(Ui.button(activity, "Clear simulated faults", v -> {
+        body.addView(Ui.button(activity, "Clear Simulated Faults", v -> {
             bus.clearSimulated();
             result.setText("Simulated faults cleared.");
             result.setTextColor(Ui.ACCENT);
         }), topMargin(8));
 
-        body.addView(Ui.heading(activity, "Simulate a fault"));
+        body.addView(Ui.heading(activity, "Simulate a Fault"));
 
-        faultId = new EditText(activity);
-        faultId.setHint("fault id, e.g. bmsPrechargeFail");
-        faultId.setTextSize(13);
-        faultId.setTextColor(Ui.TEXT);
-        faultId.setHintTextColor(Ui.DIM);
-        faultId.setSingleLine(true);
-        faultId.setTypeface(android.graphics.Typeface.MONOSPACE);
+        faultId = Ui.inputField(activity, "Fault ID, e.g. bmsPrechargeFail", true);
         faultId.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        faultId.setBackground(Ui.round(activity, Ui.CARD, 10, Ui.LINE));
-        faultId.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
-                Ui.dp(activity, 12), Ui.dp(activity, 8));
         body.addView(faultId);
 
-        body.addView(Ui.button(activity, "Add simulated fault", v -> simulate()), topMargin(8));
+        body.addView(Ui.button(activity, "Add Simulated Fault", v -> simulate()), topMargin(8));
 
-        body.addView(Ui.heading(activity, "Simulated now"));
+        body.addView(Ui.heading(activity, "Simulated Now"));
         simulatedView = Ui.text(activity, "-", 12, Ui.DIM);
         simulatedView.setTextIsSelectable(true);
         body.addView(simulatedView);
 
-        TextView footer = Ui.note(activity,
-                "The id is the camelCase form of the CAN signal name, which is also "
-                        + "the id used by faults.json. A wrong id is reported instead of "
-                        + "being guessed.");
+        TextView footer = Ui.note(activity, "Use the camelCase signal id.");
         footer.setPadding(0, Ui.dp(activity, 12), 0, 0);
         body.addView(footer);
     }

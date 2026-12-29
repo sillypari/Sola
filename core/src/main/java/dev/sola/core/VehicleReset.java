@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:4E4361DAE2 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 /**
@@ -16,6 +25,7 @@ package dev.sola.core;
  */
 public final class VehicleReset {
 
+    // SOLA-PROV:4E4361DAE2 | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     public static final String ZERO_VIN = "00000000000000000";
     public static final String BACKUP_ROOT = "/data/local/tmp/sola_backups";
 
@@ -73,6 +83,8 @@ public final class VehicleReset {
                 + "echo '--- Protected Cloud Materials ---'\n"
                 + "echo \"/data/ola/secure files:  $(ls -1 /data/ola/secure 2>/dev/null | wc -l)\"\n"
                 + "echo \"/data/ola/service files: $(ls -1 /data/ola/service 2>/dev/null | wc -l)\"\n"
+                + "echo \"Secure certs:  $(ls -1 /data/ola/secure 2>/dev/null | wc -l) file(s)\"\n"
+                + "echo \"Service certs: $(ls -1 /data/ola/service 2>/dev/null | wc -l) file(s)\"\n"
                 + "echo \"HCCM pid: $(pidof com.olaelectric.cloudconnectivitymanager 2>/dev/null || echo STOPPED)\"\n"
                 + "echo \"HOTA pid: $(pidof com.olaelectric.ota 2>/dev/null || echo STOPPED)\"\n"
                 + "echo \"HSSS pid: $(pidof com.olaelectric.connectivityservice 2>/dev/null || echo STOPPED)\"\n"
@@ -83,16 +95,21 @@ public final class VehicleReset {
                 + "echo \"Backups in " + BACKUP_ROOT + ": $(ls -1 " + BACKUP_ROOT + " 2>/dev/null | wc -l)\"\n";
     }
 
-    /** Creates a timestamped backup of manifest, mode, HPMS DB, /data/ola/secure and /data/ola/service. */
+    /** Creates a verified, timestamped pre-change backup of manifest, mode, HPMS DB, /data/ola/secure and /data/ola/service. */
     public static String backupScript() {
         return "#!/system/bin/sh\n"
-                + "TS=$(date +%Y%m%d_%H%M%S 2>/dev/null || echo latest)\n"
+                + "set -e\n"
+                + "TS=$(date +%Y%m%d_%H%M%S 2>/dev/null || echo backup)_$$\n"
                 + "BDIR=\"" + BACKUP_ROOT + "/$TS\"\n"
                 + "mkdir -p \"$BDIR\"\n"
-                + "getprop ro.serialno > \"$BDIR/ro_serialno.txt\" 2>/dev/null\n"
-                + "/system/bin/read-ta100-serial-id > \"$BDIR/ta100_id.txt\" 2>/dev/null\n"
-                + "[ -f /data/ola/v-manifest.json ] && cp -a /data/ola/v-manifest.json \"$BDIR/\"\n"
-                + "[ -f /data/ola/v-op-mode.json ] && cp -a /data/ola/v-op-mode.json \"$BDIR/\"\n"
+                + "chmod 700 \"" + BACKUP_ROOT + "\" \"$BDIR\" 2>/dev/null || true\n"
+                + "(getprop ro.serialno > \"$BDIR/ro_serialno.txt\") 2>/dev/null || true\n"
+                + "(/system/bin/read-ta100-serial-id > \"$BDIR/ta100_id.txt\") 2>/dev/null || true\n"
+                + "if [ -f /data/ola/v-manifest.json ]; then\n"
+                + "  cp -a /data/ola/v-manifest.json \"$BDIR/v-manifest.json\"\n"
+                + "  [ -s \"$BDIR/v-manifest.json\" ]\n"
+                + "fi\n"
+                + "if [ -f /data/ola/v-op-mode.json ]; then cp -a /data/ola/v-op-mode.json \"$BDIR/v-op-mode.json\"; fi\n"
                 + "if [ -d /data/ola/secure ]; then mkdir -p \"$BDIR/secure\" && cp -a /data/ola/secure/. \"$BDIR/secure/\"; fi\n"
                 + "if [ -d /data/ola/service ]; then mkdir -p \"$BDIR/service\" && cp -a /data/ola/service/. \"$BDIR/service/\"; fi\n"
                 + "HPMS_DB=/data/data/com.olaelectric.profilemanagerservice/databases\n"
@@ -151,8 +168,17 @@ public final class VehicleReset {
      * packages enabled and poked alive so HOHS does not trigger reboot loops.
      */
     public static String ghostCloudWipeScript(boolean removeDeviceCerts) {
+        return ghostCloudWipeScript(removeDeviceCerts, true);
+    }
+
+    // SOLA-PROV:4E4361DAE2 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
+    public static String ghostCloudWipeScript(boolean removeDeviceCerts, boolean takeBackup) {
         StringBuilder sb = new StringBuilder();
-        sb.append(backupScript());
+        if (takeBackup) {
+            sb.append(backupScript());
+        } else {
+            sb.append("#!/system/bin/sh\n");
+        }
         sb.append("echo '=== FULL GHOST RESET (NO VIN, NO CLOUD AUTH) ==='\n");
         sb.append("echo '[NOTE] Package enable state kept for HCCM & HOTA so HOHS watchdog does not reboot-loop.'\n");
         sb.append(clearHpmsBlock("[1]"));
@@ -186,21 +212,72 @@ public final class VehicleReset {
         return sb.toString();
     }
 
-    /** Deletes {@code /data/ola/v-manifest.json} only when explicitly requested. */
+    /**
+     * Archives the given scooter backup directory plus current cloud/config state
+     * as base64-encoded tar.gz so the phone can store an off-scooter copy.
+     */
+    public static String backupArchiveScript(String backupDir) {
+        String prefix = BACKUP_ROOT + "/";
+        if (backupDir == null || !backupDir.startsWith(prefix)
+                || !backupDir.matches("/data/local/tmp/sola_backups/[A-Za-z0-9._-]+")) {
+            throw new IllegalArgumentException("Invalid backup directory: " + backupDir);
+        }
+        return "#!/system/bin/sh\n"
+                + "set -e\n"
+                + "tar -czf - "
+                + backupDir + " "
+                + "/data/ola/v-manifest.json "
+                + "/data/ola/v-op-mode.json "
+                + "/data/ola/command_list.json "
+                + "/data/ola/custom_mode_command.json "
+                + "/data/ola/drivability.json "
+                + "/data/ola/regen_command.json "
+                + "/data/ola/secure "
+                + "/data/ola/config "
+                + "/data/data/com.olaelectric.cloudconnectivitymanager/shared_prefs "
+                + "/data/data/com.olaelectric.cloudconnectivitymanager/databases "
+                + "/data/data/com.olaelectric.cloudconnectivitymanager/files "
+                + "/data/data/com.olaelectric.profilemanagerservice/shared_prefs "
+                + "/data/data/com.olaelectric.profilemanagerservice/databases "
+                + "/data/data/com.olaelectric.profilemanagerservice/files "
+                + "/data/data/com.olaelectric.vehiclestatemanager/shared_prefs "
+                + "2>/dev/null | base64 -w 0\n";
+    }
+
+    /** Clears HCCM/CCM app data and restarts its BIND service for HOHS watchdog safety. */
+    public static String clearCcmScript() {
+        return "#!/system/bin/sh\n"
+                + "set -e\n"
+                + "PKG=com.olaelectric.cloudconnectivitymanager\n"
+                + "if ! pm list packages \"$PKG\" 2>/dev/null | grep -qx \"package:$PKG\"; then\n"
+                + "  echo 'CCM not installed'\n"
+                + "  exit 1\n"
+                + "fi\n"
+                + "am force-stop \"$PKG\" 2>/dev/null || true\n"
+                + "pm clear \"$PKG\"\n"
+                + "am startservice -a com.olaelectric.cloudconnectivitymanager.BIND 2>/dev/null || true\n"
+                + "sleep 1\n"
+                + "HCCM_PID=$(pidof \"$PKG\" 2>/dev/null || true)\n"
+                + "echo \"CCM cleared (PID: ${HCCM_PID:-STOPPED})\"\n";
+    }
+
+    /** Deletes {@code /data/ola/v-manifest.json} without overwriting the pre-change backup. */
     public static String deleteManifestScript() {
         return "#!/system/bin/sh\n"
-                + backupScript()
+                + "set -e\n"
                 + "if [ -f /data/ola/v-manifest.json ]; then\n"
                 + "  rm -f /data/ola/v-manifest.json\n"
-                + "  echo 'REMOVED /data/ola/v-manifest.json (backup saved above)'\n"
+                + "  [ ! -f /data/ola/v-manifest.json ]\n"
+                + "  echo 'REMOVED /data/ola/v-manifest.json'\n"
                 + "else\n"
                 + "  echo 'v-manifest.json already absent'\n"
                 + "fi\n";
     }
 
-    /** Restores {@code /data/ola/v-manifest.json}, {@code /data/ola/secure/}, and {@code /data/ola/service/} from latest backup. */
+    /** Restores {@code /data/ola/v-manifest.json}, {@code v-op-mode.json}, {@code /data/ola/secure/}, and {@code /data/ola/service/} from latest backup. */
     public static String restoreCloudAndManifestScript() {
         return "#!/system/bin/sh\n"
+                + "set -e\n"
                 + "LATEST=\"" + BACKUP_ROOT + "/latest\"\n"
                 + "if [ ! -d \"$LATEST\" ] && [ -f \"" + BACKUP_ROOT + "/LATEST_DIR\" ]; then\n"
                 + "  LATEST=$(cat \"" + BACKUP_ROOT + "/LATEST_DIR\")\n"
@@ -214,24 +291,28 @@ public final class VehicleReset {
                 + "  echo ''\n"
                 + "  RESTORED=1\n"
                 + "fi\n"
+                + "if [ -f \"$LATEST/v-op-mode.json\" ]; then\n"
+                + "  cp -a \"$LATEST/v-op-mode.json\" /data/ola/v-op-mode.json\n"
+                + "  chmod 644 /data/ola/v-op-mode.json\n"
+                + "  echo \"RESTORED /data/ola/v-op-mode.json from $LATEST\"\n"
+                + "fi\n"
                 + "if [ -d \"$LATEST/secure\" ] && [ \"$(ls -A \"$LATEST/secure\" 2>/dev/null)\" ]; then\n"
                 + "  mkdir -p /data/ola/secure\n"
                 + "  cp -a \"$LATEST/secure/.\" /data/ola/secure/\n"
-                + "  chmod -R u+rwX,go+rX /data/ola/secure 2>/dev/null || true\n"
                 + "  echo \"RESTORED /data/ola/secure from $LATEST/secure\"\n"
                 + "  RESTORED=1\n"
                 + "fi\n"
                 + "if [ -d \"$LATEST/service\" ] && [ \"$(ls -A \"$LATEST/service\" 2>/dev/null)\" ]; then\n"
                 + "  mkdir -p /data/ola/service\n"
                 + "  cp -a \"$LATEST/service/.\" /data/ola/service/\n"
-                + "  chmod -R u+rwX,go+rX /data/ola/service 2>/dev/null || true\n"
                 + "  echo \"RESTORED /data/ola/service from $LATEST/service\"\n"
                 + "  RESTORED=1\n"
                 + "fi\n"
                 + "if [ \"$RESTORED\" -eq 0 ]; then\n"
                 + "  echo 'ERROR: No backed-up manifest/certs found in " + BACKUP_ROOT + "'\n"
                 + "  exit 1\n"
-                + "fi\n";
+                + "fi\n"
+                + "echo 'RESTORE_OK'\n";
     }
 
     /** Reads the VIN stored in the latest backup's {@code v-manifest.json}, or empty output if none. */
@@ -244,6 +325,7 @@ public final class VehicleReset {
                 + "[ -f \"$LATEST/v-manifest.json\" ] && cat \"$LATEST/v-manifest.json\" || true\n";
     }
 
+    // SOLA-PROV:4E4361DAE2 | Sola proprietary code; reuse requires written permission (see LICENSE).
     public static String cloudHealthCheckScript() {
         return "#!/system/bin/sh\n" + cloudHealthCheckSnippet();
     }

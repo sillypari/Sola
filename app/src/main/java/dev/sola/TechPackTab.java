@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:FE589F0CD7 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.text.InputType;
@@ -18,6 +27,7 @@ import android.widget.TextView;
  */
 public final class TechPackTab implements Tab {
 
+    // SOLA-PROV:FE589F0CD7 | Sola proprietary code; reuse requires written permission (see LICENSE).
     private static final String[] CANDIDATES = {
             "on", "off", "ON", "OFF", "enable", "disable",
             "techpack_on", "techpack_off", "true", "false", "1", "0"
@@ -38,28 +48,17 @@ public final class TechPackTab implements Tab {
         body.addView(Ui.text(activity, "TechPack", 18, Ui.TEXT));
 
         TextView note = Ui.note(activity,
-                "This calls TechPackUpdate on the scooter's daemon. The call exists and "
-                        + "the Ola manufacturing app uses it, but the value the type field "
-                        + "expects was not recoverable from the device. In this demo it may "
-                        + "simply do nothing.");
+                "Calls TechPackUpdate directly. Verify reply before repeating.");
         note.setPadding(0, Ui.dp(activity, 4), 0, Ui.dp(activity, 12));
         body.addView(note);
 
         LinearLayout card = Ui.card(activity);
         card.addView(Ui.heading(activity, "ConfigType.type"));
 
-        type = new EditText(activity);
+        type = Ui.inputField(activity, "Configuration type", true);
         type.setText("techpack_on");
-        type.setTextSize(14);
-        type.setTextColor(Ui.TEXT);
-        type.setHintTextColor(Ui.DIM);
-        type.setTypeface(android.graphics.Typeface.MONOSPACE);
         type.setInputType(InputType.TYPE_CLASS_TEXT
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        type.setSingleLine(true);
-        type.setBackground(Ui.round(activity, Ui.BG, 8, Ui.LINE));
-        type.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8),
-                Ui.dp(activity, 12), Ui.dp(activity, 8));
         card.addView(type);
 
         TextView pick = Ui.note(activity, "Try one of these:");
@@ -91,7 +90,7 @@ public final class TechPackTab implements Tab {
         body.addView(Ui.accent(activity, "Send TechPackUpdate", v -> send()), topMargin(10));
 
         result = Ui.text(activity, "", 13, Ui.TEXT);
-        result.setTypeface(android.graphics.Typeface.MONOSPACE);
+        result.setTypeface(Ui.monoRegular(result.getContext()));
         result.setTextIsSelectable(true);
         result.setBackground(Ui.round(activity, Ui.CARD, 10, Ui.LINE));
         result.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 10),
@@ -99,9 +98,7 @@ public final class TechPackTab implements Tab {
         body.addView(result, topMargin(10));
 
         TextView footer = Ui.note(activity,
-                "This changes vehicle configuration, not a display setting. Keep the "
-                        + "scooter parked and stationary, and note the exact reply before "
-                        + "you try a different value.");
+                "Keep parked. Changes vehicle config.");
         footer.setPadding(0, Ui.dp(activity, 10), 0, 0);
         body.addView(footer);
     }
@@ -119,7 +116,7 @@ public final class TechPackTab implements Tab {
             show("Connect to the scooter first.", Ui.WARN);
             return;
         }
-        show("sending type=\"" + value + "\" ...", Ui.DIM);
+        show("Sending type=\"" + value + "\"…", Ui.DIM);
         conn.run(rpc -> rpc.techPackUpdate(value), (update, error) -> {
             if (error != null) {
                 show("Call failed:\n" + error.getMessage(), Ui.BAD);

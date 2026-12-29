@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:458A83C054 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 import org.junit.Test;
@@ -80,6 +89,7 @@ public final class OverviewDataTest {
     }
 
     @Test
+    // SOLA-PROV:458A83C054 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     public void lastKnownBmsSpreadIsRetainedOnlyWithItsVehicleSnapshot() {
         Live.Snapshot s = new Live.Snapshot();
         s.reportedCellSpreadV = 0.051;
@@ -208,6 +218,28 @@ public final class OverviewDataTest {
         assertEquals(0x3E, snapshot.bmsDiagnosticRequestSid);
         assertTrue(snapshot.vcuDiagnosticRequestAt > 0);
         assertTrue(snapshot.bmsDiagnosticRequestAt > 0);
+    }
+
+    @Test
+    public void asleepTrickleAndStaticVersionFramesDoNotKeepTelemetryFresh() throws Exception {
+        Live live = loadLive();
+        long t0 = 100_000L;
+        // Background telematics + static ECU/OS/version + UDS echo + all-zero 0x313
+        live.onFrame(new Can.Frame(0x6D2, 8, new byte[8]), t0);
+        live.onFrame(new Can.Frame(0x634, 8, new byte[]{5, 0, 1, 0, 0, 0, 0, 0}), t0 + 100);
+        live.onFrame(new Can.Frame(0x635, 8, new byte[]{1, 2, 3, 0, 0, 0, 0, 0}), t0 + 200);
+        live.onFrame(new Can.Frame(0x679, 8, new byte[]{4, 0, 1, 0, 0, 0, 0, 0}), t0 + 300);
+        live.onFrame(new Can.Frame(0x7B0, 8, new byte[]{0x02, 0x7E, 0x00, 0, 0, 0, 0, 0}), t0 + 400);
+        live.onFrame(new Can.Frame(0x313, 8, new byte[8]), t0 + 500);
+        assertTrue(live.snapshot().vehicleStale(t0 + 1000, 6000));
+
+        // Real live battery frame wakes vehicleAt
+        live.onFrame(new Can.Frame(0x150, 8, new byte[]{0, 0, 0, 0, 0, 0, 0, 0}), t0 + 1000);
+        assertFalse(live.snapshot().vehicleStale(t0 + 2000, 6000));
+
+        // Only background frames arrive for 7s -> becomes stale again
+        live.onFrame(new Can.Frame(0x634, 8, new byte[]{5, 0, 1, 0, 0, 0, 0, 0}), t0 + 8000);
+        assertTrue(live.snapshot().vehicleStale(t0 + 8000, 6000));
     }
 
     private static Live loadLive() throws Exception {

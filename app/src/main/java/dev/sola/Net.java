@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:36C4ADF6A8 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.content.Context;
@@ -81,6 +90,7 @@ public final class Net {
     }
 
     public static final class Result {
+        // SOLA-PROV:36C4ADF6A8 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
         public final Rpc rpc;
         public final Addr.Target target;
         public final boolean ipv6;

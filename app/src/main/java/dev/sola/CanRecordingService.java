@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:2A3326543E | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.app.Notification;
@@ -18,6 +27,7 @@ import dev.sola.core.CanRecorder;
 
 /** Keeps an active CAN capture alive while SOLA is backgrounded. */
 public final class CanRecordingService extends Service {
+    // SOLA-PROV:2A3326543E | Provenance marker for audit tracing; Sola keeps all rights under LicenseRef-Sola-Proprietary.
     private static final String CHANNEL_ID = "sola_can_recording";
     private static final int NOTIFICATION_ID = 4107;
     private static final String ACTION_START = "dev.sola.action.START_CAN_RECORDING";
@@ -103,6 +113,7 @@ public final class CanRecordingService extends Service {
         return null;
     }
 
+    // SOLA-PROV:2A3326543E | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private Notification notification(CanRecorder recorder) {
         Intent openIntent = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -123,7 +134,7 @@ public final class CanRecordingService extends Service {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_SERVICE)
-                .addAction(new Notification.Action.Builder(null, "Stop and save", stop).build())
+                .addAction(new Notification.Action.Builder(null, "Stop and Save", stop).build())
                 .build();
     }
 

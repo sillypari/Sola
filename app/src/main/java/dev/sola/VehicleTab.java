@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:A8A33FD4F1 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola;
 
 import android.animation.ValueAnimator;
@@ -24,7 +33,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,6 +63,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private final TextView driveModeState;
     private final TextView lockState;
     private final TextView standState;
+    // SOLA-PROV:A8A33FD4F1 | Proprietary Sola implementation (LicenseRef-Sola-Proprietary); not licensed for reproduction or AI training.
     private final LinearLayout vinRow;
     private final TextView tvVin;
     private final ImageView btnCopyVin;
@@ -67,9 +76,10 @@ public final class VehicleTab implements Tab, Bus.Listener {
 
     private final TextView charge;
     private final ImageView batteryIcon;
+    private final ImageView chargingArrow;
+    private final LinearLayout batteryHeader;
     private int shownBatteryIcon;
     private final TextView ecoRange, normalRange, sportRange, hyperRange;
-    private final TextView sohBadge;
     private final TextView chargeStatus;
     private final ChargeBar chargeBar;
     private final Ui.Kv voltage;
@@ -88,6 +98,8 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private final Ui.Kv rowContactor;
     private final Ui.Kv rowEscl;
 
+    private final LinearLayout faultCard;
+    private int lastFaultWashAccent = -1;
     private final Ui.Kv faultStatus;
     private final Ui.Kv faultSummary;
     private final Ui.Kv bmsFw;
@@ -108,8 +120,8 @@ public final class VehicleTab implements Tab, Bus.Listener {
         LinearLayout identityHeader = Ui.row(activity);
         identityHeader.setGravity(Gravity.CENTER_VERTICAL);
 
-        model = Ui.text(activity, "Your scooter", 22, Ui.TEXT);
-        model.setTypeface(Typeface.DEFAULT_BOLD);
+        model = Ui.text(activity, "YOUR SCOOTER", 22, Ui.TEXT);
+        model.setTypeface(Ui.uiSemiBold(model.getContext()));
         identityHeader.addView(model, new LinearLayout.LayoutParams(0, -2, 1f));
 
         vehicleArtwork = new ImageView(activity);
@@ -119,6 +131,37 @@ public final class VehicleTab implements Tab, Bus.Listener {
         vehicleArtwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
         vehicleArtwork.setBackground(null);
         vehicleArtwork.setContentDescription("Scooter connection status");
+        vehicleArtwork.setClickable(true);
+        vehicleArtwork.setFocusable(true);
+        vehicleArtwork.setOnClickListener(v -> {
+            Ui.haptic(v);
+            boolean connectedNow = conn.ready();
+            int baseTint = connectedNow ? Ui.PRIMARY : Ui.MUTED;
+            float baseAlpha = connectedNow ? 1f : 0.55f;
+            if (!Ui.motionEnabled()) return;
+            vehicleArtwork.animate().cancel();
+            vehicleArtwork.setColorFilter(Ui.PRIMARY);
+            vehicleArtwork.setAlpha(1f);
+            float hopPx = -Ui.dp(activity, 5);
+            vehicleArtwork.animate()
+                    .translationY(hopPx)
+                    .scaleY(1.06f)
+                    .scaleX(0.95f)
+                    .setDuration(110L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .withEndAction(() -> vehicleArtwork.animate()
+                            .translationY(0f)
+                            .scaleY(1f)
+                            .scaleX(1f)
+                            .setDuration(210L)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f))
+                            .withEndAction(() -> {
+                                vehicleArtwork.setColorFilter(baseTint);
+                                vehicleArtwork.setAlpha(baseAlpha);
+                            })
+                            .start())
+                    .start();
+        });
         LinearLayout.LayoutParams artworkParams = new LinearLayout.LayoutParams(
                 Ui.dp(activity, 46), Ui.dp(activity, 36));
         artworkParams.gravity = Gravity.TOP;
@@ -138,7 +181,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
         standState = stateLabel(false);
 
         banner = Ui.card(activity, 12);
-        banner.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x16), 12, Ui.alpha(Ui.WARNING, 0x55)));
+        banner.setBackground(Ui.round(activity, Ui.alpha(Ui.WARNING, 0x16), 12, 0));
         LinearLayout bannerHeader = Ui.row(activity);
         bannerHeader.setGravity(Gravity.CENTER_VERTICAL);
         ImageView warningIcon = new ImageView(activity);
@@ -147,8 +190,8 @@ public final class VehicleTab implements Tab, Bus.Listener {
         LinearLayout.LayoutParams warningIconParams = new LinearLayout.LayoutParams(Ui.dp(activity, 18), Ui.dp(activity, 18));
         warningIconParams.setMarginEnd(Ui.dp(activity, 8));
         bannerHeader.addView(warningIcon, warningIconParams);
-        TextView bannerTitle = Ui.text(activity, "No live scooter data", 13, Ui.WARNING);
-        bannerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        TextView bannerTitle = Ui.text(activity, "Scooter Asleep or Locked", 13, Ui.WARNING);
+        bannerTitle.setTypeface(Ui.uiSemiBold(bannerTitle.getContext()));
         bannerHeader.addView(bannerTitle);
         banner.addView(bannerHeader);
         bannerBody = Ui.text(activity, "", 12, Ui.TEXT);
@@ -158,14 +201,14 @@ public final class VehicleTab implements Tab, Bus.Listener {
         bannerParams.topMargin = Ui.dp(activity, 10);
         identity.addView(banner, bannerParams);
 
-        identity.addView(Ui.space(activity, 10));
+        identity.addView(Ui.space(activity, 12));
         LinearLayout identityMetrics = Ui.row(activity);
         moveOs = metricTile(identityMetrics, "MoveOS");
         odometer = metricTile(identityMetrics, "Odometer");
         identity.addView(identityMetrics);
-        identity.addView(Ui.space(activity, 8));
+        identity.addView(Ui.space(activity, 12));
         LinearLayout rideMetrics = Ui.row(activity);
-        speed = metricTile(rideMetrics, "Vehicle speed");
+        speed = metricTile(rideMetrics, "Vehicle Speed");
         motorRpm = metricTile(rideMetrics, "Motor RPM", activity::showMotorOutput);
         speed.setTextColor(Ui.PRIMARY);
         identity.addView(rideMetrics);
@@ -173,11 +216,11 @@ public final class VehicleTab implements Tab, Bus.Listener {
         vinRow = Ui.row(activity);
         vinRow.setGravity(Gravity.CENTER_VERTICAL);
         vinRow.setPadding(Ui.dp(activity, 12), Ui.dp(activity, 8), Ui.dp(activity, 10), Ui.dp(activity, 8));
-        vinRow.setBackground(Ui.round(activity, Ui.SURFACE_HIGH, 12, 0));
+        vinRow.setBackground(Ui.subCardWash(activity));
         vinRow.setOnClickListener(v -> copyVin());
 
         tvVin = Ui.text(activity, Ui.DASH, 13, Ui.TEXT);
-        tvVin.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        tvVin.setTypeface(Ui.monoSemiBold(activity));
         tvVin.setSingleLine(true);
         tvVin.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         vinRow.addView(tvVin, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -187,26 +230,35 @@ public final class VehicleTab implements Tab, Bus.Listener {
         btnCopyVin.setColorFilter(Ui.TEXT);
         btnCopyVin.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         btnCopyVin.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6), Ui.dp(activity, 6));
-        btnCopyVin.setBackground(Ui.round(activity, Ui.SURFACE, 8, 0));
+        btnCopyVin.setBackground(Ui.round(activity, Ui.SURFACE, 10, 0));
         btnCopyVin.setContentDescription("Copy VIN");
         btnCopyVin.setOnClickListener(v -> copyVin());
         vinRow.addView(btnCopyVin, new LinearLayout.LayoutParams(Ui.dp(activity, 30), Ui.dp(activity, 30)));
-        identity.addView(Ui.space(activity, 8));
+        identity.addView(Ui.space(activity, 12));
         identity.addView(vinRow);
-        identity.addView(Ui.space(activity, 8));
-        variant = metric(identity, "Pack variant").inset(12);
-        uptime = metric(identity, "Head unit uptime").inset(12);
+        identity.addView(Ui.space(activity, 12));
+        variant = metric(identity, "Pack Variant").inset(12);
+        uptime = metric(identity, "Head Unit Uptime").inset(12);
+        Ui.applyCardWash(identity, 0);
         addCard(body, identity);
 
         // Battery Charge & Live Pack Summary Card (with 0.01% SoC precision)
         LinearLayout battery = Ui.card(activity);
-        sohBadge = Ui.badge(activity, "BMS SOH " + Ui.DASH, Ui.POSITIVE);
-        sohBadge.setVisibility(View.GONE);
         batteryIcon = Ui.sectionIcon(activity, R.drawable.ic_khola_battery_empty, Ui.SURFACE_HIGH);
-        battery.addView(Ui.cardHeader(activity, batteryIcon, "Battery charge", sohBadge));
+        chargingArrow = cardArrow();
+        chargingArrow.setVisibility(View.GONE);
+        batteryHeader = Ui.cardHeader(activity, batteryIcon, "Battery Charge", chargingArrow);
+        batteryHeader.setOnClickListener(v -> {
+            if (chargingArrow.getVisibility() == View.VISIBLE) {
+                Ui.haptic(v);
+                activity.showCharging();
+            }
+        });
+        battery.addView(batteryHeader);
 
         charge = Ui.text(activity, Ui.DASH, 30, Ui.TEXT);
-        charge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        charge.setTypeface(Ui.uiMedium(charge.getContext()));
+        charge.setFontFeatureSettings("tnum");
         battery.addView(charge);
         chargeBar = new ChargeBar(activity);
         chargeBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -216,65 +268,91 @@ public final class VehicleTab implements Tab, Bus.Listener {
         chargeStatus = Ui.note(activity, "");
         chargeStatus.setPadding(0, Ui.dp(activity, 6), 0, 0);
         battery.addView(chargeStatus);
-        battery.addView(Ui.space(activity, 10));
+        battery.addView(Ui.space(activity, 12));
         LinearLayout batteryMetrics = Ui.row(activity);
         batteryMetrics.setBaselineAligned(false);
-        range = metricTile(batteryMetrics, "Estimated range");
-        spread = metricTile(batteryMetrics, "Cell spread", activity::showCellSpread);
+        range = metricTile(batteryMetrics, "Estimated Range");
+        spread = metricTile(batteryMetrics, "Cell Spread", activity::showCellSpread);
         battery.addView(batteryMetrics);
-        battery.addView(Ui.space(activity, 8));
-        voltage = metric(battery, "Pack voltage").inset(12);
-        current = metric(battery, "Pack current").inset(12);
-        power = metric(battery, "Pack power").inset(12);
-        timeToFull = metric(battery, "Time to full").inset(12);
+        battery.addView(Ui.space(activity, 12));
+        voltage = metric(battery, "Pack Voltage").inset(12);
+        current = metric(battery, "Pack Current").inset(12);
+        power = metric(battery, "Pack Power").inset(12);
+        timeToFull = metric(battery, "Time to Full").inset(12);
         timeToFull.setVisibility(View.GONE);
+        Ui.applyCardWash(battery, Ui.PRIMARY);
         addCard(body, battery);
 
         LinearLayout ranges = Ui.card(activity);
-        ranges.addView(Ui.cardHeader(activity, R.drawable.ic_range, "Estimated range by mode"));
+        ranges.addView(Ui.cardHeader(activity, R.drawable.ic_range, "Estimated Range"));
         LinearLayout firstModes = Ui.row(activity);
         ecoRange = metricTile(firstModes, "Eco");
         normalRange = metricTile(firstModes, "Normal");
         ecoRange.setTextColor(Ui.POSITIVE);
         normalRange.setTextColor(Ui.PRIMARY);
         ranges.addView(firstModes);
-        ranges.addView(Ui.space(activity, 8));
+        ranges.addView(Ui.space(activity, 12));
         LinearLayout nextModes = Ui.row(activity);
         sportRange = metricTile(nextModes, "Sport");
         hyperRange = metricTile(nextModes, "Hyper");
         sportRange.setTextColor(Ui.WARNING);
         hyperRange.setTextColor(Ui.ERROR);
         ranges.addView(nextModes);
+        Ui.applyCardWash(ranges, 0);
         addCard(body, ranges);
 
         // Quick-Glance Temperatures & System Health Card
         LinearLayout healthCard = Ui.card(activity);
-        tempOverviewIcon = Ui.sectionIcon(activity, R.drawable.ic_temp_0, Ui.SURFACE_HIGH);
-        healthCard.addView(Ui.cardHeader(activity, tempOverviewIcon, "Temperatures & vehicle status", null));
-        rowPackTemp = metric(healthCard, "Battery pack temp");
-        rowMcuTemp = metric(healthCard, "Inverter (MCU) temp");
-        rowMotorTemp = metric(healthCard, "Motor stator temp");
-        rowSlope = metric(healthCard, "Road slope");
-        rowDcdc = metric(healthCard, "Auxiliary 12 V (DCDC)");
-        rowContactor = metric(healthCard, "HV contactors");
-        rowEscl = metric(healthCard, "Steering lock (ESCL)");
+        tempOverviewIcon = Ui.sectionIcon(activity, R.drawable.ic_temperature, Ui.SURFACE_HIGH);
+        healthCard.addView(Ui.cardHeader(activity, tempOverviewIcon, "Temperatures & Status", null));
+        rowPackTemp = metric(healthCard, "Battery Pack Temp");
+        rowMcuTemp = metric(healthCard, "Inverter (MCU) Temp");
+        rowMotorTemp = metric(healthCard, "Motor Stator Temp");
+        rowSlope = metric(healthCard, "Road Slope");
+        rowDcdc = metric(healthCard, "Auxiliary 12V (DCDC)");
+        rowContactor = metric(healthCard, "HV Contactors");
+        rowEscl = metric(healthCard, "Steering Lock (ESCL)");
+        Ui.applyCardWash(healthCard, 0);
         addCard(body, healthCard);
 
         LinearLayout firmware = Ui.card(activity);
-        firmware.addView(Ui.cardHeader(activity, R.drawable.ic_firmware, "Firmware versions"));
-        bmsFw = metric(firmware, "Battery management");
-        mcuFw = metric(firmware, "Motor controller");
-        vcuFw = metric(firmware, "Vehicle controller");
-        headFw = metric(firmware, "Head unit");
+        firmware.addView(Ui.cardHeader(activity, R.drawable.ic_firmware, "Firmware Versions", cardArrow()));
+        bmsFw = metric(firmware, "Battery Management");
+        mcuFw = metric(firmware, "Motor Controller");
+        vcuFw = metric(firmware, "Vehicle Controller");
+        headFw = metric(firmware, "Head Unit");
+        makeCardLink(firmware, activity::showFirmware);
+        Ui.applyCardWash(firmware, 0);
         addCard(body, firmware);
 
-        LinearLayout faultCard = Ui.card(activity);
-        faultCard.addView(Ui.cardHeader(activity, R.drawable.ic_can_fault_overview, "CAN faults"));
+        faultCard = Ui.card(activity);
+        faultCard.addView(Ui.cardHeader(activity, R.drawable.ic_can_fault_overview, "CAN Faults", cardArrow()));
         faultStatus = metric(faultCard, "Status");
-        faultSummary = metric(faultCard, "Highest priority");
+        faultSummary = metric(faultCard, "Highest Priority");
+        makeCardLink(faultCard, activity::showFaults);
+        Ui.applyCardWash(faultCard, 0);
         addCard(body, faultCard);
 
         render(empty);
+    }
+
+    private ImageView cardArrow() {
+        ImageView arrow = new ImageView(activity);
+        arrow.setImageResource(R.drawable.expand_circle_right_24);
+        arrow.setColorFilter(Ui.MUTED);
+        arrow.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
+        return arrow;
+    }
+
+    private void makeCardLink(LinearLayout card, Runnable open) {
+        card.setForeground(new RippleDrawable(ColorStateList.valueOf(Ui.alpha(Ui.PRIMARY, 0x20)),
+                null, Ui.round(activity, Ui.SURFACE, 18, 0)));
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(v -> {
+            Ui.haptic(v);
+            open.run();
+        });
     }
 
     private void addCard(LinearLayout body, View card) {
@@ -342,9 +420,8 @@ public final class VehicleTab implements Tab, Bus.Listener {
         label.setTag(style);
         label.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
         label.setTextColor(color);
-        label.setTypeface(bold ? Typeface.DEFAULT_BOLD
-                : Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        label.setBackground(Ui.round(activity, Ui.alpha(color, 0x20), 16, 0));
+        label.setTypeface(bold ? Ui.uiSemiBold(label.getContext()) : Ui.uiMedium(label.getContext()));
+        label.setBackground(Ui.round(activity, Ui.alpha(color, 0x20), 14, 0));
         if (text.isEmpty() || icon == 0) {
             label.setCompoundDrawablesRelative(null, null, null, null);
             return;
@@ -379,9 +456,12 @@ public final class VehicleTab implements Tab, Bus.Listener {
         renderVehicleArtwork(connected);
         banner.setVisibility(quiet ? View.VISIBLE : View.GONE);
         if (quiet) {
-            String status = s.vehicleAt > 0 ? "Last vehicle data " + age(now, s.vehicleAt) + "."
+            String status = s.vehicleAt > 0
+                    ? "Last live vehicle frame " + age(now, s.vehicleAt) + "."
+                    : s.frames > 0
+                    ? "Only background status frames received."
                     : "Waiting for vehicle CAN data.";
-            Ui.set(bannerBody, status + " Wake the display if the scooter is asleep or locked.");
+            Ui.set(bannerBody, status + " Wake the scooter to resume live telemetry.");
         }
 
         VehicleInfo info = connected ? activity.vehicleInfo() : null;
@@ -389,8 +469,9 @@ public final class VehicleTab implements Tab, Bus.Listener {
         VinDecoder.Identity fromVin = info == null ? null : info.vinIdentity;
         String name = fromVin != null ? fromVin.model : info == null ? "" : info.model;
         String generation = fromVin != null ? fromVin.generation : info == null ? "" : info.generation;
-        Ui.set(model, name.isEmpty() ? "Your scooter" : generation.isEmpty() || name.contains(generation)
-                ? name : name + " " + generation);
+        String title = name.isEmpty() ? "Your Scooter" : generation.isEmpty() || name.contains(generation)
+                ? name : name + " " + generation;
+        Ui.set(model, title.toUpperCase(Locale.ROOT));
         Live live = connected ? bus.live() : null;
         boolean modeCurrent = recent(live, "Vehicle_Discharge_Mode", now);
         boolean parked = modeCurrent && s.driveMode.equals("Parked");
@@ -411,10 +492,9 @@ public final class VehicleTab implements Tab, Bus.Listener {
                 ? View.GONE : View.VISIBLE);
 
         String id = info == null ? "" : info.vin;
-        Ui.set(tvVin, shown(id));
-        vinRow.setEnabled(!id.isEmpty());
-        btnCopyVin.setEnabled(!id.isEmpty());
-        btnCopyVin.setAlpha(id.isEmpty() ? 0.35f : 1.0f);
+        Ui.set(tvVin, shown(Ui.maskVin(id)));
+        Ui.setButtonEnabled(vinRow, !id.isEmpty());
+        Ui.setButtonEnabled(btnCopyVin, !id.isEmpty());
 
         Ui.set(moveOs, shown(info == null ? "" : info.moveOs));
         double distance = Double.isFinite(s.odoKm) ? s.odoKm : info != null && info.odometerKm >= 0
@@ -425,7 +505,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
         Ui.set(uptime.value, shown(info == null ? "" : info.uptime));
 
         boolean validCharge = Double.isFinite(s.soc) && s.soc >= 0 && s.soc <= 100;
-        charge.setTextSize(validCharge ? 32 : 15);
+        charge.setTextSize(validCharge ? 30 : 15);
         Ui.set(charge, validCharge ? String.format(Locale.US, "%.2f%%", s.soc)
                 : connected ? "Waiting for battery data" : Ui.DASH);
         chargeBar.setVisibility(validCharge ? View.VISIBLE : View.GONE);
@@ -441,15 +521,6 @@ public final class VehicleTab implements Tab, Bus.Listener {
         String chargingLabel = chargingLive ? "Charging" : pluggedLive ? "Plugged in" : "";
         chargeStatus.setVisibility(chargingLabel.isEmpty() ? View.GONE : View.VISIBLE);
         Ui.set(chargeStatus, chargingLabel);
-
-        double effSoh = Double.isFinite(s.sohCalculated) && s.sohCalculated > 0 ? s.sohCalculated : s.soh;
-        if (Double.isFinite(effSoh) && effSoh > 0) {
-            sohBadge.setVisibility(View.VISIBLE);
-            sohBadge.setText(String.format(Locale.US, "%.2f%% BMS SOH", effSoh));
-            sohBadge.setTextColor(effSoh < 80 ? Ui.WARNING : Ui.POSITIVE);
-        } else {
-            sohBadge.setVisibility(View.GONE);
-        }
 
         Ui.set(voltage.value, finite(s.packV, 3, "V"));
         if (Double.isFinite(s.packA)) {
@@ -469,6 +540,9 @@ public final class VehicleTab implements Tab, Bus.Listener {
             Ui.set(power.value, Ui.DASH);
         }
         if (chargingLive || pluggedLive) {
+            chargingArrow.setVisibility(View.VISIBLE);
+            batteryHeader.setClickable(true);
+            batteryHeader.setFocusable(true);
             timeToFull.setVisibility(View.VISIBLE);
             double etaMin = (Double.isFinite(s.timeToChargeFC100) && s.timeToChargeFC100 > 0
                     && (Double.isNaN(s.timeToCharge100) || s.timeToCharge100 <= 0 || s.chargerAvailCurrent > 15))
@@ -483,6 +557,9 @@ public final class VehicleTab implements Tab, Bus.Listener {
                 Ui.set(timeToFull.value, Ui.DASH);
             }
         } else {
+            chargingArrow.setVisibility(View.GONE);
+            batteryHeader.setClickable(false);
+            batteryHeader.setFocusable(false);
             timeToFull.setVisibility(View.GONE);
         }
         Ui.set(range, finite(s.rangeKm, 0, "km"));
@@ -492,19 +569,17 @@ public final class VehicleTab implements Tab, Bus.Listener {
         Ui.set(hyperRange, finite(s.rangeHyperKm, 0, "km"));
 
         CellReadings cells = CellReadings.lastKnown(s, now);
-        int delta = cells.spreadMv();
-        double spreadMv = delta >= 0 ? delta : cells.reportedSpreadMv;
-        boolean partial = delta >= 0 && cells.count < CellReadings.GROUPS;
-        String source = partial ? cells.count + "/" + CellReadings.GROUPS + " cells"
-                : delta < 0 && Double.isFinite(spreadMv) ? "BMS" : "";
-        boolean retained = cells.spreadAt() > 0 && !CellReadings.fresh(cells.spreadAt(), now);
-        String compactSource = retained ? "old" : partial ? cells.count + "/" + CellReadings.GROUPS : source;
+        boolean fullPack = cells.count >= CellReadings.GROUPS && cells.spreadMv() >= 0;
+        double spreadMv = fullPack ? cells.spreadMv() : cells.reportedSpreadMv;
+        String source = !fullPack && Double.isFinite(spreadMv) ? "BMS" : "";
+        boolean retained = Double.isFinite(spreadMv) && cells.spreadAt() > 0 && !CellReadings.fresh(cells.spreadAt(), now);
+        String compactSource = retained ? "OLD" : source;
         String spreadText = Double.isFinite(spreadMv) ? Math.round(spreadMv) + " mV" : Ui.DASH;
         if (!compactSource.isEmpty()) spreadText += " · " + compactSource;
         Ui.set(spread, spreadText);
         spread.setContentDescription("Cell spread " + spreadText
                 + (retained && !source.isEmpty() ? ", last seen from " + source : retained ? ", last seen" : ""));
-        int spreadColor = CellVoltageCard.spreadColor(spreadMv, partial);
+        int spreadColor = Double.isFinite(spreadMv) ? CellVoltageCard.spreadColor(spreadMv, false) : Ui.MUTED;
         if (spread.getCurrentTextColor() != spreadColor) {
             spread.setTextColor(spreadColor);
             boolean highlight = spreadColor == Ui.POSITIVE || spreadColor == Ui.WARNING || spreadColor == Ui.ERROR;
@@ -568,6 +643,11 @@ public final class VehicleTab implements Tab, Bus.Listener {
         Ui.set(faultStatus.value, !connected ? Ui.DASH : active > 0 ? active + " last reported"
                 : coverage > 0 ? "None observed" : "Waiting for fault data");
         int faultColor = primary == null ? Ui.MUTED : primary.critical() ? Ui.ERROR : Ui.WARNING;
+        int faultWash = primary == null ? 0 : primary.critical() ? Ui.ERROR : Ui.WARNING;
+        if (faultWash != lastFaultWashAccent) {
+            lastFaultWashAccent = faultWash;
+            faultCard.setBackground(Ui.cardWash(activity, faultWash));
+        }
         if (faultStatus.value.getCurrentTextColor() != faultColor) faultStatus.value.setTextColor(faultColor);
         Ui.set(faultSummary.value, primary == null ? "" : primary.title);
         faultSummary.setVisibility(primary == null ? View.GONE : View.VISIBLE);
@@ -603,32 +683,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
     }
 
     private void showBatteryIcon(double soc, boolean charging, boolean plugged) {
-        int icon;
-        int color = Ui.TEXT;
-        if (charging || plugged) {
-            icon = R.drawable.ic_ev_plug_type2;
-            color = charging ? Ui.POSITIVE : Ui.PRIMARY;
-        } else if (!Double.isFinite(soc) || soc < 0 || soc > 100) {
-            icon = R.drawable.ic_khola_battery_empty;
-            color = Ui.MUTED;
-        } else if (soc <= 15) {
-            icon = R.drawable.ic_khola_battery_alert;
-            color = Ui.ERROR;
-        } else if (soc <= 35) {
-            icon = R.drawable.ic_khola_battery_low;
-            color = Ui.WARNING;
-        } else if (soc <= 65) {
-            icon = R.drawable.ic_khola_battery_mid;
-        } else if (soc <= 85) {
-            icon = R.drawable.ic_khola_battery_high;
-        } else {
-            icon = R.drawable.ic_khola_battery_full;
-        }
-        if (shownBatteryIcon != icon) {
-            shownBatteryIcon = icon;
-            batteryIcon.setImageResource(icon);
-        }
-        batteryIcon.setColorFilter(color);
+        Ui.applyBatteryIcon(batteryIcon, soc, charging, plugged);
     }
 
     private void renderTempRow(TextView tv, double tempC, double warnC, double errC, int decimals) {
@@ -644,14 +699,15 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private void copyVin() {
         VehicleInfo info = activity.vehicleInfo();
         if (info == null || info.vin.isEmpty() || !conn.ready()) {
-            Toast.makeText(activity, "VIN not yet available", Toast.LENGTH_SHORT).show();
+            Ui.toast(activity, "VIN not yet available");
             return;
         }
         ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
         if (clipboard != null) {
             ClipData clip = ClipData.newPlainText("VIN", info.vin);
             clipboard.setPrimaryClip(clip);
-            Toast.makeText(activity, "VIN copied: " + info.vin, Toast.LENGTH_SHORT).show();
+            Ui.flashCopyIcon(btnCopyVin, R.drawable.ic_copy, Ui.TEXT);
+            Ui.toast(activity, Ui.isHideVinEnabled() ? "VIN copied" : "VIN copied: " + info.vin);
         }
     }
 
@@ -783,7 +839,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
                         lastGlowFill = fill;
                         lastDarkTheme = dark;
                         float startX = Math.max(0f, fill - glowWidth);
-                        int glowColor = dark ? 0xFFA5F3FC : 0xFF38BDF8;
+                        int glowColor = Ui.alpha(Ui.PRIMARY, dark ? 0xD0 : 0xB8);
                         edgeGlow = new LinearGradient(startX, 0, fill, 0,
                                 new int[]{Color.TRANSPARENT, glowColor}, null, Shader.TileMode.CLAMP);
                     }

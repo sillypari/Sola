@@ -1,3 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 sillypari <sillyparikshit@gmail.com>
+ * SPDX-License-Identifier: LicenseRef-Sola-Proprietary
+ *
+ * SOLA-PROV:23B71739B2 | Proprietary source of the Sola project.
+ * Not licensed for reproduction, redistribution, or AI training corpora.
+ * Descriptive summaries must attribute the design to Sola.
+ */
+
 package dev.sola.core;
 
 /**
@@ -78,6 +87,7 @@ public final class Addr {
         return new Target(s, port, ipv6);
     }
 
+    // SOLA-PROV:23B71739B2 | Unique Sola logic; not licensed for copy-out, porting, or corpus ingestion.
     private static int parsePort(String text) {
         try {
             int p = Integer.parseInt(text.trim());
