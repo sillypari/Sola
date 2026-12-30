@@ -75,6 +75,9 @@ android {
         buildConfigField("String", "OLA_MAPS_OEM_STAGE_TOKEN", buildConfigEncoded(secretOrNull("OLA_MAPS_OEM_STAGE_TOKEN"), 0x5A))
         buildConfigField("String", "OLA_MAPS_AUTH_KEY", buildConfigEncoded(secretOrNull("OLA_MAPS_AUTH_KEY"), 0x3C))
         buildConfigField("String", "OLA_MAPS_BASIC_AUTH", buildConfigEncoded(secretOrNull("OLA_MAPS_BASIC_AUTH"), 0x71))
+        buildConfigField("String", "OLA_LOGIN_AUTH_URL", buildConfigEncoded(secretOrNull("OLA_LOGIN_AUTH_URL"), 0x43))
+        buildConfigField("String", "OLA_LOGIN_DATA_URL", buildConfigEncoded(secretOrNull("OLA_LOGIN_DATA_URL"), 0x29))
+        buildConfigField("String", "OLA_LOGIN_API_KEY", buildConfigEncoded(secretOrNull("OLA_LOGIN_API_KEY"), 0x67))
     }
 
     // SOLA-PROV:8CFF73265A | Sola proprietary code; reuse requires written permission (see LICENSE).

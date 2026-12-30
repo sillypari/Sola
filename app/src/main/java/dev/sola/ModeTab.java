@@ -10,6 +10,9 @@
 package dev.sola;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.graphics.Typeface;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -17,8 +20,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
+import dev.sola.core.Addr;
 import dev.sola.core.Msg;
 
 /**
@@ -51,11 +57,34 @@ public final class ModeTab implements Tab {
     private final Button btnService;
     private final Button btnMfg;
 
+    private static final String PUBLIC_IPV6_PROBE_CMD =
+            "echo '===IP_GLOBAL==='\n"
+                    + "ip -6 addr show scope global 2>/dev/null || true\n"
+                    + "if ! ip -6 addr show scope global 2>/dev/null | grep -q 'inet6 '; then\n"
+                    + "  sleep 1\n"
+                    + "  echo '===IP_GLOBAL_RETRY==='\n"
+                    + "  ip -6 addr show scope global 2>/dev/null || true\n"
+                    + "fi\n"
+                    + "echo '===IP_ALL==='\n"
+                    + "ip -6 addr show 2>/dev/null || true\n"
+                    + "echo '===CONNECTIVITY==='\n"
+                    + "dumpsys connectivity 2>/dev/null | grep -E 'InterfaceName:|LinkAddresses:' | head -n 40 || true\n"
+                    + "echo '===WIFI==='\n"
+                    + "dumpsys wifi 2>/dev/null | grep -E 'LinkAddresses:|mLinkProperties' | head -n 20 || true\n";
+
+    // Public IPv6 Card
+    private final Button btnFetchIpv6;
+    private final Button btnCopyIpv6;
+    private final ProgressBar pbIpv6;
+    private final TextView tvIpv6Shell;
+
     // Feedback & Console Output
     private final TextView tvResult;
     private final Button btnRefresh;
 
     private ModeListener listener;
+    private String lastPublicIpv6 = "";
+    private boolean fetchingIpv6;
 
     public ModeTab(MainActivity activity, Conn conn) {
         this.activity = activity;
@@ -115,19 +144,55 @@ public final class ModeTab implements Tab {
 
         addSpace(body, 10);
 
-        // 3. Output Status Banner
+        // 3. Mode Status Banner & Refresh (directly beneath Vehicle Operation Mode card)
         tvResult = Ui.text(activity, "", 11, Ui.DIM);
         tvResult.setTypeface(Ui.monoRegular(activity));
         tvResult.setPadding(Ui.dp(activity, 2), 0, Ui.dp(activity, 2), Ui.dp(activity, 6));
         tvResult.setVisibility(View.GONE);
         body.addView(tvResult);
 
-        // 5. Refresh State Control (crisp surface button so it stands out from page bg)
         btnRefresh = Ui.button(activity, "Refresh", v -> refresh());
         btnRefresh.setBackground(Ui.rippleRound(activity, Ui.isDarkTheme() ? Ui.SURFACE_HIGH : Ui.SURFACE, 12, Ui.alpha(Ui.TEXT, 0x10)));
         btnRefresh.setTextSize(13);
         btnRefresh.setTypeface(Ui.uiSemiBold(btnRefresh.getContext()));
         body.addView(btnRefresh, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
+
+        addSpace(body, 12);
+
+        // 4. Public IPv6 Card
+        LinearLayout ipCard = Ui.card(activity);
+        ipCard.addView(Ui.cardHeader(activity, R.drawable.ic_link, "Public IPv6", null));
+
+        LinearLayout ipBtnRow = Ui.row(activity);
+        btnFetchIpv6 = Ui.accent(activity, "Fetch IPv6", v -> fetchPublicIpv6());
+        btnFetchIpv6.setMinHeight(Ui.dp(activity, 44));
+        btnFetchIpv6.setMinimumHeight(Ui.dp(activity, 44));
+
+        btnCopyIpv6 = Ui.button(activity, "Copy", v -> copyPublicIpv6());
+        btnCopyIpv6.setMinHeight(Ui.dp(activity, 44));
+        btnCopyIpv6.setMinimumHeight(Ui.dp(activity, 44));
+        Ui.setButtonEnabled(btnCopyIpv6, false);
+
+        ipBtnRow.addView(btnFetchIpv6, new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1.3f));
+        LinearLayout.LayoutParams copyLp = new LinearLayout.LayoutParams(0, Ui.dp(activity, 44), 1f);
+        copyLp.leftMargin = Ui.dp(activity, 8);
+        ipBtnRow.addView(btnCopyIpv6, copyLp);
+        ipCard.addView(ipBtnRow);
+
+        pbIpv6 = Ui.progressBar(activity);
+        pbIpv6.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(-1, Ui.dp(activity, 8));
+        pbLp.topMargin = Ui.dp(activity, 10);
+        ipCard.addView(pbIpv6, pbLp);
+
+        tvIpv6Shell = Ui.terminalBox(activity, "Tap Fetch IPv6 to read scooter interfaces.", 4);
+        tvIpv6Shell.setPadding(Ui.dp(activity, 14), Ui.dp(activity, 14), Ui.dp(activity, 14), Ui.dp(activity, 14));
+        ScrollView ipScroll = Ui.terminalViewport(activity, tvIpv6Shell, 220);
+        LinearLayout.LayoutParams shellLp = new LinearLayout.LayoutParams(-1, -2);
+        shellLp.topMargin = Ui.dp(activity, 14);
+        ipCard.addView(ipScroll, shellLp);
+
+        body.addView(ipCard);
     }
 
     public void setModeListener(ModeListener listener) {
@@ -160,6 +225,8 @@ public final class ModeTab implements Tab {
             Ui.setButtonEnabled(btnCustomer, false);
             Ui.setButtonEnabled(btnService, false);
             Ui.setButtonEnabled(btnMfg, false);
+            Ui.setButtonEnabled(btnFetchIpv6, false);
+            Ui.setButtonEnabled(btnCopyIpv6, false);
             ipv4AlertBox.setVisibility(View.GONE);
             return;
         }
@@ -168,6 +235,8 @@ public final class ModeTab implements Tab {
         Ui.setButtonEnabled(btnCustomer, ipv6);
         Ui.setButtonEnabled(btnService, true);
         Ui.setButtonEnabled(btnMfg, true);
+        Ui.setButtonEnabled(btnFetchIpv6, !fetchingIpv6);
+        Ui.setButtonEnabled(btnCopyIpv6, !fetchingIpv6 && !lastPublicIpv6.isEmpty());
 
         if (!ipv6) {
             ipv4AlertBox.setVisibility(View.VISIBLE);
@@ -327,6 +396,50 @@ public final class ModeTab implements Tab {
                         currentOp != null ? currentOp.modeName() : null);
             }
         });
+    }
+
+    private void fetchPublicIpv6() {
+        if (!conn.ready() || fetchingIpv6) return;
+        fetchingIpv6 = true;
+        pbIpv6.setVisibility(View.VISIBLE);
+        Ui.setButtonEnabled(btnFetchIpv6, false);
+        Ui.setButtonEnabled(btnCopyIpv6, false);
+        tvIpv6Shell.setText("Fetching public IPv6…");
+        tvIpv6Shell.setTextColor(Ui.DIM);
+
+        conn.run(rpc -> Addr.parsePublicIpv6(rpc.shell(PUBLIC_IPV6_PROBE_CMD)), (report, error) -> {
+            fetchingIpv6 = false;
+            pbIpv6.setVisibility(View.GONE);
+            Ui.setButtonEnabled(btnFetchIpv6, conn.ready());
+            if (error != null) {
+                lastPublicIpv6 = "";
+                Ui.setButtonEnabled(btnCopyIpv6, false);
+                tvIpv6Shell.setText("Error: " + error.getMessage());
+                tvIpv6Shell.setTextColor(Ui.BAD);
+                Ui.toast(activity, "Failed to fetch IPv6", Ui.ToastKind.ERROR);
+                return;
+            }
+            lastPublicIpv6 = report.bestAddress;
+            Ui.setButtonEnabled(btnCopyIpv6, report.hasPublicAddress());
+            tvIpv6Shell.setText(report.formattedShellOutput());
+            tvIpv6Shell.setTextColor(report.hasPublicAddress() ? Ui.TEXT : Ui.WARN);
+            Ui.toast(activity,
+                    report.hasPublicAddress() ? "Public IPv6 ready" : "No public IPv6 found",
+                    report.hasPublicAddress() ? Ui.ToastKind.SUCCESS : Ui.ToastKind.WARNING);
+        });
+    }
+
+    private void copyPublicIpv6() {
+        if (lastPublicIpv6.isEmpty()) {
+            Ui.toast(activity, "Fetch IPv6 first", Ui.ToastKind.INFO);
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("SOLA Public IPv6", lastPublicIpv6));
+            Ui.flashCopyLabel(btnCopyIpv6, "Copy", Ui.TEXT);
+            Ui.toast(activity, "IPv6 copied", Ui.ToastKind.SUCCESS);
+        }
     }
 
     private static String modeName(int mode) {

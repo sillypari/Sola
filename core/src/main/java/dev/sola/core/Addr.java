@@ -236,4 +236,227 @@ public final class Addr {
         }
         return text.trim().substring(0, text.trim().lastIndexOf('.') + 1);
     }
+
+    /** One public global IPv6 address discovered on a scooter interface. */
+    public static final class PublicIpv6Candidate {
+        public final String address;
+        public final String iface;
+        public final boolean stable;
+        public final boolean wifi;
+        public final boolean cellular;
+        public final String source;
+
+        public PublicIpv6Candidate(String address, String iface, boolean stable,
+                                   boolean wifi, boolean cellular, String source) {
+            this.address = address;
+            this.iface = iface;
+            this.stable = stable;
+            this.wifi = wifi;
+            this.cellular = cellular;
+            this.source = source;
+        }
+
+        int priorityRank() {
+            if (wifi && stable) return 0;
+            if (wifi) return 1;
+            if (!cellular && stable) return 2;
+            if (!cellular) return 3;
+            if (cellular && stable) return 4;
+            return 5;
+        }
+    }
+
+    /** Parsed public IPv6 probe report from {@code ip -6 addr} and {@code dumpsys}. */
+    public static final class PublicIpv6Report {
+        public final String bestAddress;
+        public final java.util.List<PublicIpv6Candidate> candidates;
+        public final boolean sawLinkLocalOnly;
+
+        public PublicIpv6Report(String bestAddress,
+                                java.util.List<PublicIpv6Candidate> candidates,
+                                boolean sawLinkLocalOnly) {
+            this.bestAddress = bestAddress;
+            this.candidates = candidates;
+            this.sawLinkLocalOnly = sawLinkLocalOnly;
+        }
+
+        public boolean hasPublicAddress() {
+            return !bestAddress.isEmpty();
+        }
+
+        public String formattedShellOutput() {
+            StringBuilder sb = new StringBuilder();
+            if (bestAddress.isEmpty()) {
+                sb.append("No public IPv6 found.\n");
+                sb.append(sawLinkLocalOnly
+                        ? "Only link-local (fe80::) or IPv4 is active.\n"
+                        : "No global IPv6 prefix on active interfaces.\n");
+                sb.append("Check hotspot APN is IPv4/IPv6 and retry.");
+                return sb.toString();
+            }
+            for (int i = 0; i < candidates.size(); i++) {
+                PublicIpv6Candidate c = candidates.get(i);
+                if (i > 0) sb.append("\n\n");
+                String kind = c.cellular ? "eSIM" : (c.wifi ? "Wi-Fi" : "Interface");
+                String ifaceLabel = c.iface.isEmpty() ? c.source : c.iface;
+                String detail = c.cellular ? ifaceLabel : ifaceLabel + " · " + (c.stable ? "stable" : "temporary");
+                if (i == 0) {
+                    sb.append("Primary · ");
+                }
+                sb.append(kind).append(" (").append(detail).append(")\n");
+                sb.append(c.address);
+            }
+            return sb.toString();
+        }
+    }
+
+    /** True for routable global unicast IPv6 literals ({@code 2000::/3}, excluding link-local/ULA/loopback). */
+    public static boolean isPublicGlobalIpv6(String text) {
+        if (text == null) return false;
+        String s = text.trim();
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        int pct = s.indexOf('%');
+        if (pct >= 0) s = s.substring(0, pct);
+        if (s.chars().filter(ch -> ch == ':').count() < 2) return false;
+        if (s.startsWith(":") || s.contains(".")) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            boolean hex = (ch >= '0' && ch <= '9')
+                    || (ch >= 'a' && ch <= 'f')
+                    || (ch >= 'A' && ch <= 'F');
+            if (!hex && ch != ':') return false;
+        }
+        int colon = s.indexOf(':');
+        if (colon <= 0 || colon > 4) return false;
+        try {
+            int firstHextet = Integer.parseInt(s.substring(0, colon), 16);
+            return firstHextet >= 0x2000 && firstHextet <= 0x3FFF;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Parses combined {@code ip -6 addr} and {@code dumpsys connectivity/wifi} output
+     * into ranked public IPv6 candidates (preferring stable Wi-Fi over temporary/cellular).
+     */
+    public static PublicIpv6Report parsePublicIpv6(String rawOutput) {
+        java.util.LinkedHashMap<String, PublicIpv6Candidate> byAddr = new java.util.LinkedHashMap<>();
+        boolean sawLinkLocal = false;
+        if (rawOutput != null && !rawOutput.isEmpty()) {
+            String section = "IP";
+            String currentIface = "";
+            String[] lines = rawOutput.split("\\r?\\n");
+            for (String rawLine : lines) {
+                String line = rawLine.trim();
+                if (line.isEmpty()) continue;
+                if (line.startsWith("===IP")) {
+                    section = "IP";
+                    currentIface = "";
+                    continue;
+                }
+                if (line.startsWith("===CONNECTIVITY")) {
+                    section = "CONNECTIVITY";
+                    currentIface = "";
+                    continue;
+                }
+                if (line.startsWith("===WIFI")) {
+                    section = "WIFI";
+                    currentIface = "wlan0";
+                    continue;
+                }
+
+                if ("IP".equals(section)) {
+                    String maybeIface = parseIpLinkInterface(line);
+                    if (!maybeIface.isEmpty()) {
+                        currentIface = maybeIface;
+                        continue;
+                    }
+                    if (line.startsWith("inet6 ")) {
+                        String[] parts = line.split("\\s+");
+                        if (parts.length >= 2) {
+                            String addr = stripPrefixAndScope(parts[1]);
+                            if (addr.toLowerCase(java.util.Locale.ROOT).startsWith("fe80:")) {
+                                sawLinkLocal = true;
+                            } else if (isPublicGlobalIpv6(addr)) {
+                                boolean stable = !line.contains(" temporary") && !line.contains(" deprecated");
+                                addCandidate(byAddr, addr, currentIface, stable, "ip");
+                            }
+                        }
+                    }
+                } else {
+                    int ifaceIdx = line.indexOf("InterfaceName:");
+                    if (ifaceIdx >= 0) {
+                        String rest = line.substring(ifaceIdx + "InterfaceName:".length()).trim();
+                        String[] tokens = rest.split("\\s+");
+                        if (tokens.length > 0 && !tokens[0].isEmpty()) {
+                            currentIface = tokens[0].trim();
+                        }
+                    }
+                    int laIdx = line.indexOf("LinkAddresses:");
+                    if (laIdx >= 0) {
+                        String slice = line.substring(laIdx + "LinkAddresses:".length());
+                        int closeBracket = slice.indexOf(']');
+                        if (closeBracket >= 0) {
+                            slice = slice.substring(0, closeBracket);
+                        }
+                        for (String token : slice.split("[\\s,\\[\\]]+")) {
+                            String addr = stripPrefixAndScope(token);
+                            if (addr.toLowerCase(java.util.Locale.ROOT).startsWith("fe80:")) {
+                                sawLinkLocal = true;
+                            } else if (isPublicGlobalIpv6(addr)) {
+                                boolean stable = !isEphemeralPattern(addr);
+                                addCandidate(byAddr, addr, currentIface, stable, "dumpsys");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        java.util.List<PublicIpv6Candidate> ranked = new java.util.ArrayList<>(byAddr.values());
+        ranked.sort((a, b) -> Integer.compare(a.priorityRank(), b.priorityRank()));
+        String best = ranked.isEmpty() ? "" : ranked.get(0).address;
+        return new PublicIpv6Report(best, java.util.Collections.unmodifiableList(ranked), sawLinkLocal && best.isEmpty());
+    }
+
+    private static String parseIpLinkInterface(String line) {
+        int c1 = line.indexOf(':');
+        if (c1 <= 0) return "";
+        for (int i = 0; i < c1; i++) {
+            if (!Character.isDigit(line.charAt(i))) return "";
+        }
+        String rest = line.substring(c1 + 1).trim();
+        int c2 = rest.indexOf(':');
+        if (c2 <= 0) return "";
+        String iface = rest.substring(0, c2).trim();
+        int at = iface.indexOf('@');
+        return at > 0 ? iface.substring(0, at) : iface;
+    }
+
+    private static String stripPrefixAndScope(String token) {
+        String s = token == null ? "" : token.trim();
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        int pct = s.indexOf('%');
+        if (pct >= 0) s = s.substring(0, pct);
+        return s;
+    }
+
+    private static boolean isEphemeralPattern(String addr) {
+        String lower = addr.toLowerCase(java.util.Locale.ROOT);
+        return !lower.contains("ff:fe");
+    }
+
+    private static void addCandidate(java.util.Map<String, PublicIpv6Candidate> byAddr,
+                                     String addr, String iface, boolean stable, String source) {
+        String key = addr.toLowerCase(java.util.Locale.ROOT);
+        if (byAddr.containsKey(key)) return;
+        String lowerIface = iface == null ? "" : iface.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean wifi = lowerIface.startsWith("wlan") || lowerIface.startsWith("mlan") || lowerIface.startsWith("ap");
+        boolean cellular = lowerIface.startsWith("rmnet") || lowerIface.startsWith("ccmni");
+        byAddr.put(key, new PublicIpv6Candidate(addr, iface == null ? "" : iface.trim(),
+                stable, wifi, cellular, source));
+    }
 }

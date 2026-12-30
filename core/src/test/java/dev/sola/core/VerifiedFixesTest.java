@@ -99,4 +99,34 @@ public final class VerifiedFixesTest {
         assertNotNull(dbc.message(0x7E9));
         assertNotNull(dbc.message(0x320));
     }
+
+    @Test
+    public void parsePublicIpv6PrefersStableWifiAndFallsBackToDumpsys() {
+        String ipAndDumpsys = ""
+                + "===IP_GLOBAL===\n"
+                + "9: rmnet_data0: <UP,LOWER_UP> mtu 1500\n"
+                + "    inet6 2001:db8:9::10/64 scope global dynamic mngtmpaddr\n"
+                + "29: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n"
+                + "    inet6 2001:db8:1::abcd/64 scope global temporary dynamic\n"
+                + "    inet6 2001:db8:1::1234/64 scope global dynamic mngtmpaddr\n"
+                + "    inet6 fe80::1111:22ff:fe33:4455/64 scope link\n";
+        Addr.PublicIpv6Report report = Addr.parsePublicIpv6(ipAndDumpsys);
+        assertEquals("2001:db8:1::1234", report.bestAddress);
+        assertEquals(3, report.candidates.size());
+        org.junit.Assert.assertTrue(report.formattedShellOutput().contains("Primary · Wi-Fi (wlan0 · stable)\n2001:db8:1::1234"));
+
+        String dumpsysOnly = ""
+                + "===IP_ALL===\n"
+                + "29: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\n"
+                + "    inet6 fe80::1111:22ff:fe33:4455/64 scope link\n"
+                + "===CONNECTIVITY===\n"
+                + "InterfaceName: wlan0 LinkAddresses: [ 192.168.43.10/24, fe80::1111:22ff:fe33:4455/64, 2001:db8:2::5678/64 ]\n";
+        Addr.PublicIpv6Report fallback = Addr.parsePublicIpv6(dumpsysOnly);
+        assertEquals("2001:db8:2::5678", fallback.bestAddress);
+
+        Addr.PublicIpv6Report localOnly = Addr.parsePublicIpv6(
+                "===IP_ALL===\n29: wlan0:\n    inet6 fe80::1111:22ff:fe33:4455/64 scope link\n");
+        assertEquals("", localOnly.bestAddress);
+        org.junit.Assert.assertTrue(localOnly.sawLinkLocalOnly);
+    }
 }
