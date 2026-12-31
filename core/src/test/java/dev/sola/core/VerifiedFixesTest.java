@@ -48,8 +48,14 @@ public final class VerifiedFixesTest {
     }
 
     @Test
-    public void vinDecoderCoversNewGen3AndRoadsterXPrefixes() {
+    public void vinDecoderCoversS1xAndRoadsterXPrefixes() {
         String[][] cases = {
+                {"P53BB", "Ola S1 X", "Gen 2", "3.0 kWh"},
+                {"P53BC", "Ola S1 X", "Gen 2", "2.0 kWh"},
+                {"P53BG", "Ola S1 X", "Gen 2", "4.0 kWh"},
+                {"P53BU", "Ola S1 X", "Gen 3", "4.0 kWh"},
+                {"P53BV", "Ola S1 X", "Gen 3", "3.0 kWh"},
+                {"P53BW", "Ola S1 X", "Gen 3", "2.0 kWh"},
                 {"P53CD", "Ola Roadster X", "Gen 3", "9.1 kWh"},
                 {"P53CE", "Ola Roadster X+ (ABS)", "Gen 3", "4.5 kWh"},
                 {"P53CH", "Ola S1 X+ (ABS)", "Gen 3", "4.0 kWh"},

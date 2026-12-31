@@ -175,6 +175,11 @@ public final class VehicleInfo {
                 if (!vin.isEmpty()) {
                     return vin;
                 }
+                // Earlier EspCanGun firmware used lowercase in this RPC response.
+                vin = Json.string(parsed, "vin", "").trim();
+                if (!vin.isEmpty()) {
+                    return vin;
+                }
             }
         } catch (RuntimeException ignored) {
             // fall through to the regex

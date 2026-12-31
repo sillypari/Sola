@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import dev.sola.core.Can;
 import dev.sola.core.Live;
@@ -54,6 +55,7 @@ import dev.sola.core.Rpc;
 import dev.sola.core.SeedKey;
 import dev.sola.core.UdsClient;
 import dev.sola.core.VehicleInfo;
+import dev.sola.core.VinDecoder;
 
 /**
  * Axiom-styled Vehicle ECU Testing & Actuation Suite for Sola.
@@ -80,6 +82,7 @@ public final class TestingTab implements Tab, Bus.Listener {
     private final TextView safetyConnection;
     private final TextView safetySpeed;
     private final TextView safetyCharger;
+    private final TextView ecuResetNotice;
 
     // Test Cards Registry
     private final List<TestItemView> testItemViews = new ArrayList<>();
@@ -135,6 +138,8 @@ public final class TestingTab implements Tab, Bus.Listener {
         }
 
         PanelDeck.Page ecuResetPage = deck.page("ECU Reset");
+        ecuResetNotice = Ui.note(activity, "Waiting for live vehicle data.");
+        ecuResetPage.add(ecuResetNotice);
         ecuResetPage.add(Ui.heading(activity, "Select Controller"));
         for (String controller : new String[]{"BMS", "MCU", "VCU"}) {
             for (TestItemView item : testItemViews) {
@@ -144,7 +149,10 @@ public final class TestingTab implements Tab, Bus.Listener {
             }
         }
         deck.home.group("ECU Reset").link(R.drawable.ic_ecu_reset, "Hard Reset",
-                "", () -> deck.open(ecuResetPage));
+                "", () -> {
+                    updateActionButtons(testBlocker(conn.rpc()).isEmpty());
+                    deck.open(ecuResetPage);
+                });
 
         extension = loadExtension(deck);
 
@@ -398,6 +406,27 @@ public final class TestingTab implements Tab, Bus.Listener {
         return "";
     }
 
+    private VinDecoder.Identity resetVehicleIdentity() {
+        VehicleInfo info = activity instanceof MainActivity ? ((MainActivity) activity).vehicleInfo() : null;
+        return info == null ? null : info.vinIdentity;
+    }
+
+    private String ecuResetBlocker(Rpc target, VinDecoder.Identity identity) {
+        if (target == null || conn.rpc() != target) return "Connect to your scooter.";
+        Live live = bus.live();
+        if (live == null || !bus.canScan()) return "Waiting for live vehicle data.";
+        synchronized (live) {
+            long now = System.currentTimeMillis();
+            return EcuResetInterlock.blocker(identity, live.value("Vehicle_speed_in_kmph"),
+                    live.valueAtMs("Vehicle_speed_in_kmph"), now, isChargerActive(live, live.snapshot(), now));
+        }
+    }
+
+    private String testItemBlocker(Rpc target, TestItemView item) {
+        return item.ecuReset ? ecuResetBlocker(target, resetVehicleIdentity())
+                : testBlocker(target, item.allowWhileCharging);
+    }
+
     private static boolean isChargerActive(Live live, Live.Snapshot state, long now) {
         if (live == null || state == null) return false;
         boolean charging = state.charging == 1
@@ -420,8 +449,13 @@ public final class TestingTab implements Tab, Bus.Listener {
 
     void updateActionButtons(boolean safetyReady) {
         boolean enabled = safetyReady && !testActionRunning && !autoTestRunning;
+        Rpc target = conn.rpc();
+        String resetBlocker = ecuResetBlocker(target, resetVehicleIdentity());
+        Ui.set(ecuResetNotice, resetBlocker);
+        ecuResetNotice.setVisibility(resetBlocker.isEmpty() ? View.GONE : View.VISIBLE);
         for (TestItemView item : testItemViews) {
-            boolean itemEnabled = testBlocker(conn.rpc(), item.allowWhileCharging).isEmpty()
+            String blocker = item.ecuReset ? resetBlocker : testBlocker(target, item.allowWhileCharging);
+            boolean itemEnabled = blocker.isEmpty()
                     && !testActionRunning && !autoTestRunning;
             Ui.setButtonEnabled(item.actionButton, itemEnabled);
         }
@@ -435,11 +469,6 @@ public final class TestingTab implements Tab, Bus.Listener {
 
     void requireStationary(Rpc target) {
         String blocker = testBlocker(target);
-        if (!blocker.isEmpty()) throw new IllegalStateException(blocker);
-    }
-
-    private void requireStationary(Rpc target, boolean allowWhileCharging) {
-        String blocker = testBlocker(target, allowWhileCharging);
         if (!blocker.isEmpty()) throw new IllegalStateException(blocker);
     }
 
@@ -1025,7 +1054,7 @@ public final class TestingTab implements Tab, Bus.Listener {
             return;
         }
         Rpc target = conn.rpc();
-        String blocker = testBlocker(target, item.allowWhileCharging);
+        String blocker = testItemBlocker(target, item);
         if (!blocker.isEmpty()) {
             logInline(item, blocker);
             return;
@@ -1047,7 +1076,7 @@ public final class TestingTab implements Tab, Bus.Listener {
     }
 
     private void showResetSlider(TestItemView item, Rpc target, String ecu) {
-        String blocker = testBlocker(target, item.allowWhileCharging);
+        String blocker = testItemBlocker(target, item);
         if (!blocker.isEmpty()) {
             logInline(item, blocker);
             return;
@@ -1064,7 +1093,7 @@ public final class TestingTab implements Tab, Bus.Listener {
                 + "reporting data. A reply confirms the restart was accepted, not that reboot finished.";
         showConfirmationSlider(item.title, Ui.protocolRoute(ecu), warning,
                 "Slide to reset " + item.category, "Release to send one reset command",
-                Ui.ERROR, target,
+                Ui.ERROR, target, null, () -> testItemBlocker(target, item),
                 () -> executeTest(item, target),
                 message -> logInline(item, message));
     }
@@ -1097,6 +1126,14 @@ public final class TestingTab implements Tab, Bus.Listener {
                                 String instructionText, String readyText, int accent,
                                 Rpc target, View reviewPanel, Runnable approved,
                                 Consumer<String> blocked) {
+        showConfirmationSlider(title, targetLabel, warningText, instructionText, readyText,
+                accent, target, reviewPanel, () -> testBlocker(target), approved, blocked);
+    }
+
+    private void showConfirmationSlider(String title, String targetLabel, String warningText,
+                                        String instructionText, String readyText, int accent,
+                                        Rpc target, View reviewPanel, Supplier<String> currentBlocker,
+                                        Runnable approved, Consumer<String> blocked) {
         LinearLayout content = Ui.column(activity);
         int horizontal = Ui.dp(activity, 20);
         int padH = Ui.dp(activity, 22);
@@ -1171,7 +1208,7 @@ public final class TestingTab implements Tab, Bus.Listener {
         content.addView(cancelBtn, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 44)));
 
         swipe.setOnConfirm(() -> {
-            String changedBlocker = testBlocker(target);
+            String changedBlocker = currentBlocker.get();
             if (!changedBlocker.isEmpty() || testActionRunning || autoTestRunning
                     || conn.rpc() != target) {
                 String message = changedBlocker.isEmpty()
@@ -1206,7 +1243,9 @@ public final class TestingTab implements Tab, Bus.Listener {
 
     private void executeTest(TestItemView item, Rpc target) {
         if (testActionRunning || autoTestRunning) return;
-        String blocker = testBlocker(target, item.allowWhileCharging);
+        VinDecoder.Identity resetIdentity = item.ecuReset ? resetVehicleIdentity() : null;
+        String blocker = item.ecuReset ? ecuResetBlocker(target, resetIdentity)
+                : testBlocker(target, item.allowWhileCharging);
         if (!blocker.isEmpty()) {
             logInline(item, blocker);
             return;
@@ -1219,7 +1258,9 @@ public final class TestingTab implements Tab, Bus.Listener {
         logInline(item, "Starting " + item.title + "…");
         conn.run(rpc -> {
             if (rpc != target) throw new IllegalStateException("Scooter connection changed.");
-            requireStationary(target, item.allowWhileCharging);
+            String currentBlocker = item.ecuReset ? ecuResetBlocker(target, resetIdentity)
+                    : testBlocker(target, item.allowWhileCharging);
+            if (!currentBlocker.isEmpty()) throw new IllegalStateException(currentBlocker);
             if (item.udsAction == null) {
                 throw new IllegalStateException("This test has no verified UDS transaction.");
             }

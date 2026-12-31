@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <!-- Top PCB traces -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M13.6,15.0 V11.0 H8.6 M17.5,15.0 V9.4 H14.8 V7.5 M22.5,15.0 V9.4 H25.2 V7.5 M26.4,15.0 V11.0 H31.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.0" />
+    <!-- Top node pads -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.0,11.0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0z M12.6,5.5a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0z M23.0,5.5a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0z M31.6,11.0a2.2,2.2 0,1 0,4.4 0a2.2,2.2 0,1 0,-4.4 0z" />
+    <!-- Solid badge with real Bebas Neue VCU knocked out -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M9.00,14.80 H31.00 A4.00,4.00 0 0,1 35.00,18.80 V28.80 A4.00,4.00 0 0,1 31.00,32.80 H9.00 A4.00,4.00 0 0,1 5.00,28.80 V18.80 A4.00,4.00 0 0,1 9.00,14.80 Z M8.633000000000001 17.6H10.631000000000002L11.927000000000001 27.374H11.963000000000001L13.259 17.6H15.077000000000002L13.169 30.2H10.541Z M16.985 27.284V20.516Q16.985 19.04 17.732 18.23Q18.479 17.42 19.901 17.42Q21.323 17.42 22.07 18.23Q22.817 19.04 22.817 20.516V21.848H20.945V20.39Q20.945 19.22 19.955000000000002 19.22Q18.965 19.22 18.965 20.39V27.428Q18.965 28.58 19.955000000000002 28.58Q20.945 28.58 20.945 27.428V25.502H22.817V27.284Q22.817 28.759999999999998 22.07 29.57Q21.323 30.38 19.901 30.38Q18.479 30.38 17.732 29.57Q16.985 28.759999999999998 16.985 27.284Z M25.013 27.212V17.6H26.993000000000002V27.355999999999998Q26.993000000000002 28.003999999999998 27.254 28.291999999999998Q27.515 28.58 28.001 28.58Q28.487000000000002 28.58 28.748 28.291999999999998Q29.009 28.003999999999998 29.009 27.355999999999998V17.6H30.917V27.212Q30.917 28.742 30.161 29.561Q29.405 30.38 27.965 30.38Q26.525000000000002 30.38 25.769000000000002 29.561Q25.013 28.742 25.013 27.212Z" />
+    <!-- Twin bottom connector legs -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M10.5,34.6 H18.0 M22.0,34.6 H29.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.4" />
+</vector>

@@ -110,14 +110,15 @@ final class HandlebarCard {
             power = icon == R.drawable.ic_ola_power;
             view = Ui.column(context);
             view.setGravity(Gravity.CENTER);
-            view.setMinimumHeight(Ui.dp(context, 62));
-            view.setPadding(Ui.dp(context, 3), Ui.dp(context, 6), Ui.dp(context, 3), Ui.dp(context, 6));
+            view.setMinimumHeight(Ui.dp(context, 52));
+            view.setPadding(Ui.dp(context, 6), Ui.dp(context, 10), Ui.dp(context, 6), Ui.dp(context, 10));
+            view.setContentDescription(name);
             LinearLayout graphics = Ui.row(context);
             graphics.setGravity(Gravity.CENTER);
             image = new ImageView(context);
             image.setImageResource(icon);
             image.setImportantForAccessibility(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            graphics.addView(image, new LinearLayout.LayoutParams(Ui.dp(context, 20), Ui.dp(context, 20)));
+            graphics.addView(image, new LinearLayout.LayoutParams(Ui.dp(context, 22), Ui.dp(context, 22)));
             extra = icon == R.drawable.ic_ola_cruise ? Ui.text(context, "R", 12, Ui.TEXT) : null;
             if (extra != null) {
                 extra.setTypeface(Ui.uiSemiBold(extra.getContext()));
@@ -125,10 +126,13 @@ final class HandlebarCard {
                 graphics.addView(extra);
             }
             view.addView(graphics);
-            label = Ui.text(context, name, 10, Ui.TEXT);
-            label.setGravity(Gravity.CENTER);
-            label.setPadding(0, Ui.dp(context, 4), 0, 0);
-            view.addView(label);
+            view.setClickable(true);
+            view.setFocusable(true);
+            view.setOnClickListener(v -> {
+                Ui.haptic(v);
+                Ui.toast(context, "Press the button on the vehicle", Ui.ToastKind.WARNING);
+            });
+            label = null;
             render(false);
         }
 
@@ -140,7 +144,7 @@ final class HandlebarCard {
             int background = power ? (pressed ? Ui.ERROR : Ui.alpha(Ui.ERROR, Ui.isDarkTheme() ? 0x2A : 0x1E))
                     : (pressed ? Ui.PRIMARY : Ui.SURFACE_HIGH);
             view.setBackground(Ui.round(context, background, 10, 0));
-            label.setTextColor(color);
+            if (label != null) label.setTextColor(color);
             image.setColorFilter(color);
             if (extra != null) extra.setTextColor(color);
         }

@@ -104,7 +104,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
         header.setBackgroundColor(Ui.BG);
         header.setTranslationZ(Ui.dp(activity, 2));
         LinearLayout selector = Ui.segmentedContainer(activity);
-        String[] labels = {"Live", "ECU Scan", "Reference"};
+        String[] labels = {"Live", "ECU Scan", "Fault Library"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             pages[i] = Ui.page(activity);
@@ -220,11 +220,11 @@ public final class FaultsTab implements Tab, Bus.Listener {
 
         addSpace(body, 14);
 
-        // 3. MoveOS Factory DTC Knowledge Base (Expandable Card, Collapsed by default)
+        // 3. MoveOS Factory DTC Knowledge Base (Search + filters directly at top, no redundant header)
         LinearLayout catalogCard = Ui.card(activity);
 
-        tvRegistryCount = Ui.text(activity, allDtcItems.size() + " codes", 12, Ui.MUTED);
-        catalogCard.addView(Ui.cardHeader(activity, R.drawable.ic_dtc, "Fault Code Library", tvRegistryCount));
+        tvRegistryCount = Ui.text(activity, allDtcItems.size() + " codes", 11.5f, Ui.DIM);
+        tvRegistryCount.setPadding(Ui.dp(activity, 4), Ui.dp(activity, 8), 0, Ui.dp(activity, 2));
         LinearLayout regDrawer = Ui.column(activity);
         regDrawer.setPadding(0, 0, 0, 0);
 
@@ -236,7 +236,7 @@ public final class FaultsTab implements Tab, Bus.Listener {
                 "Search for \"BMS voltage\"", "Search for \"headlamp\"");
         regDrawer.addView(searchContainer);
 
-        addSpace(regDrawer, 10);
+        addSpace(regDrawer, 14);
 
         // 5. Category Filter Chips (Horizontal Scroll)
         HorizontalScrollView hScroll = new HorizontalScrollView(activity);

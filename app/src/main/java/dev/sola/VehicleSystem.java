@@ -13,7 +13,7 @@ package dev.sola;
 enum VehicleSystem {
     BATTERY("Battery", R.drawable.ic_khola_battery_full, "Cell voltages and pack health"),
     MOTOR("Motor & Inverter", R.drawable.ic_motor, "Torque, speed and temperatures"),
-    CONTROLS("Vehicle Controls", R.drawable.ic_vcu_controller, "Handlebars, lights and interlocks"),
+    CONTROLS("Vehicle Controls", R.drawable.ic_vehicle_controls, "Handlebars, lights and interlocks"),
     AUXILIARY("12V Supply", R.drawable.ic_sola_aux, "Auxiliary battery and DC/DC rails"),
     HEAD_UNIT("Head Unit", R.drawable.ic_head_unit_robot, "Display, MoveOS and connectivity");
 

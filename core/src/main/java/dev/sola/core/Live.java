@@ -411,6 +411,159 @@ public final class Live {
         public int accidentRecovered = -1;
         public int tamperPseudoWakeup = -1;
 
+        // Verified Gen 1 telemetry additions (no raw enums / no switch demand / no SOH_Array)
+        public double packMinC = Double.NaN;
+        public double packMaxC = Double.NaN;
+        public double displaySpeedKph = Double.NaN;
+        public int vehicleModeL1 = -1;
+        public boolean mcuDisconnected;
+        public double packOcvV = Double.NaN;
+        public double busVolt10ms = Double.NaN;
+        public double socMinOcv = Double.NaN;
+        public double forcedRegenPct = Double.NaN;
+        public double coastRegenPct = Double.NaN;
+        public double regenSocUpperLim = Double.NaN;
+        public int regenInhibit10ms = -1;
+        public int regenInhibitFlag = -1;
+
+        // Pack architecture & BMS limits (0x651-0x655, 0x219, 0x220)
+        public int cellType = -1;
+        public int cellsSeries = -1;
+        public int cellsParallel = -1;
+        public double cfgOvervoltErrMv = Double.NaN;
+        public double cfgOvervoltHealMv = Double.NaN;
+        public double cfgUndervoltWarnMv = Double.NaN;
+        public double cfgUndervoltErrMv = Double.NaN;
+        public double cfgUndervoltResmMv = Double.NaN;
+        public double cfgChgEndCellMv = Double.NaN;
+        public double cfgBalStartMv = Double.NaN;
+        public double cfgMaxDsch12pA = Double.NaN;
+        public double cfgMaxDsch16pA = Double.NaN;
+        public double cfgThermalCutoffC = Double.NaN;
+        public double cfgPduCutoffC = Double.NaN;
+        public double cfgDrvOvertempWarnC = Double.NaN;
+        public double cfgDrvOvertempErrC = Double.NaN;
+        public double cfgChgOvertempWarnC = Double.NaN;
+        public double cfgChgOvertempErrC = Double.NaN;
+
+        // Battery lifetime & session counters (0x647, 0x6DC, 0x6DE, 0x6E0)
+        public double factoredDischargeAh = Double.NaN;
+        public double sessionDischargeAh = Double.NaN;
+        public double activeModeDurationMin = Double.NaN;
+        public double driveStops = Double.NaN;
+        public double chargeStops = Double.NaN;
+
+        // MCU & Motor thermal ladders (0x217, 0x218) + resolver/regen (0x225, 0x226)
+        public double mcuWarnSetC = Double.NaN;
+        public double mcuWarnResetC = Double.NaN;
+        public double mcuChillSetC = Double.NaN;
+        public double mcuChillResetC = Double.NaN;
+        public double mcuParkSetC = Double.NaN;
+        public double motorWarnSetC = Double.NaN;
+        public double motorWarnResetC = Double.NaN;
+        public double motorChillSetC = Double.NaN;
+        public double motorChillResetC = Double.NaN;
+        public double motorParkSetC = Double.NaN;
+        public double regenTorquePct = Double.NaN;
+        public double pwmRotorAngle = Double.NaN;
+        public double syncMotorAngle = Double.NaN;
+
+        // Controls, switch power feedbacks & steer lock (0x6C4, 0x440, 0x6AD, 0x353)
+        public int frontBrakeSwPwr = -1;
+        public int rearBrakeSwPwr = -1;
+        public int sideStandSwPwr = -1;
+        public int ssbSwPwr = -1;
+        public int strLockCmd = -1;
+        public int driveModeLongPress = -1;
+        public int driveModeShortPress = -1;
+        public int cruiseTtl = -1;
+        public int serviceTtl = -1;
+        public int vehErrTtl = -1;
+        public int chargeTtl = -1;
+        public int lowBattTtl = -1;
+        public double ambientBrightnessPct = Double.NaN;
+
+        // 3-axis IMU (0x61D, 0x63D, 0x64D) & magnetometer (0x65D)
+        public double imuAccelXMg = Double.NaN;
+        public double imuAccelYMg = Double.NaN;
+        public double imuAccelZMg = Double.NaN;
+        public double imuGyroXDps = Double.NaN;
+        public double imuGyroYDps = Double.NaN;
+        public double imuGyroZDps = Double.NaN;
+        public double magX = Double.NaN;
+        public double magY = Double.NaN;
+
+        // 12V load current senses (mA) & paired 0x6BF command states
+        public double curHeadUnitMa = Double.NaN;
+        public int cmdHeadUnit = -1;
+        public double curUsbMa = Double.NaN;
+        public int cmdUsb = -1;
+        public double curHbcMa = Double.NaN;
+        public int cmdHbc = -1;
+        public double curSideStandMa = Double.NaN;
+        public int cmdSideStand = -1;
+        public double curLowBeamMa = Double.NaN;
+        public int cmdLowBeam = -1;
+        public double curHighBeamMa = Double.NaN;
+        public int cmdHighBeam = -1;
+        public double curDrlMa = Double.NaN;
+        public int cmdDrl = -1;
+        public double curPosLampMa = Double.NaN;
+        public int cmdPosLamp = -1;
+        public double curBrakeLampMa = Double.NaN;
+        public int cmdBrakeLamp = -1;
+        public double curBootLightMa = Double.NaN;
+        public int cmdBootLight = -1;
+        public double curIndicatorsMa = Double.NaN;
+        public int cmdIndicators = -1;
+        public double curHornMa = Double.NaN;
+        public int cmdHorn = -1;
+        public double curSirenMa = Double.NaN;
+        public int cmdSiren = -1;
+        public double curSpeakerMa = Double.NaN;
+        public int cmdSpeaker = -1;
+        public double curEsclMa = Double.NaN;
+        public int cmdEscl = -1;
+
+        // Head Unit & VCU thermals/status (0x641, 0x642, 0x643, 0x362, 0x64B)
+        public double huSupplyMv = Double.NaN;
+        public double huBoardTempC = Double.NaN;
+        public double huLedTempC = Double.NaN;
+        public int huPowerGood = -1;
+        public int huAlsInterrupt = -1;
+        public double userBrightnessPct = Double.NaN;
+        public int touchState = -1;
+        public double vcuTempC = Double.NaN;
+        public double somTempC = Double.NaN;
+
+        // Extra identity, LIN health & clock (0x669, 0x4C2, 0x637, 0x633, 0x678, 0x650, 0x696, 0x7D1, 0x64E)
+        public String hbcLeftFw = "";
+        public String hbcRightFw = "";
+        public String esclVersion = "";
+        public int vcuBlInfo = -1;
+        public String huHwVersion = "";
+        public int displayHwVariant = -1;
+        public String bmsAswVersion = "";
+        public String bleMac = "";
+        public int linMngSts = -1;
+        public int linRxBusy = -1;
+        public int linBusBusy = -1;
+        public long scooterEpochSec = -1L;
+
+        // Active vehicle broadcast config (0x211-0x216, 0x660)
+        public int cfgVariant = -1;
+        public int cfgHillHold = -1;
+        public int cfgCruise = -1;
+        public int cfgReverse = -1;
+        public int cfgEcoMode = -1;
+        public int cfgBoostMode = -1;
+        public int cfgHazardLights = -1;
+        public int cfgSmartDrl = -1;
+        public int cfgAutoIndOff = -1;
+        public int cfgFallDetection = -1;
+        public int cfgTowProtection = -1;
+        public int cfgProximityLock = -1;
+
         public List<Faults.Fault> activeFaults = Collections.emptyList();
 
         public Snapshot() {
@@ -1043,6 +1196,39 @@ public final class Live {
             case 0x697:
                 ecuVersions.put("BLE_FW", (d[0] & 0xFF) + "." + (d[1] & 0xFF) + "." + (d[2] & 0xFF));
                 break;
+            case 0x696:
+                ecuVersions.put("BLE_MAC", String.format(Locale.US, "%02X:%02X:%02X:%02X:%02X:%02X",
+                        d[0] & 0xFF, d[1] & 0xFF, d[2] & 0xFF, d[3] & 0xFF, d[4] & 0xFF, d[5] & 0xFF));
+                break;
+            case 0x669:
+                ecuVersions.put("HBC_L", (d[2] & 0xFF) + "." + (d[1] & 0xFF) + "." + (d[0] & 0xFF));
+                ecuVersions.put("HBC_R", (d[6] & 0xFF) + "." + (d[5] & 0xFF) + "." + (d[4] & 0xFF));
+                break;
+            case 0x4C2: {
+                StringBuilder sb = new StringBuilder(6);
+                for (int i = 0; i < 6; i++) {
+                    int ch = d[i] & 0xFF;
+                    if (ch >= 0x20 && ch <= 0x7E) sb.append((char) ch);
+                }
+                if (sb.length() > 0) ecuVersions.put("ESCL_VER", sb.toString());
+                break;
+            }
+            case 0x633:
+                ecuVersions.put("HU_HW", formatDotted3(d, 0));
+                break;
+            case 0x650:
+                ecuVersions.put("BMS_ASW", String.format(Locale.US, "%02X.%02X.%02X.%02X",
+                        d[3] & 0xFF, d[2] & 0xFF, d[1] & 0xFF, d[0] & 0xFF));
+                break;
+            case 0x64E: {
+                long epoch = (d[0] & 0xFFL) | ((d[1] & 0xFFL) << 8)
+                        | ((d[2] & 0xFFL) << 16) | ((d[3] & 0xFFL) << 24);
+                if (epoch > 1577836800L && epoch < 4102444800L) {
+                    values.put("SCOOTER_EPOCH_SEC", (double) epoch);
+                    valueAt.put("SCOOTER_EPOCH_SEC", now);
+                }
+                break;
+            }
             case 0x6EE: {
                 String ec = formatVersionWithSuffix(d, 0, 7);
                 String vs = formatVersionWithSuffix(d, 3, 7);
@@ -1446,9 +1632,34 @@ public final class Live {
         dirty = true;
     }
 
-    /** Faults whose signal is 1 or more in latest state. Incremental O(1) lookup. */
+    /** Faults whose signal is 1 or more in latest state, suppressing expected high-SOC regen notices. */
     public synchronized List<Faults.Fault> activeFaults() {
-        return new ArrayList<>(activeFaultsMap.values());
+        return filteredActiveFaults();
+    }
+
+    private List<Faults.Fault> filteredActiveFaults() {
+        double soc = value("Pack_SOC_00");
+        if (Double.isNaN(soc)) soc = value("Overall_Pack_SOC");
+        if (Double.isNaN(soc)) soc = value("Pack_SOC");
+        double lim = value("REGEN_SOC_UPPER_LIM");
+        double effectiveLim = (!Double.isNaN(lim) && lim > 0.0 && lim <= 100.0) ? lim : 90.0;
+        boolean suppressRegen = !Double.isNaN(soc) && soc >= effectiveLim;
+        if (!suppressRegen) {
+            return new ArrayList<>(activeFaultsMap.values());
+        }
+        List<Faults.Fault> out = new ArrayList<>(activeFaultsMap.size());
+        for (Faults.Fault f : activeFaultsMap.values()) {
+            if (isSocRegenLimitNotice(f)) continue;
+            out.add(f);
+        }
+        return out;
+    }
+
+    private static boolean isSocRegenLimitNotice(Faults.Fault f) {
+        if (f == null || f.id == null) return false;
+        if ("can:411:10".equals(f.id) || "can:411:16".equals(f.id)) return true;
+        String t = f.title == null ? "" : f.title.toLowerCase(Locale.ROOT);
+        return t.contains("regen") && (t.contains("soc") || t.contains("inhibit"));
     }
 
     private void updateFault(Faults.Fault fault, boolean asserted, long now) {
@@ -2004,7 +2215,156 @@ public final class Live {
         s.regenState = state("Regen_Availability");
         s.hillState = state("Hill_Hold_Availability");
         s.driveMode = driveMode();
-        s.activeFaults = new ArrayList<>(activeFaultsMap.values());
+        s.activeFaults = filteredActiveFaults();
+
+        // Verified Gen 1 telemetry additions
+        s.packMinC = value("Battery_Temperature_Min_00");
+        s.packMaxC = value("Battery_Temperature_Max_00");
+        s.displaySpeedKph = value("Display_Speedometer");
+        s.vehicleModeL1 = state("Vehicle_Mode_Level_1");
+        s.mcuDisconnected = (s.vehicleModeL1 == 1 || s.unlocked == 0);
+        s.packOcvV = value("Battery_voltage_OCV_00");
+        s.busVolt10ms = value("Bus_Voltage_00_10ms");
+        s.socMinOcv = value("SOC_value_from_minimum_OCV");
+        s.forcedRegenPct = value("Forced_Regen_Percentage");
+        s.coastRegenPct = value("Coast_Regen_Percentage");
+        s.regenSocUpperLim = value("REGEN_SOC_UPPER_LIM");
+        s.regenInhibit10ms = flag("Battery_Inhibit_Regen_Fault_10ms");
+        s.regenInhibitFlag = flag("Battery_Inhibit_Regen_Fault_00");
+
+        s.cellType = state("Battery_Cell_Type");
+        s.cellsSeries = state("Battery_cell_in_Series");
+        s.cellsParallel = state("Battery_cell_in_Parallel");
+        s.cfgOvervoltErrMv = value("SAF_MV_CHG_OVERVG_ERROR");
+        s.cfgOvervoltHealMv = value("SAF_MV_CHG_OVERVG_HEAL");
+        s.cfgUndervoltWarnMv = value("SAF_MV_UNDERVG_WARNG");
+        s.cfgUndervoltErrMv = value("SAF_MV_UNDERVG_ERROR");
+        s.cfgUndervoltResmMv = value("SAF_MV_UNDERVG_RESM");
+        s.cfgChgEndCellMv = value("SLC_MV_THDVTG_CHRGEND_CELL");
+        s.cfgBalStartMv = value("SLC_MV_MINVG_STRTCELLBAL");
+        s.cfgMaxDsch12pA = value("ACC_i_MAXDSCHCURRLIM_12P");
+        s.cfgMaxDsch16pA = value("ACC_i_MAXDSCHCURRLIM_16P");
+        s.cfgThermalCutoffC = value("SAF_DEGC_OVERTEMP_CutOff");
+        s.cfgPduCutoffC = value("BCD_DEGC_THSDTEMP_PDU_CUTOFF");
+        s.cfgDrvOvertempWarnC = value("SAF_DEGC_OVERTEMP_DRVWARNG");
+        s.cfgDrvOvertempErrC = value("SAF_DEGC_OVERTEMP_DRVERROR");
+        s.cfgChgOvertempWarnC = value("SAF_DEGC_OVERTEMP_CHGWARNG");
+        s.cfgChgOvertempErrC = value("SAF_DEGC_OVERTEMP_CHGERROR");
+
+        s.factoredDischargeAh = value("Factored_Discharge_Amphr");
+        s.sessionDischargeAh = value("Discharge_AmpHr_00");
+        s.activeModeDurationMin = value("Total_Active_Duration_of_the_Mode");
+        s.driveStops = value("Number_of_Stops_during_Drive");
+        s.chargeStops = value("Number_of_Charge_Stops_during_charge");
+
+        s.mcuWarnSetC = value("MCU_WARN_NORMAL_SET_TEMP");
+        s.mcuWarnResetC = value("MCU_WARN_NORMAL_RESET_TEMP");
+        s.mcuChillSetC = value("MCU_WARN_CHILL_SET_TEMP");
+        s.mcuChillResetC = value("MCU_WARN_CHILL_RESET_TEMP");
+        s.mcuParkSetC = value("MCU_ERR_PARK_SET_TEMP");
+        s.motorWarnSetC = value("MOTOR_WARN_NORMAL_SET_TEMP");
+        s.motorWarnResetC = value("MOTOR_WARN_NORMAL_RESET_TEMP");
+        s.motorChillSetC = value("MOTOR_WARN_CHILL_SET_TEMP");
+        s.motorChillResetC = value("MOTOR_WARN_CHILL_RESET_TEMP");
+        s.motorParkSetC = value("MOTOR_ERR_PARK_SET_TEMP");
+        s.regenTorquePct = value("Regen_torque_perc");
+        s.pwmRotorAngle = value("Live_PWM_rotor_angle");
+        s.syncMotorAngle = value("Synchronous_motor_angle");
+
+        s.frontBrakeSwPwr = flag("Front_Brake_supply_Feedback_Input");
+        s.rearBrakeSwPwr = flag("Rear_Brake_supply_feedback_Input");
+        s.sideStandSwPwr = flag("Sidestand_Supply_feedback_Input");
+        s.ssbSwPwr = flag("SSB_Switch_Supply_Feedback_Input");
+        s.strLockCmd = state("StrLockUnlockCmd");
+        s.driveModeLongPress = flag("Drive_Mode_long_press");
+        s.driveModeShortPress = flag("Drive_Mode");
+        s.cruiseTtl = flag("Cruise_Control_TTL");
+        s.serviceTtl = flag("Service_Indicator_TTL");
+        s.vehErrTtl = flag("Vehicle_Error_Indicator_TTL");
+        s.chargeTtl = flag("Charge_TTL");
+        s.lowBattTtl = flag("Low_Battery_Alert_TTL");
+        s.ambientBrightnessPct = value("Ambient_Brightness_Level");
+
+        s.imuAccelXMg = value("Accelerometer_Xaxis");
+        s.imuAccelYMg = value("Accelerometer_Yaxis");
+        s.imuAccelZMg = value("Accelerometer_Zaxis");
+        s.imuGyroXDps = value("Gyroscope_Xaxis");
+        s.imuGyroYDps = value("Gyroscope_Yaxis");
+        s.imuGyroZDps = value("Gyroscope_Zaxis");
+        s.magX = value("Magnetometer_Xaxis");
+        s.magY = value("Magnetometer_Yaxis");
+
+        s.curHeadUnitMa = value("Current_sense_of_Head_Unit_Supply");
+        s.cmdHeadUnit = flag("Head_Unit_12V_Supply_Control_Command");
+        s.curUsbMa = value("Current_sense_of_USB_supply");
+        s.cmdUsb = flag("Charger_USB_12V_Supply_Control_Command");
+        s.curHbcMa = value("Current_Sense_of_HBC_Supply");
+        s.cmdHbc = flag("HBC_12V_supply_Control_command");
+        s.curSideStandMa = value("Current_Sense_Side_Stand_Supply");
+        s.cmdSideStand = flag("Side_Stand_switch_supply_control_command");
+        s.curLowBeamMa = value("Current_sense_of_low_beam");
+        s.cmdLowBeam = flag("Front_Light_Low_Beam_12V_Supply_Control_Command");
+        s.curHighBeamMa = value("Current_sense_of_High_beam");
+        s.cmdHighBeam = flag("Front_Light_High_Beam_12V_Supply_Control_Command");
+        s.curDrlMa = value("Current_sense_of_front_DRL_supply");
+        s.cmdDrl = flag("Front_DRL_12V_Supply_Control_Command");
+        s.curPosLampMa = value("Current_Sense_of_Position_Lamp");
+        s.cmdPosLamp = flag("Rear_Light_POS_12V_supply_control_command");
+        s.curBrakeLampMa = value("Current_Sense_of_Brake_Lamp");
+        s.cmdBrakeLamp = flag("Rear_Brake_Light_POS_12V_supply_control_command");
+        s.curBootLightMa = value("Current_Sense_of_Boot_light");
+        s.cmdBootLight = flag("Boot_Light_12V_supply_control_command");
+        s.curIndicatorsMa = value("Current_Sense_of_12V_Indicators");
+        int rInd = flag("Right_Indicators_12V_Supply_Control_Command");
+        int lInd = flag("Left_Indicators_12V_Supply_Control_Command");
+        s.cmdIndicators = (rInd == 1 || lInd == 1) ? 1 : (rInd == 0 && lInd == 0 ? 0 : -1);
+        s.curHornMa = value("Current_sense_of_Horn_supply");
+        s.cmdHorn = flag("Horn_12V_supply_control_command");
+        s.curSirenMa = value("Current_sense_of_Siren_Supply");
+        s.cmdSiren = flag("Alarm_12V_Supply_Control_Command");
+        s.curSpeakerMa = value("Current_Sense_of_Speaker_Supply");
+        s.cmdSpeaker = flag("Speaker_Supply_Enable");
+        s.curEsclMa = value("Current_sense_of_ESCL_Supply");
+        s.cmdEscl = flag("Steering_Lock_12V_Supply_Control_Command");
+
+        s.huSupplyMv = value("Main_Input_Supply");
+        s.huBoardTempC = value("Temperature_Sensor_Input");
+        s.huLedTempC = value("LED_NTC_ve_Input");
+        s.huPowerGood = flag("Power_Good");
+        s.huAlsInterrupt = flag("Ambient_Light_Sensor_Interrupt");
+        s.userBrightnessPct = value("Brightness_Level_required_by_User");
+        s.touchState = state("Touch_State");
+        s.vcuTempC = value("VCU_Temperature");
+        s.somTempC = value("VCU_SOM_Temperature");
+
+        s.hbcLeftFw = nonEmpty(ecuVersions.get("HBC_L"), "");
+        s.hbcRightFw = nonEmpty(ecuVersions.get("HBC_R"), "");
+        s.esclVersion = nonEmpty(ecuVersions.get("ESCL_VER"), "");
+        s.vcuBlInfo = state("VCU_Bootloader_Info");
+        s.huHwVersion = nonEmpty(ecuVersions.get("HU_HW"), "");
+        s.displayHwVariant = state("Display_Hardware_Variant");
+        s.bmsAswVersion = nonEmpty(ecuVersions.get("BMS_ASW"), "");
+        s.bleMac = nonEmpty(ecuVersions.get("BLE_MAC"), "");
+        s.linMngSts = state("lin_mng_sts");
+        s.linRxBusy = flag("Rx_Busy");
+        s.linBusBusy = flag("Bus_Busy");
+        double epoch = value("SCOOTER_EPOCH_SEC");
+        s.scooterEpochSec = Double.isNaN(epoch) ? -1L : (long) epoch;
+
+        s.cfgVariant = state("Vehicle_Variant");
+        s.cfgHillHold = flag("Hill_Hold_Feature_Enable");
+        if (s.cfgHillHold < 0) s.cfgHillHold = flag("Hill_Hold");
+        s.cfgCruise = flag("Cruise_Control");
+        s.cfgReverse = flag("Reverse_Mode");
+        s.cfgEcoMode = flag("Eco_Mode");
+        s.cfgBoostMode = flag("Boost_Mode");
+        s.cfgHazardLights = flag("Hazard_Light_Feature_Enable");
+        s.cfgSmartDrl = flag("Smart_DRL_Light");
+        s.cfgAutoIndOff = flag("Auto_Indicator_turn_off_feature");
+        if (s.cfgAutoIndOff < 0) s.cfgAutoIndOff = flag("Auto_Indicator_Off");
+        s.cfgFallDetection = flag("Fall_Detection");
+        s.cfgTowProtection = state("Tow_Protection");
+        s.cfgProximityLock = flag("Proximity_Lock_Unlock");
 
         // -------------------------------------------------------------
         // BMS-reported health and available-energy indicators

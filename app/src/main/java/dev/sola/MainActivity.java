@@ -44,6 +44,7 @@ import dev.sola.core.Live;
 import dev.sola.core.Msg;
 import dev.sola.core.Rpc;
 import dev.sola.core.VehicleInfo;
+import dev.sola.core.VehicleReset;
 import dev.sola.core.VinDecoder;
 
 /** SOLA's shared navigation and scooter session. */
@@ -544,6 +545,18 @@ public final class MainActivity extends Activity implements Bus.Listener {
         ((DiagnosticsTab) tabs[DIAGNOSTICS]).openFirmware();
     }
 
+    void showBattery() {
+        returningFromOverviewShortcut = true;
+        selectTab(DIAGNOSTICS);
+        ((DiagnosticsTab) tabs[DIAGNOSTICS]).openBattery();
+    }
+
+    void showHeadUnit() {
+        returningFromOverviewShortcut = true;
+        selectTab(DIAGNOSTICS);
+        ((DiagnosticsTab) tabs[DIAGNOSTICS]).openHeadUnit();
+    }
+
     void showFaults() {
         returningFromOverviewShortcut = true;
         selectTab(FAULTS);
@@ -556,6 +569,20 @@ public final class MainActivity extends Activity implements Bus.Listener {
     String savedAddress() { return currentAddress; }
     boolean isConnecting() { return connecting || connectionPanel != null && connectionPanel.isSearching(); }
     VehicleInfo vehicleInfo() { return currentVehicleInfo; }
+
+    void useVcuVinWhenIdentityMissing(String vin) {
+        VehicleInfo info = currentVehicleInfo;
+        if (info == null || info.vinIdentity != null || !vin.matches("[A-HJ-NPR-Z0-9]{17}")
+                || vin.equals(VehicleReset.ZERO_VIN)) {
+            return;
+        }
+        VinDecoder.Identity identity = VinDecoder.decode(vin);
+        if (!info.vin.isEmpty() && identity == null) return;
+        info.vin = vin;
+        info.vinIdentity = identity;
+        refreshConnection(bus.snapshot());
+    }
+
     Live.Snapshot telemetrySnapshot() { return bus.snapshot(); }
     String canState() { return bus.state(); }
 

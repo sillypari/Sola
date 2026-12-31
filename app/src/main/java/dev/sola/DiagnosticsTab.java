@@ -52,7 +52,153 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
     private PanelDeck.Page signalsPage;
     private PanelDeck.Page chargerPage;
     private PanelDeck.Page firmwarePage;
+    private PanelDeck.Page configPage;
     private CellVoltageCard cellVoltage;
+
+    // Cycleable metric tiles (diagonal top-right cyan dot; tap tile cycles, long-press opens active tooltip)
+    private CycleTile cycSummarySoc;
+    private CycleTile cycSummaryPackV;
+    private CycleTile cycRegenPreset;
+
+    // Plain-text regen notice (no chip/pill)
+    private TextView tvRegenLimitNote;
+
+    // Battery min/max & operating limits additions
+    private TextView tvPackMinTemp;
+    private TextView tvPackMaxTemp;
+    private Ui.Kv kvPackArch, kvCellChem, kvOvCutoff, kvUvCutoff, kvChgEnd, kvBalStart, kvMaxDsch, kvThermCutoff, kvPduCutoff;
+
+    // Battery lifetime additions
+    private TextView tvLifetimeDischarge;
+    private TextView tvSessionDischarge;
+    private TextView tvActiveSessionTime;
+    private TextView tvDriveStops;
+    private TextView tvChargeStops;
+
+    // Motor thermal ladders & resolver additions
+    private TextView badgeMotorMcuState;
+    private ThermalLadderBar barMcuThermal;
+    private ThermalLadderBar barMotorThermal;
+    private TextView tvMcuThermalState;
+    private TextView tvMotorThermalState;
+    private Ui.Kv kvMcuWarn, kvMcuChill, kvMcuPark;
+    private Ui.Kv kvMotorWarn, kvMotorChill, kvMotorPark;
+    private TextView tvRegenTorque;
+    private TextView tvSyncAngleOffset;
+
+    // Controls: switch power feedbacks, steering lock cmd, attitude/compass
+    private TextView tvFrBrakePwr, tvRrBrakePwr, tvStandPwr, tvSsbPwr, tvStrLockCmd;
+    private TextView tvTtlCruise, tvTtlService, tvTtlVehErr, tvTtlCharge, tvTtlLowBatt, tvAmbBrightness;
+    private TiltLevelView tiltLevelView;
+    private TextView tvTiltRoll, tvTiltPitch, tvTiltFall;
+    private CompassDialView compassDialView;
+    private TextView tvCompassHeading;
+    private TextView tvDriveModePressState;
+
+    // Current Sense (0x6C1-0x6C6 paired with 0x6BF command state)
+    private TextView tvCurHu, tvCurUsb, tvCurStand, tvCurSiren;
+    private Ui.Kv kvLoadHbc;
+    private Ui.Kv kvLoadLowBeam, kvLoadHighBeam, kvLoadDrl, kvLoadPosLamp, kvLoadBrakeLamp, kvLoadBootLight, kvLoadInd;
+    private Ui.Kv kvLoadHorn, kvLoadSpeaker, kvLoadEscl;
+
+    // Head Unit page (individual full-precision cards)
+    private TextView tvHuSupply, tvHuBoardTemp, tvHuLedTemp, tvHuPowerGood, tvHuAls, tvHuBrightness, tvHuTouch, tvVcuTemp, tvSomTemp;
+
+    // Firmware & identity additions
+    private Ui.Kv kvHbcLeft, kvHbcRight, kvEsclVer, kvVcuBlInfo, kvHuHwVer, kvDispVariant, kvBmsAsw, kvBleMac, kvLinBus, kvScooterClock;
+    private String rawBleMac = "";
+
+    // Active broadcast config page
+    private Ui.Kv kvCfgHill, kvCfgCruise, kvCfgRev, kvCfgEco, kvCfgBoost, kvCfgHazard, kvCfgDrl, kvCfgAutoInd, kvCfgFall, kvCfgTow, kvCfgProx, kvCfgRegenLim;
+
+    private static final class CycleSpec {
+        final String label;
+        final String title;
+        final String category;
+        final String dbcName;
+        final String canId;
+        final String safeRange;
+        final String desc;
+
+        CycleSpec(String label, String title, String category, String dbcName, String canId, String safeRange, String desc) {
+            this.label = label;
+            this.title = title;
+            this.category = category;
+            this.dbcName = dbcName;
+            this.canId = canId;
+            this.safeRange = safeRange;
+            this.desc = desc;
+        }
+    }
+
+    private final class CycleTile {
+        final View view;
+        final LinearLayout tile;
+        final TextView label;
+        final TextView value;
+        final CycleSpec[] specs;
+        final String[] lastVals;
+        final int[] lastColors;
+        int index;
+
+        CycleTile(LinearLayout tile, CycleSpec... specs) {
+            this.tile = tile;
+            this.specs = specs;
+            this.lastVals = new String[specs.length];
+            this.lastColors = new int[specs.length];
+            for (int i = 0; i < specs.length; i++) {
+                lastVals[i] = Ui.DASH;
+                lastColors[i] = Ui.TEXT;
+            }
+            this.label = (TextView) tile.getChildAt(0);
+            this.value = (TextView) tile.getChildAt(1);
+            this.label.setText(specs[0].label.toUpperCase(Locale.ROOT));
+
+            // Wrap in FrameLayout so the cyan indicator dot sits diagonally in the top-right corner
+            android.widget.FrameLayout wrap = new android.widget.FrameLayout(ctx);
+            LinearLayout.LayoutParams origLp = (LinearLayout.LayoutParams) tile.getLayoutParams();
+            if (origLp != null) wrap.setLayoutParams(origLp);
+            wrap.addView(tile, new android.widget.FrameLayout.LayoutParams(-1, -2));
+
+            View dot = new View(ctx);
+            dot.setBackground(Ui.round(ctx, Ui.PRIMARY, 4, 0));
+            android.widget.FrameLayout.LayoutParams dotLp = new android.widget.FrameLayout.LayoutParams(
+                    Ui.dp(ctx, 5), Ui.dp(ctx, 5), Gravity.TOP | Gravity.END);
+            dotLp.topMargin = Ui.dp(ctx, 7);
+            dotLp.setMarginEnd(Ui.dp(ctx, 7));
+            wrap.addView(dot, dotLp);
+            this.view = wrap;
+
+            // Tap anywhere on card to cycle; long-press for active tooltip
+            tile.setClickable(true);
+            tile.setFocusable(true);
+            tile.setLongClickable(true);
+            tile.setOnClickListener(v -> {
+                Ui.haptic(v);
+                index = (index + 1) % specs.length;
+                applyCurrent();
+            });
+            tile.setOnLongClickListener(v -> {
+                Ui.haptic(v);
+                CycleSpec s = specs[index];
+                ParameterDialog.show(activity, s.title, s.category, () -> lastVals[index], "", s.dbcName, s.canId, s.safeRange, s.desc);
+                return true;
+            });
+        }
+
+        void setOption(int i, String val, int color) {
+            if (i < 0 || i >= specs.length) return;
+            lastVals[i] = (val == null || val.isEmpty()) ? Ui.DASH : val;
+            lastColors[i] = color;
+            if (i == index) applyCurrent();
+        }
+
+        private void applyCurrent() {
+            Ui.set(label, specs[index].label.toUpperCase(Locale.ROOT));
+            Ui.set(value, lastVals[index]);
+            value.setTextColor(lastColors[index]);
+        }
+    }
     private TextView telemetryState;
     private TextView tvResistance;
     private Ui.Kv cellSpread;
@@ -363,6 +509,22 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         firmwarePage.scroll.scrollTo(0, 0);
     }
 
+    void openBattery() {
+        PanelDeck.Page battery = systemPages.get(VehicleSystem.BATTERY);
+        if (battery == null) return;
+        deck.open(battery);
+        renderFromSnapshot();
+        battery.scroll.scrollTo(0, 0);
+    }
+
+    void openHeadUnit() {
+        PanelDeck.Page hu = systemPages.get(VehicleSystem.HEAD_UNIT);
+        if (hu == null) return;
+        deck.open(hu);
+        renderFromSnapshot();
+        hu.scroll.scrollTo(0, 0);
+    }
+
     private void renderFromSnapshot() {
         Live.Snapshot snapshot = conn.ready() ? bus.snapshot() : null;
         updateUi(snapshot == null ? emptySnapshot : snapshot);
@@ -385,7 +547,6 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         Ui.RouteGroup electronics = deck.home.group("Vehicle Electronics");
         chargerPage = deck.page("Charger");
         for (VehicleSystem system : VehicleSystem.values()) {
-            if (system == VehicleSystem.HEAD_UNIT) continue;
             PanelDeck.Page page = deck.page(system.title);
             systemPages.put(system, page);
             Ui.RouteGroup group = system.inPowertrain() ? powertrain : electronics;
@@ -401,9 +562,16 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         PanelDeck.Page motor = systemPages.get(VehicleSystem.MOTOR);
         PanelDeck.Page controls = systemPages.get(VehicleSystem.CONTROLS);
         PanelDeck.Page auxiliary = systemPages.get(VehicleSystem.AUXILIARY);
+        PanelDeck.Page headUnit = systemPages.get(VehicleSystem.HEAD_UNIT);
         firmwarePage = deck.page("Firmware & Resets");
         deck.home.group("Service").link(R.drawable.ic_firmware, "Firmware & Resets",
                 "", () -> deck.open(firmwarePage));
+        configPage = deck.page("Vehicle Config");
+        deck.home.group("Reference").link(R.drawable.ic_vehicle_config, "Vehicle Config",
+                "", () -> {
+                    deck.open(configPage);
+                    renderFromSnapshot();
+                });
         signalsPage = deck.page("Search Signals");
         deck.home.group("Reference").link(R.drawable.ic_search, "Search Signals",
                 "", () -> {
@@ -419,13 +587,16 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout summaryRow1 = Ui.row(ctx);
         LinearLayout summarySoc = createMetricTile("State of Charge", Ui.DASH, Ui.PRIMARY);
         tvSummarySoc = (TextView) summarySoc.getChildAt(1);
-        attachTooltip(summarySoc, "Battery State of Charge", "BMS", "Pack_SOC_00", "0x11C",
-                "0% - 100%", "Remaining usable state of charge reported by the Battery Management System.");
+        cycSummarySoc = new CycleTile(summarySoc,
+                new CycleSpec("State of Charge", "Battery State of Charge", "BMS", "Pack_SOC_00", "0x11C",
+                        "0% - 100%", "Remaining usable state of charge reported by the Battery Management System."),
+                new CycleSpec("OCV Estimate", "OCV State of Charge Estimate", "BMS", "SOC_value_from_minimum_OCV", "0x655",
+                        "0% - 100%", "Independent SoC estimate derived from the lowest cell open-circuit voltage."));
         LinearLayout summaryPower = createMetricTile("Pack Power", Ui.DASH, Ui.TEXT);
         tvSummaryPower = (TextView) summaryPower.getChildAt(1);
         attachTooltip(summaryPower, "Live Pack Power", "BMS", "Computed (V × A)", "0x1A8 / 0x140",
                 "Regen - Peak kW", "Instantaneous electrical power computed from measured pack voltage and current.");
-        summaryRow1.addView(summarySoc);
+        summaryRow1.addView(cycSummarySoc.view);
         addGridDivider(summaryRow1);
         summaryRow1.addView(summaryPower);
         batterySummary.addView(summaryRow1);
@@ -434,13 +605,18 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         summaryRow2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
         LinearLayout summaryVoltage = createMetricTile("Pack Voltage", Ui.DASH, Ui.TEXT);
         tvSummaryPackV = (TextView) summaryVoltage.getChildAt(1);
-        attachTooltip(summaryVoltage, "Battery Pack Voltage", "BMS", "BMS00_Battery_Pack_Voltage_Measured", "0x1A8",
-                "42.0 V - 58.8 V", "Measured total terminal voltage across all 14 series cell groups.");
+        cycSummaryPackV = new CycleTile(summaryVoltage,
+                new CycleSpec("Pack Voltage", "Battery Pack Voltage", "BMS", "BMS00_Battery_Pack_Voltage_Measured", "0x1A8",
+                        "42.0 V - 58.8 V", "Measured total terminal voltage across all 14 series cell groups."),
+                new CycleSpec("Bus Voltage", "DC Bus Voltage", "BMS", "Bus_Voltage_00_10ms", "0x640",
+                        "42.0 V - 58.8 V", "High-rate loaded DC link voltage reported by the BMS."),
+                new CycleSpec("Resting OCV", "Pack Open-Circuit Voltage", "BMS", "Battery_voltage_OCV_00", "0x11C",
+                        "42.0 V - 58.8 V", "Estimated pack open-circuit voltage before load sag."));
         LinearLayout summaryCurrent = createMetricTile("Pack Current", Ui.DASH, Ui.TEXT);
         tvSummaryPackA = (TextView) summaryCurrent.getChildAt(1);
         attachTooltip(summaryCurrent, "Battery Pack Current", "BMS", "Battery_Current_00", "0x140",
                 "Charge - Discharge A", "Live pack current (+ charging/regen, − discharging).");
-        summaryRow2.addView(summaryVoltage);
+        summaryRow2.addView(cycSummaryPackV.view);
         addGridDivider(summaryRow2);
         summaryRow2.addView(summaryCurrent);
         batterySummary.addView(summaryRow2);
@@ -459,6 +635,12 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         addGridDivider(summaryRow3);
         summaryRow3.addView(summarySpread);
         batterySummary.addView(summaryRow3);
+
+        tvRegenLimitNote = Ui.text(ctx, "", 12f, Ui.PRIMARY);
+        tvRegenLimitNote.setTypeface(Ui.uiMedium(ctx));
+        tvRegenLimitNote.setPadding(Ui.dp(ctx, 4), Ui.dp(ctx, 10), Ui.dp(ctx, 4), 0);
+        tvRegenLimitNote.setVisibility(View.GONE);
+        batterySummary.addView(tvRegenLimitNote);
 
         LinearLayout detailsToggle = Ui.row(ctx);
         detailsToggle.setGravity(Gravity.CENTER_VERTICAL);
@@ -487,22 +669,12 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         tvSummaryMinCellChip = addMetricTileContext(summaryMin, Ui.PRIMARY);
         attachTooltip(summaryMin, "Lowest Cell Group", "BMS", "Computed (14S min)", "0x1A5–0x1AA",
                 "3.00 V - 4.20 V", "Lowest currently reporting series cell group voltage in the 14S pack.");
-        LinearLayout summaryRdc = createMetricTile("Impedance", Ui.DASH, Ui.MUTED);
-        tvSummaryRdc = (TextView) summaryRdc.getChildAt(1);
-        TextView rdcSpacer = addMetricTileContext(summaryRdc, Ui.DIM);
-        rdcSpacer.setText(" ");
-        rdcSpacer.setVisibility(View.INVISIBLE);
-        int detailMinH = Ui.dp(ctx, 74);
+        int detailMinH = Ui.dp(ctx, 58);
         summaryMax.setMinimumHeight(detailMinH);
         summaryMin.setMinimumHeight(detailMinH);
-        summaryRdc.setMinimumHeight(detailMinH);
-        attachTooltip(summaryRdc, "Pack DC Internal Resistance", "BMS", "Computed (ΔV / ΔI)", "0x1A5–0x1AA / 0x140",
-                "35 mΩ - 65 mΩ", "Apparent DC equivalent internal resistance estimated from voltage sag under current step changes.");
         batteryDetails.addView(summaryMax);
         addGridDivider(batteryDetails);
         batteryDetails.addView(summaryMin);
-        addGridDivider(batteryDetails);
-        batteryDetails.addView(summaryRdc);
         batterySummary.addView(batteryDetails);
         detailsToggle.setOnClickListener(v -> {
             Ui.haptic(v);
@@ -542,17 +714,17 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         thermalHeaderIcon = Ui.sectionIcon(ctx, R.drawable.ic_temperature, Ui.SURFACE_HIGH);
         thermalCard.addView(Ui.cardHeader(ctx, thermalHeaderIcon, "Temperatures", badgeThermalVerdict));
 
-        // Core Temp & PDU Heatsink Hero
+        // Core Temp & PDU Heatsink Hero (individual non-cycling card)
         LinearLayout thRow1 = Ui.row(ctx);
         LinearLayout tCore = Ui.subCard(ctx, "Pack Temperature", Ui.DASH, Ui.PRIMARY);
         tvThermalCore = (TextView) tCore.getChildAt(1);
         attachTooltip(tCore, "Battery Pack Effective Temperature", "BMS", "Effective_Battery_Temperature_00", "0x160",
-                "15.0 °C - 45.0 °C", "Core weighted battery temperature used by MBMS for thermal throttling.");
+                "15.0 °C - 45.0 °C", "Core weighted battery temperature used by BMS for thermal management.");
 
         LinearLayout tPdu = Ui.subCard(ctx, "PDU Temp 01", Ui.DASH, Ui.TEXT);
         tvPduTemp = (TextView) tPdu.getChildAt(1);
         attachTooltip(tPdu, "PDU Temperature 01", "BMS", "BMS00_PDU_Temperature_01", "0x1A8",
-                "20.0 °C - 65.0 °C", "Operating temperature from PDU thermistor 1 (0.1 °C resolution).");
+                "20.0 °C - 65.0 °C", "Operating temperature from PDU thermistor 1.");
 
         thRow1.addView(tCore);
         addGridDivider(thRow1);
@@ -566,7 +738,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tPdu2 = Ui.subCard(ctx, "PDU Temp 02", Ui.DASH, Ui.TEXT);
         tvPduTemp2 = (TextView) tPdu2.getChildAt(1);
         attachTooltip(tPdu2, "PDU Temperature 02", "BMS", "BMS00_PDU_Temperature_02", "0x1A8",
-                "20.0 °C - 65.0 °C", "Operating temperature from PDU thermistor 2 (0.1 °C resolution).");
+                "20.0 °C - 65.0 °C", "Operating temperature from PDU thermistor 2.");
 
         LinearLayout tPduDelta = Ui.subCard(ctx, "PDU Delta", Ui.DASH, Ui.TEXT);
         tvPduDelta = (TextView) tPduDelta.getChildAt(1);
@@ -607,6 +779,22 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
             thermalCard.addView(tRow);
         }
 
+        // Min / Max Pack Temp directly below last thermistor row
+        LinearLayout minMaxRow = Ui.row(ctx);
+        minMaxRow.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tMinPack = Ui.subCard(ctx, "Min Pack Temp", Ui.DASH, Ui.PRIMARY);
+        tvPackMinTemp = (TextView) tMinPack.getChildAt(1);
+        attachTooltip(tMinPack, "Minimum Pack Temperature", "BMS", "Battery_Temperature_Min_00", "0x160",
+                "15.0 °C - 45.0 °C", "Coolest reported battery cell module temperature.");
+        LinearLayout tMaxPack = Ui.subCard(ctx, "Max Pack Temp", Ui.DASH, Ui.TEXT);
+        tvPackMaxTemp = (TextView) tMaxPack.getChildAt(1);
+        attachTooltip(tMaxPack, "Maximum Pack Temperature", "BMS", "Battery_Temperature_Max_00", "0x160",
+                "15.0 °C - 45.0 °C", "Warmest reported battery cell module temperature.");
+        minMaxRow.addView(tMinPack);
+        addGridDivider(minMaxRow);
+        minMaxRow.addView(tMaxPack);
+        thermalCard.addView(minMaxRow);
+
         // Balancing Resistors Temp Row
         LinearLayout thRowLast = Ui.row(ctx);
         thRowLast.setPadding(0, Ui.dp(ctx, 8), 0, 0);
@@ -642,7 +830,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tSoc = Ui.subCard(ctx, "State of Charge", Ui.DASH, Ui.PRIMARY);
         tvEnergySoc = (TextView) tSoc.getChildAt(1);
         attachTooltip(tSoc, "Battery State of Charge", "BMS", "Pack_SOC_00", "0x11C",
-                "10 % - 100 %", "High-precision state of charge (0.01% resolution) from BMS Coulomb counting.");
+                "10 % - 100 %", "State of charge from BMS Coulomb counting.");
 
         enGrid1.addView(tSoc);
         addGridDivider(enGrid1);
@@ -667,9 +855,9 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         enGrid4.addView(tBusV);
         energyCard.addView(enGrid4);
         energyCard.addView(Ui.space(ctx, 12));
-        tvEnergyCurrentA = metric(energyCard, "Pack Current").inset(12).value;
-        packPower = metric(energyCard, "Pack Power").inset(12);
-        tvResistance = metric(energyCard, "Pack DC Resistance").inset(12).value;
+        tvEnergyCurrentA = metric(energyCard, "Pack Current").inset(6).value;
+        packPower = metric(energyCard, "Pack Power").inset(6);
+        tvResistance = metric(energyCard, "Pack DC Resistance").inset(6).value;
 
 
 
@@ -728,6 +916,17 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         eGrid3.addView(tAvailCap);
         bmsEnvCard.addView(eGrid3);
 
+        bmsEnvCard.addView(Ui.space(ctx, 10));
+        kvPackArch = metricWithTooltip(bmsEnvCard, "Pack Architecture", "BMS", "Battery_cell_in_Series / Parallel", "0x651", "Series × Parallel", "Configured pack cell topology.");
+        kvCellChem = metricWithTooltip(bmsEnvCard, "Cell Chemistry", "BMS", "Battery_Cell_Type", "0x651", "LG / Unknown", "Configured cell vendor chemistry.");
+        kvOvCutoff = metricWithTooltip(bmsEnvCard, "Overvoltage Cutoff", "BMS", "SAF_MV_CHG_OVERVG_ERROR", "0x652", "mV -> V", "Cell charge overvoltage error cutoff.");
+        kvUvCutoff = metricWithTooltip(bmsEnvCard, "Undervoltage Cutoff", "BMS", "SAF_MV_UNDERVG_ERROR", "0x652", "mV -> V", "Cell undervoltage error cutoff.");
+        kvChgEnd = metricWithTooltip(bmsEnvCard, "Charge End Voltage", "BMS", "SLC_MV_THDVTG_CHRGEND_CELL", "0x653", "mV -> V", "Target per-cell charge termination voltage.");
+        kvBalStart = metricWithTooltip(bmsEnvCard, "Balancing Start", "BMS", "SLC_MV_MINVG_STRTCELLBAL", "0x655", "mV -> V", "Minimum cell voltage before passive balancing starts.");
+        kvMaxDsch = metricWithTooltip(bmsEnvCard, "Max Discharge Config", "BMS", "ACC_i_MAXDSCHCURRLIM_12P / 16P", "0x654 / 0x220", "A", "Configured peak discharge limit for this pack size.");
+        kvThermCutoff = metricWithTooltip(bmsEnvCard, "Thermal Cutoff", "BMS", "SAF_DEGC_OVERTEMP_CutOff", "0x653", "°C", "Pack over-temperature cutoff threshold.");
+        kvPduCutoff = metricWithTooltip(bmsEnvCard, "PDU Thermal Cutoff", "BMS", "BCD_DEGC_THSDTEMP_PDU_CUTOFF", "0x220", "°C", "Power distribution unit thermal cutoff threshold.");
+
 
 
         // 6. Battery Lifetime Analytics Card (Grouped with High-Voltage Pack Architecture)
@@ -776,6 +975,40 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         addGridDivider(lGrid3);
         lGrid3.addView(tBalDur);
         lifeCard.addView(lGrid3);
+
+        LinearLayout lGrid4 = Ui.row(ctx);
+        lGrid4.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tLifeDis = Ui.subCard(ctx, "Lifetime Discharge", Ui.DASH, Ui.TEXT);
+        tvLifetimeDischarge = (TextView) tLifeDis.getChildAt(1);
+        attachTooltip(tLifeDis, "Lifetime Discharge", "BMS", "Factored_Discharge_Amphr", "0x6E0", "Ah", "Cumulative factored pack discharge recorded by the BMS.");
+        LinearLayout tSesDis = Ui.subCard(ctx, "Session Discharge", Ui.DASH, Ui.TEXT);
+        tvSessionDischarge = (TextView) tSesDis.getChildAt(1);
+        attachTooltip(tSesDis, "Session Discharge", "BMS", "Discharge_AmpHr_00", "0x647", "Ah", "Discharge accumulated during the current session.");
+        lGrid4.addView(tLifeDis);
+        addGridDivider(lGrid4);
+        lGrid4.addView(tSesDis);
+        lifeCard.addView(lGrid4);
+
+        LinearLayout lGrid5 = Ui.row(ctx);
+        lGrid5.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tActTime = Ui.subCard(ctx, "Active Session Time", Ui.DASH, Ui.TEXT);
+        tvActiveSessionTime = (TextView) tActTime.getChildAt(1);
+        attachTooltip(tActTime, "Active Session Time", "BMS", "Total_Active_Duration_of_the_Mode", "0x6DE", "Minutes", "Duration spent in the current operating mode.");
+        LinearLayout tDrvStops = Ui.subCard(ctx, "Drive Stops", Ui.DASH, Ui.TEXT);
+        tvDriveStops = (TextView) tDrvStops.getChildAt(1);
+        attachTooltip(tDrvStops, "Drive Stops", "BMS", "Number_of_Stops_during_Drive", "0x6DC", "Count", "Count of stops recorded during drive.");
+        lGrid5.addView(tActTime);
+        addGridDivider(lGrid5);
+        lGrid5.addView(tDrvStops);
+        lifeCard.addView(lGrid5);
+
+        LinearLayout lGrid6 = Ui.row(ctx);
+        lGrid6.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tChgStops = Ui.subCard(ctx, "Charge Stops", Ui.DASH, Ui.TEXT);
+        tvChargeStops = (TextView) tChgStops.getChildAt(1);
+        attachTooltip(tChgStops, "Charge Stops", "BMS", "Number_of_Charge_Stops_during_charge", "0x6DC", "Count", "Count of charge interruptions/stops recorded by the BMS.");
+        lGrid6.addView(tChgStops);
+        lifeCard.addView(lGrid6);
 
 
 
@@ -961,7 +1194,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         // 7c. Hypercharger (DC Fast) Card
         LinearLayout hyperChgCard = Ui.card(ctx);
         badgeHyperCharger = Ui.pin(ctx, Ui.DASH, Ui.MUTED);
-        hyperChgCard.addView(Ui.cardHeader(ctx, R.drawable.ic_charging, "Hypercharger (DC Fast)", badgeHyperCharger));
+        hyperChgCard.addView(Ui.cardHeader(ctx, R.drawable.ic_hyper_charger, "Hypercharger (DC Fast)", badgeHyperCharger));
 
         LinearLayout fcRow1 = Ui.row(ctx);
         LinearLayout tFcOutV = Ui.subCard(ctx, "Output Voltage", Ui.DASH, Ui.PRIMARY);
@@ -1024,10 +1257,10 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
 
         LinearLayout fcRow5 = Ui.row(ctx);
         fcRow5.setPadding(0, Ui.dp(ctx, 8), 0, 0);
-        LinearLayout tFcReady = Ui.subCard(ctx, "EVSE Ready / Status", Ui.DASH, Ui.TEXT);
+        LinearLayout tFcReady = Ui.subCard(ctx, "EVSE Ready", Ui.DASH, Ui.TEXT);
         tvFcReady = (TextView) tFcReady.getChildAt(1);
-        attachTooltip(tFcReady, "Station Ready / Status", "CHARGER", "EV_supply_equipment_ready / status", "0x508",
-                "Yes/No · 0/1", "Whether the fast charger is ready to charge, and its active status flag.");
+        attachTooltip(tFcReady, "Station Ready", "CHARGER", "EV_supply_equipment_ready", "0x508",
+                "Yes / No", "Whether the fast charger station reports ready to charge.");
         LinearLayout tFcEstop = Ui.subCard(ctx, "Emergency Stop", Ui.DASH, Ui.TEXT);
         tvFcEstop = (TextView) tFcEstop.getChildAt(1);
         attachTooltip(tFcEstop, "Emergency Stop", "CHARGER", "EVSE_Emergency_Stop", "0x508",
@@ -1069,7 +1302,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
 
         // 7d. Charger Hardware Sense & Pin States Card
         LinearLayout chgSenseCard = Ui.card(ctx);
-        chgSenseCard.addView(Ui.cardHeader(ctx, R.drawable.ic_vcu_controller, "Hardware Sense"));
+        chgSenseCard.addView(Ui.cardHeader(ctx, R.drawable.ic_hardware_sense, "Hardware Sense"));
 
         LinearLayout csRow1 = Ui.row(ctx);
         LinearLayout tSenseFc12 = Ui.subCard(ctx, "12V FC Sense", Ui.DASH, Ui.TEXT);
@@ -1079,7 +1312,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tSenseFcCont = Ui.subCard(ctx, "FC Contactor Sense", Ui.DASH, Ui.TEXT);
         tvSenseFcContactor = (TextView) tSenseFcCont.getChildAt(1);
         attachTooltip(tSenseFcCont, "Contactor Supply Current", "VCU", "Current_sense_of_FC_Contactors_supply", "0x6C2",
-                "mA", "Current powering the charging contactor coil (also active during slow charging on Gen 1).");
+                "mA", "Current powering the charging contactor coil (may also stay active during slow charging).");
         csRow1.addView(tSenseFc12);
         addGridDivider(csRow1);
         csRow1.addView(tSenseFcCont);
@@ -1120,7 +1353,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tCmdPos = Ui.subCard(ctx, "FC Contactor +", Ui.DASH, Ui.TEXT);
         tvCmdFcContPos = (TextView) tCmdPos.getChildAt(1);
         attachTooltip(tCmdPos, "Contactor + Output", "VCU", "FC_contactor_Positive_supply_command", "0x6BF",
-                "On / Off", "Whether power is sent to the positive charging contactor (turns On during slow charge too on Gen 1).");
+                "On / Off", "Whether power is sent to the positive charging contactor.");
         LinearLayout tCmdNeg = Ui.subCard(ctx, "FC Contactor -", Ui.DASH, Ui.TEXT);
         tvCmdFcContNeg = (TextView) tCmdNeg.getChildAt(1);
         attachTooltip(tCmdNeg, "Contactor - Output", "VCU", "FC_contactor_Negative_supply_command", "0x6BF",
@@ -1132,14 +1365,14 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
 
         LinearLayout csRow5 = Ui.row(ctx);
         csRow5.setPadding(0, Ui.dp(ctx, 8), 0, 0);
-        LinearLayout tPinAux = Ui.subCard(ctx, "Aux Chg Pin", Ui.DASH, Ui.TEXT);
+        LinearLayout tPinAux = Ui.subCard(ctx, "12V Charge Pin", Ui.DASH, Ui.TEXT);
         tvPinAuxChg = (TextView) tPinAux.getChildAt(1);
-        attachTooltip(tPinAux, "Aux Battery Charge Pin", "VCU", "AUX_BATTERY_CHARGING_STATUS", "0x6BE",
-                "High / Low", "Hardware pin showing whether the small 12V auxiliary battery is charging.");
+        attachTooltip(tPinAux, "12V Rail Charge Pin", "VCU", "AUX_BATTERY_CHARGING_STATUS", "0x6BE",
+                "High / Low", "Hardware pin reflecting the DC/DC 12V rail charging status.");
         LinearLayout tPinPlug = Ui.subCard(ctx, "Plug Sense Pin", Ui.DASH, Ui.TEXT);
         tvPinPlugSense = (TextView) tPinPlug.getChildAt(1);
         attachTooltip(tPinPlug, "Charger Plug Pin", "VCU", "CHARGER_PLUG_SENSE_STATUS", "0x6BE",
-                "High / Low", "Hardware pin meant to detect a plugged-in charger (stays Low on Gen 1 even while charging).");
+                "High / Low", "Hardware pin meant to detect a plugged-in charger.");
         csRow5.addView(tPinAux);
         addGridDivider(csRow5);
         csRow5.addView(tPinPlug);
@@ -1202,23 +1435,74 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
 
         LinearLayout mGrid4 = Ui.row(ctx);
         mGrid4.setPadding(0, Ui.dp(ctx, 8), 0, 0);
-        LinearLayout tMcuT = Ui.subCard(ctx, "Inverter Heatsink", Ui.DASH, Ui.TEXT);
+        LinearLayout tMcuT = Ui.subCard(ctx, "MCU", Ui.DASH, Ui.TEXT);
         tvMcuTemp = (TextView) tMcuT.getChildAt(1);
-        attachTooltip(tMcuT, "MCU Heatsink Temperature", "MCU", "MCU_Temperatute", "0x313",
-                "20.0 °C - 75.0 °C", "Operating temperature of motor controller power inverter switching modules.");
+        attachTooltip(tMcuT, "MCU Temperature", "MCU", "MCU_Temperatute", "0x313",
+                "20.00 °C - 84.00 °C", "Operating temperature of the motor controller switching stage.");
 
         LinearLayout tMotT = Ui.subCard(ctx, "Motor Stator", Ui.DASH, Ui.TEXT);
         tvMotorTemp = (TextView) tMotT.getChildAt(1);
         attachTooltip(tMotT, "Motor Stator Temperature", "MCU", "Motor_Temprature", "0x313",
-                "20.0 °C - 90.0 °C", "Internal stator winding core temperature measured by motor embedded thermistor.");
+                "20.00 °C - 147.00 °C", "Internal stator winding temperature measured by embedded thermistor.");
 
         mGrid4.addView(tMcuT);
         addGridDivider(mGrid4);
         mGrid4.addView(tMotT);
         LinearLayout motorTemps = Ui.card(ctx);
         motorTempIcon = Ui.sectionIcon(ctx, R.drawable.ic_temperature, Ui.SURFACE_HIGH);
-        motorTemps.addView(Ui.cardHeader(ctx, motorTempIcon, "Motor & Inverter", null));
+        badgeMotorMcuState = Ui.pin(ctx, "", Ui.MUTED);
+        badgeMotorMcuState.setVisibility(View.GONE);
+        motorTemps.addView(Ui.cardHeader(ctx, motorTempIcon, "Motor & MCU", badgeMotorMcuState));
         motorTemps.addView(mGrid4);
+
+        LinearLayout mcuLadHdr = Ui.row(ctx);
+        mcuLadHdr.setPadding(Ui.dp(ctx, 6), Ui.dp(ctx, 10), Ui.dp(ctx, 6), Ui.dp(ctx, 4));
+        TextView mcuLadLbl = Ui.text(ctx, "MCU THERMAL MARGIN", 10f, Ui.DIM);
+        mcuLadLbl.setTypeface(Ui.uiSemiBold(ctx));
+        mcuLadHdr.addView(mcuLadLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        tvMcuThermalState = Ui.text(ctx, Ui.DASH, 10f, Ui.MUTED);
+        tvMcuThermalState.setTypeface(Ui.uiSemiBold(ctx));
+        mcuLadHdr.addView(tvMcuThermalState);
+        motorTemps.addView(mcuLadHdr);
+        barMcuThermal = new ThermalLadderBar(ctx);
+        LinearLayout.LayoutParams mBarLp = new LinearLayout.LayoutParams(-1, -2);
+        mBarLp.leftMargin = Ui.dp(ctx, 6);
+        mBarLp.rightMargin = Ui.dp(ctx, 6);
+        motorTemps.addView(barMcuThermal, mBarLp);
+        kvMcuWarn = metricWithTooltip(motorTemps, "MCU Warn", "VCU", "MCU_WARN_NORMAL_SET_TEMP", "0x217", "°C", "Configured MCU warning temperature.");
+        kvMcuChill = metricWithTooltip(motorTemps, "MCU Chill", "VCU", "MCU_WARN_CHILL_SET_TEMP", "0x217", "°C", "Configured MCU chill/derate temperature.");
+        kvMcuPark = metricWithTooltip(motorTemps, "MCU Park Cutoff", "VCU", "MCU_ERR_PARK_SET_TEMP", "0x217", "°C", "Configured MCU park-cutoff temperature.");
+
+        LinearLayout motLadHdr = Ui.row(ctx);
+        motLadHdr.setPadding(Ui.dp(ctx, 6), Ui.dp(ctx, 8), Ui.dp(ctx, 6), Ui.dp(ctx, 4));
+        TextView motLadLbl = Ui.text(ctx, "MOTOR THERMAL MARGIN", 10f, Ui.DIM);
+        motLadLbl.setTypeface(Ui.uiSemiBold(ctx));
+        motLadHdr.addView(motLadLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        tvMotorThermalState = Ui.text(ctx, Ui.DASH, 10f, Ui.MUTED);
+        tvMotorThermalState.setTypeface(Ui.uiSemiBold(ctx));
+        motLadHdr.addView(tvMotorThermalState);
+        motorTemps.addView(motLadHdr);
+        barMotorThermal = new ThermalLadderBar(ctx);
+        LinearLayout.LayoutParams motBarLp = new LinearLayout.LayoutParams(-1, -2);
+        motBarLp.leftMargin = Ui.dp(ctx, 6);
+        motBarLp.rightMargin = Ui.dp(ctx, 6);
+        motorTemps.addView(barMotorThermal, motBarLp);
+        kvMotorWarn = metricWithTooltip(motorTemps, "Motor Warn", "VCU", "MOTOR_WARN_NORMAL_SET_TEMP", "0x218", "°C", "Configured motor warning temperature.");
+        kvMotorChill = metricWithTooltip(motorTemps, "Motor Chill", "VCU", "MOTOR_WARN_CHILL_SET_TEMP", "0x218", "°C", "Configured motor chill/derate temperature.");
+        kvMotorPark = metricWithTooltip(motorTemps, "Motor Park Cutoff", "VCU", "MOTOR_ERR_PARK_SET_TEMP", "0x218", "°C", "Configured motor park-cutoff temperature.");
+
+        LinearLayout mRegenRow = Ui.row(ctx);
+        mRegenRow.setPadding(0, Ui.dp(ctx, 10), 0, 0);
+        LinearLayout tRegenTq = Ui.subCard(ctx, "Regen Torque", Ui.DASH, Ui.PRIMARY);
+        tvRegenTorque = (TextView) tRegenTq.getChildAt(1);
+        attachTooltip(tRegenTq, "Regen Torque", "MCU", "Regen_torque_perc", "0x225", "%", "Active regenerative braking torque percentage.");
+        LinearLayout tSyncAng = Ui.subCard(ctx, "Sync Angle Offset", Ui.DASH, Ui.TEXT);
+        tvSyncAngleOffset = (TextView) tSyncAng.getChildAt(1);
+        attachTooltip(tSyncAng, "Synchronous Motor Angle", "MCU", "Synchronous_motor_angle", "0x226", "Degrees", "Calibrated encoder synchronous angle offset stored in the MCU.");
+        mRegenRow.addView(tRegenTq);
+        addGridDivider(mRegenRow);
+        mRegenRow.addView(tSyncAng);
+        motorTemps.addView(mRegenRow);
 
         LinearLayout mDbg1 = Ui.row(ctx);
         mDbg1.setPadding(0, Ui.dp(ctx, 8), 0, 0);
@@ -1254,18 +1538,18 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         // 7. Auxiliary 12V & Chassis Power Rails Subsystem (Assimilating Factory App)
         LinearLayout auxCard = Ui.card(ctx);
         badgeAuxCharging = Ui.pin(ctx, Ui.DASH, Ui.MUTED);
-        auxCard.addView(Ui.cardHeader(ctx, R.drawable.ic_sola_aux, "Auxiliary Supply", badgeAuxCharging));
+        auxCard.addView(Ui.cardHeader(ctx, R.drawable.ic_sola_aux, "12V Power Supply", badgeAuxCharging));
 
         LinearLayout axGrid1 = Ui.row(ctx);
         LinearLayout tDcdc = Ui.subCard(ctx, "DC/DC Output", Ui.DASH, Ui.PRIMARY);
         tvDcdcVolt = (TextView) tDcdc.getChildAt(1);
         attachTooltip(tDcdc, "12V DC-DC Converter Rail", "VCU", "DCDC_Output_Voltage", "0x153",
-                "13.8 V - 14.4 V", "Step-down DC-DC converter output supplying auxiliary lighting and horns.");
+                "13.8 V - 14.4 V", "Step-down DC-DC converter output supplying lighting, horn, and controllers.");
 
-        LinearLayout tAuxSt = Ui.subCard(ctx, "Auxiliary Battery", Ui.DASH, Ui.TEXT);
+        LinearLayout tAuxSt = Ui.subCard(ctx, "12V Rail State", Ui.DASH, Ui.TEXT);
         tvAuxStatus = (TextView) tAuxSt.getChildAt(1);
-        attachTooltip(tAuxSt, "Aux 12V Battery State", "VCU", "Charging_status_of_AUX_battery", "0x143",
-                "Standby / Charging", "State of the auxiliary low-voltage battery trickle charging circuit.");
+        attachTooltip(tAuxSt, "12V Rail State", "VCU", "Charging_status_of_AUX_battery", "0x143",
+                "Active / Standby", "Status of the low-voltage 12V DC/DC supply rail.");
 
         axGrid1.addView(tDcdc);
         addGridDivider(axGrid1);
@@ -1308,6 +1592,47 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
 
         auxiliary.add(auxCard);
 
+        LinearLayout loadsCard = Ui.card(ctx);
+        loadsCard.addView(Ui.cardHeader(ctx, R.drawable.ic_current_sense, "Current Sense", null));
+        LinearLayout csTop1 = Ui.row(ctx);
+        LinearLayout tCsHu = Ui.subCard(ctx, "Head Unit", Ui.DASH, Ui.MUTED);
+        tvCurHu = (TextView) tCsHu.getChildAt(1);
+        attachTooltip(tCsHu, "Head Unit Current", "VCU", "Current_sense_of_Head_Unit_Supply", "0x6C1 / 0x6BF", "mA", "Live head unit 12V supply current. Cyan when driver ON, grey when OFF.");
+        LinearLayout tCsUsb = Ui.subCard(ctx, "USB Port", Ui.DASH, Ui.MUTED);
+        tvCurUsb = (TextView) tCsUsb.getChildAt(1);
+        attachTooltip(tCsUsb, "USB Port Current", "VCU", "Current_sense_of_USB_supply", "0x6C2 / 0x6BF", "mA", "Live USB port 12V supply current. Cyan when driver ON, grey when OFF.");
+        csTop1.addView(tCsHu);
+        addGridDivider(csTop1);
+        csTop1.addView(tCsUsb);
+        loadsCard.addView(csTop1);
+
+        LinearLayout csTop2 = Ui.row(ctx);
+        csTop2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tCsStand = Ui.subCard(ctx, "Side Stand Sensor", Ui.DASH, Ui.MUTED);
+        tvCurStand = (TextView) tCsStand.getChildAt(1);
+        attachTooltip(tCsStand, "Side Stand Current", "VCU", "Current_Sense_Side_Stand_Supply", "0x6C6 / 0x6BF", "mA", "Side stand switch excitation current. Cyan when driver ON, grey when OFF.");
+        LinearLayout tCsSiren = Ui.subCard(ctx, "Siren", Ui.DASH, Ui.MUTED);
+        tvCurSiren = (TextView) tCsSiren.getChildAt(1);
+        attachTooltip(tCsSiren, "Siren Current", "VCU", "Current_sense_of_Siren_Supply", "0x6C2 / 0x6BF", "mA", "Alarm siren current draw. Cyan when driver ON, grey when OFF.");
+        csTop2.addView(tCsStand);
+        addGridDivider(csTop2);
+        csTop2.addView(tCsSiren);
+        loadsCard.addView(csTop2);
+
+        loadsCard.addView(Ui.space(ctx, 10));
+        kvLoadHbc = metricWithTooltip(loadsCard, "Handlebar Controls", "VCU", "Current_Sense_of_HBC_Supply", "0x6C6 / 0x6BF", "mA", "Handlebar switch cluster 12V supply current.");
+        kvLoadLowBeam = metricWithTooltip(loadsCard, "Low Beam", "VCU", "Current_sense_of_low_beam", "0x6C5 / 0x6BF", "mA", "Front low beam headlight current draw.");
+        kvLoadHighBeam = metricWithTooltip(loadsCard, "High Beam", "VCU", "Current_sense_of_High_beam", "0x6C5 / 0x6BF", "mA", "Front high beam headlight current draw.");
+        kvLoadDrl = metricWithTooltip(loadsCard, "DRL", "VCU", "Current_sense_of_front_DRL_supply", "0x6C6 / 0x6BF", "mA", "Front daytime running light current draw.");
+        kvLoadPosLamp = metricWithTooltip(loadsCard, "Position Lamp", "VCU", "Current_Sense_of_Position_Lamp", "0x6C3 / 0x6BF", "mA", "Rear position lamp current draw.");
+        kvLoadBrakeLamp = metricWithTooltip(loadsCard, "Brake Lamp", "VCU", "Current_Sense_of_Brake_Lamp", "0x6C3 / 0x6BF", "mA", "Rear brake lamp current draw.");
+        kvLoadBootLight = metricWithTooltip(loadsCard, "Boot Light", "VCU", "Current_Sense_of_Boot_light", "0x6C3 / 0x6BF", "mA", "Under-seat boot light current draw.");
+        kvLoadInd = metricWithTooltip(loadsCard, "Indicators", "VCU", "Current_Sense_of_12V_Indicators", "0x6C3 / 0x6BF", "mA", "Turn indicator rail current draw.");
+        kvLoadHorn = metricWithTooltip(loadsCard, "Horn", "VCU", "Current_sense_of_Horn_supply", "0x6C5 / 0x6BF", "mA", "Horn actuator current draw.");
+        kvLoadSpeaker = metricWithTooltip(loadsCard, "Speaker", "VCU", "Current_Sense_of_Speaker_Supply", "0x6C2 / 0x6BF", "mA", "Audio speaker rail current draw.");
+        kvLoadEscl = metricWithTooltip(loadsCard, "Steering Lock", "VCU", "Current_sense_of_ESCL_Supply", "0x6C6 / 0x6BF", "mA", "Steering lock actuator current draw.");
+        auxiliary.add(loadsCard);
+
 
 
 
@@ -1344,9 +1669,15 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         attachTooltip(tStand, "Side Kickstand Interlock", "VCU", "Side_Stand_Status", "0x353",
                 "STAND UP / STAND DOWN", "Safety kickstand interlock inhibiting motor drive when extended.");
 
+        LinearLayout tRegenPreset = Ui.subCard(ctx, "Forced Regen", Ui.DASH, Ui.TEXT);
+        cycRegenPreset = new CycleTile(tRegenPreset,
+                new CycleSpec("Forced Regen", "Forced Regen Preset", "MCU", "Forced_Regen_Percentage", "0x115",
+                        "0 % - 100 %", "Configured forced regenerative braking percentage for the active mode."),
+                new CycleSpec("Coast Regen", "Coast Regen Preset", "MCU", "Coast_Regen_Percentage", "0x115",
+                        "0 % - 100 %", "Configured coast-down regenerative braking percentage for the active mode."));
         ctrlGrid2.addView(tRegen);
         addGridDivider(ctrlGrid2);
-        ctrlGrid2.addView(tBrakePad);
+        ctrlGrid2.addView(cycRegenPreset.view);
         ctrlCard.addView(ctrlGrid2);
 
         LinearLayout ctrlGrid3 = Ui.row(ctx);
@@ -1397,22 +1728,90 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         ctrlGrid5.addView(tHhCnt);
         ctrlCard.addView(ctrlGrid5);
 
+        LinearLayout swRow1 = Ui.row(ctx);
+        swRow1.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tFrSwPwr = Ui.subCard(ctx, "Front Brake Power", Ui.DASH, Ui.TEXT);
+        tvFrBrakePwr = (TextView) tFrSwPwr.getChildAt(1);
+        attachTooltip(tFrSwPwr, "Front Brake Switch Supply", "VCU", "Front_Brake_supply_Feedback_Input", "0x6C4", "Powered / Off", "Confirms 12V excitation reaches the front brake switch.");
+        LinearLayout tRrSwPwr = Ui.subCard(ctx, "Rear Brake Power", Ui.DASH, Ui.TEXT);
+        tvRrBrakePwr = (TextView) tRrSwPwr.getChildAt(1);
+        attachTooltip(tRrSwPwr, "Rear Brake Switch Supply", "VCU", "Rear_Brake_supply_feedback_Input", "0x6C4", "Powered / Off", "Confirms 12V excitation reaches the rear brake switch.");
+        swRow1.addView(tFrSwPwr);
+        addGridDivider(swRow1);
+        swRow1.addView(tRrSwPwr);
+        ctrlCard.addView(swRow1);
+
+        LinearLayout swRow2 = Ui.row(ctx);
+        swRow2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tStSwPwr = Ui.subCard(ctx, "Side Stand Power", Ui.DASH, Ui.TEXT);
+        tvStandPwr = (TextView) tStSwPwr.getChildAt(1);
+        attachTooltip(tStSwPwr, "Side Stand Switch Supply", "VCU", "Sidestand_Supply_feedback_Input", "0x6C4", "Powered / Off", "Confirms 12V excitation reaches the side stand switch.");
+        LinearLayout tSsbPwr = Ui.subCard(ctx, "Start Switch Power", Ui.DASH, Ui.TEXT);
+        tvSsbPwr = (TextView) tSsbPwr.getChildAt(1);
+        attachTooltip(tSsbPwr, "Start Switch Supply", "VCU", "SSB_Switch_Supply_Feedback_Input", "0x6C4", "Powered / Off", "Confirms 12V excitation reaches the start button.");
+        swRow2.addView(tStSwPwr);
+        addGridDivider(swRow2);
+        swRow2.addView(tSsbPwr);
+        ctrlCard.addView(swRow2);
+
+        LinearLayout swRow3 = Ui.row(ctx);
+        swRow3.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tStrCmd = Ui.subCard(ctx, "Lock Command", Ui.DASH, Ui.TEXT);
+        tvStrLockCmd = (TextView) tStrCmd.getChildAt(1);
+        stabilizeStatusTile(tStrCmd);
+        attachTooltip(tStrCmd, "Steering Lock Command", "VCU", "StrLockUnlockCmd", "0x440", "Locked / Unlocked / Idle", "Translated steering lock actuator command state.");
+        LinearLayout tDmPress = Ui.subCard(ctx, "Drive Mode Test", Ui.DASH, Ui.TEXT);
+        tvDriveModePressState = (TextView) tDmPress.getChildAt(1);
+        stabilizeStatusTile(tDmPress);
+        tvDriveModePressState.setTextSize(15f);
+        tvStrLockCmd.setTextSize(15f);
+        attachTooltip(tDmPress, "Drive Mode Button Press", "HBC", "Drive_Mode / Drive_Mode_long_press", "0x6AD", "Idle / Short / Long", "Live handlebar mode-button press feedback for switch testing.");
+        swRow3.addView(tStrCmd);
+        addGridDivider(swRow3);
+        swRow3.addView(tDmPress);
+        ctrlCard.addView(swRow3);
+
 
         LinearLayout lights = metricCard(R.drawable.ic_ola_high_beam, "Vehicle Telltales");
-        lamps = metric(lights, "Active Lights");
+        lamps = metric(lights, "Active Lights").inset(6);
+        Ui.Kv kvAmbBr = metricWithTooltip(lights, "Ambient Brightness", "VCU", "Ambient_Brightness_Level", "0x353", "%", "Target dashboard brightness percentage.");
+        tvAmbBrightness = kvAmbBr.value;
+        tvTtlCruise = metricWithTooltip(lights, "Cruise Control", "VCU", "Cruise_Control_TTL", "0x353", "On / Off", "Cruise control telltale state.").value;
+        tvTtlService = metricWithTooltip(lights, "Service Due", "VCU", "Service_Indicator_TTL", "0x353", "On / Off", "Service indicator telltale state.").value;
+        tvTtlVehErr = metricWithTooltip(lights, "Vehicle Error", "VCU", "Vehicle_Error_Indicator_TTL", "0x353", "On / Off", "Vehicle error indicator telltale state.").value;
+        tvTtlCharge = metricWithTooltip(lights, "Charging Indicator", "VCU", "Charge_TTL", "0x353", "On / Off", "Dashboard charge indicator telltale state.").value;
+        tvTtlLowBatt = metricWithTooltip(lights, "Low Battery", "VCU", "Low_Battery_Alert_TTL", "0x353", "On / Off", "Low battery alert telltale state.").value;
         handlebar = new HandlebarCard(ctx);
 
         LinearLayout motorSensors = metricCard(R.drawable.ic_electric_meter, "Motor Sensors");
         LinearLayout controlSensors = metricCard(R.drawable.ic_radar, "Vehicle Sensors");
-        LinearLayout motorFw = metricCard(R.drawable.ic_mcu, "Motor Controller");
-        LinearLayout vcuFw = metricCard(R.drawable.ic_vcu_controller, "Vehicle Controller");
-        LinearLayout bmsFw = metricCard(R.drawable.ic_bms, "Battery Controller");
+        LinearLayout motorFw = metricCard(R.drawable.ic_mcu, "MCU");
+        LinearLayout vcuFw = metricCard(R.drawable.ic_vcu_controller, "VCU");
+        LinearLayout bmsFw = metricCard(R.drawable.ic_bms, "BMS");
         LinearLayout huFw = metricCard(R.drawable.ic_head_unit_robot, "Head Unit");
-        moveOs = metric(huFw, "MoveOS");
-        displaySw = metric(huFw, "Display Software");
+        moveOs = metric(huFw, "MoveOS").inset(6);
+        displaySw = metric(huFw, "Display Software").inset(6);
+        kvHuHwVer = metricWithTooltip(huFw, "Hardware Version", "HU", "HU_Hardware_version", "0x633", "Version", "Head unit hardware revision.");
+        kvDispVariant = metricWithTooltip(huFw, "Display Variant", "HU", "Display_Hardware_Variant", "0x678", "Variant", "Configured display panel variant.");
+
         LinearLayout communications = metricCard(R.drawable.ic_wifi, "Connectivity");
-        wifiSw = metric(communications, "Wi-Fi / Bluetooth");
-        bleFw = metric(communications, "BLE Firmware");
+        wifiSw = metric(communications, "Wi-Fi / Bluetooth").inset(6);
+        bleFw = metric(communications, "BLE Firmware").inset(6);
+        kvBleMac = metric(communications, "BLE Address").inset(6);
+        kvBleMac.value.setClickable(true);
+        kvBleMac.value.setOnClickListener(v -> {
+            if (rawBleMac == null || rawBleMac.isEmpty()) return;
+            Ui.haptic(v);
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("BLE Address", rawBleMac));
+                Toast.makeText(ctx, "BLE address copied", Toast.LENGTH_SHORT).show();
+            }
+        });
+        attachTooltip(kvBleMac, "BLE Address", "BLE", "BLE_MAC_Address_Data0..5", "0x696", "MAC", "Bluetooth Low Energy radio address. Tap value to copy.");
+        kvHbcLeft = metricWithTooltip(communications, "Handlebar Left", "HBC", "Major/Minor/Version_L", "0x669", "Version", "Left handlebar controller firmware version.");
+        kvHbcRight = metricWithTooltip(communications, "Handlebar Right", "HBC", "Major/Minor/Version_R", "0x669", "Version", "Right handlebar controller firmware version.");
+        kvLinBus = metricWithTooltip(communications, "Handlebar Bus", "VCU", "lin_mng_sts / Rx_Busy / Bus_Busy", "0x7D1", "Healthy / Busy", "LIN bus health for handlebar controllers.");
         mcuHardware = metric(motorFw, "Hardware");
         LinearLayout aGrid1 = Ui.row(ctx);
         LinearLayout tTh2 = Ui.subCard(ctx, "Throttle Sensor 2", Ui.DASH, Ui.TEXT);
@@ -1467,20 +1866,71 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         bGrid1.addView(tInc);
         controlSensors.addView(bGrid1);
 
-        LinearLayout bGrid2 = Ui.row(ctx);
-        bGrid2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
-        LinearLayout tAxes = Ui.subCard(ctx, "Gradient (X / Y / Z)", Ui.DASH + " / " + Ui.DASH + " / " + Ui.DASH, Ui.TEXT);
-        tvGradientAxes = (TextView) tAxes.getChildAt(1);
-        attachTooltip(tAxes, "Gradient Axes (X/Y/Z)", "VCU", "Gradient_Information_X_axis", "0x15B", "Degrees", "3-axis gradient inclination information.");
+        // Clean Attitude Horizon & Magnetic Heading Dial + aligned Axiom sub-card grid
+        LinearLayout dialRow = Ui.row(ctx);
+        dialRow.setPadding(0, Ui.dp(ctx, 14), 0, Ui.dp(ctx, 8));
+        dialRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        LinearLayout tAmb = Ui.subCard(ctx, "Ambient Light", Ui.DASH + " lux", Ui.TEXT);
-        tvAmbientLight = (TextView) tAmb.getChildAt(1);
-        attachTooltip(tAmb, "Ambient Light Sensor", "VCU", "Ambient_Light_Sensor_Value", "0x363", "0 lux - 65535 lux", "Optical ambient light sensor reading for auto day/night brightness.");
+        LinearLayout tiltCol = Ui.column(ctx);
+        tiltCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        tiltLevelView = new TiltLevelView(ctx);
+        LinearLayout.LayoutParams tViewLp = new LinearLayout.LayoutParams(-2, -2);
+        tViewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        tiltCol.addView(tiltLevelView, tViewLp);
+        TextView tiltCap = Ui.text(ctx, "ATTITUDE", 10f, Ui.DIM);
+        tiltCap.setTypeface(Ui.uiSemiBold(ctx));
+        tiltCap.setLetterSpacing(0.05f);
+        tiltCap.setGravity(Gravity.CENTER);
+        tiltCap.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        tiltCol.addView(tiltCap, new LinearLayout.LayoutParams(-1, -2));
 
-        bGrid2.addView(tAxes);
-        addGridDivider(bGrid2);
-        bGrid2.addView(tAmb);
-        controlSensors.addView(bGrid2);
+        LinearLayout compCol = Ui.column(ctx);
+        compCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        compassDialView = new CompassDialView(ctx);
+        LinearLayout.LayoutParams cViewLp = new LinearLayout.LayoutParams(-2, -2);
+        cViewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        compCol.addView(compassDialView, cViewLp);
+        TextView compCap = Ui.text(ctx, "HEADING", 10f, Ui.DIM);
+        compCap.setTypeface(Ui.uiSemiBold(ctx));
+        compCap.setLetterSpacing(0.05f);
+        compCap.setGravity(Gravity.CENTER);
+        compCap.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        compCol.addView(compCap, new LinearLayout.LayoutParams(-1, -2));
+
+        dialRow.addView(tiltCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        dialRow.addView(compCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        controlSensors.addView(dialRow);
+
+        LinearLayout attRow1 = Ui.row(ctx);
+        attRow1.setPadding(0, Ui.dp(ctx, 6), 0, 0);
+        LinearLayout tLean = Ui.subCard(ctx, "Lean", Ui.DASH, Ui.TEXT);
+        tvTiltRoll = (TextView) tLean.getChildAt(1);
+        attachTooltip(tLean, "Lean Angle", "VCU", "Accelerometer_Yaxis / Zaxis", "0x63D / 0x64D",
+                "-45° - +45°", "Side-to-side scooter lean angle derived from the IMU accelerometer.");
+        LinearLayout tHead = Ui.subCard(ctx, "Heading", Ui.DASH, Ui.PRIMARY);
+        tvCompassHeading = (TextView) tHead.getChildAt(1);
+        attachTooltip(tHead, "Magnetic Heading", "VCU", "Magnetometer_Xaxis / Yaxis", "0x65D",
+                "0° - 360°", "Live magnetic heading derived from the scooter magnetometer.");
+        attRow1.addView(tLean);
+        addGridDivider(attRow1);
+        attRow1.addView(tHead);
+        controlSensors.addView(attRow1);
+
+        LinearLayout attRow2 = Ui.row(ctx);
+        attRow2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tPitch = Ui.subCard(ctx, "Pitch", Ui.DASH, Ui.TEXT);
+        tvTiltPitch = (TextView) tPitch.getChildAt(1);
+        attachTooltip(tPitch, "Pitch Angle", "VCU", "Accelerometer_Xaxis / Yaxis / Zaxis", "0x61D / 0x63D / 0x64D",
+                "-45° - +45°", "Front-to-back nose tilt angle derived from the IMU accelerometer.");
+        LinearLayout tFallInd = Ui.subCard(ctx, "Fall Sensor", Ui.DASH, Ui.MUTED);
+        tvTiltFall = (TextView) tFallInd.getChildAt(1);
+        attachTooltip(tFallInd, "Fall Detection State", "VCU", "Fall_Detection_State", "0x683",
+                "Nominal / Alert", "Scooter fall-detection status reported by the VCU.");
+        attRow2.addView(tPitch);
+        addGridDivider(attRow2);
+        attRow2.addView(tFallInd);
+        controlSensors.addView(attRow2);
+        compassDialView.setOnHeadingListener(heading -> Ui.set(tvCompassHeading, heading));
 
         LinearLayout cEcu1 = Ui.row(ctx);
         LinearLayout tMbms = Ui.subCard(ctx, "Firmware", Ui.DASH, Ui.TEXT);
@@ -1543,6 +1993,8 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         addGridDivider(vcuEvRow);
         vcuEvRow.addView(tTmpWake);
         vcuFw.addView(vcuEvRow);
+        vcuFw.addView(Ui.space(ctx, 6));
+        kvScooterClock = metricWithTooltip(vcuFw, "Scooter Clock", "VCU", "Unix Epoch (u32 LE)", "0x64E", "Date & Time", "Internal system clock reported by the scooter.");
 
         LinearLayout cEcu3 = Ui.row(ctx);
         cEcu3.setPadding(0, Ui.dp(ctx, 8), 0, 0);
@@ -1563,6 +2015,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         cEcu3.addView(tHuBl);
         huFw.addView(cEcu3);
         LinearLayout telematics = Ui.row(ctx);
+        telematics.setPadding(0, Ui.dp(ctx, 8), 0, 0);
         LinearLayout tVehSw = Ui.subCard(ctx, "Vehicle SW", Ui.DASH, Ui.TEXT);
         tvVehicleSw = (TextView) tVehSw.getChildAt(1);
         attachTooltip(tVehSw, "Vehicle Software Version", "TCU", "0x6EE bytes 3-5", "0x6EE", "Version", "Vehicle software version bytes.");
@@ -1598,6 +2051,91 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         addGridDivider(cEcu5);
         cEcu5.addView(tBmsDip);
         bmsFw.addView(cEcu5);
+        bmsFw.addView(Ui.space(ctx, 6));
+        kvBmsAsw = metricWithTooltip(bmsFw, "BMS Application", "BMS", "BMS_ASW_Version", "0x650", "Version", "BMS application software build identifier.");
+
+        // Dedicated Head Unit page (individual full-precision cards)
+        LinearLayout huLiveCard = Ui.card(ctx);
+        huLiveCard.addView(Ui.cardHeader(ctx, R.drawable.ic_head_unit_robot, "Display & Thermals", null));
+        LinearLayout huRow1 = Ui.row(ctx);
+        LinearLayout tHuSup = Ui.subCard(ctx, "Screen Supply", Ui.DASH, Ui.PRIMARY);
+        tvHuSupply = (TextView) tHuSup.getChildAt(1);
+        attachTooltip(tHuSup, "Head Unit 12V Supply", "HU", "Main_Input_Supply", "0x641",
+                "11.500 V - 14.500 V", "Supply voltage measured directly at the head unit.");
+        LinearLayout tHuPg = Ui.subCard(ctx, "Power Good", Ui.DASH, Ui.TEXT);
+        tvHuPowerGood = (TextView) tHuPg.getChildAt(1);
+        attachTooltip(tHuPg, "Head Unit Power Good", "HU", "Power_Good", "0x642", "OK / Fault", "Display power-rail good status.");
+        huRow1.addView(tHuSup);
+        addGridDivider(huRow1);
+        huRow1.addView(tHuPg);
+        huLiveCard.addView(huRow1);
+
+        LinearLayout huTempRow = Ui.row(ctx);
+        huTempRow.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tHuLed = Ui.subCard(ctx, "Screen Temp", Ui.DASH, Ui.TEXT);
+        tvHuLedTemp = (TextView) tHuLed.getChildAt(1);
+        attachTooltip(tHuLed, "Screen Temperature", "HU", "LED_NTC_ve_Input", "0x641",
+                "15.0 °C - 60.0 °C", "Display panel LED thermistor temperature.");
+        LinearLayout tHuPcb = Ui.subCard(ctx, "Screen PCB", Ui.DASH, Ui.TEXT);
+        tvHuBoardTemp = (TextView) tHuPcb.getChildAt(1);
+        attachTooltip(tHuPcb, "Screen PCB Temperature", "HU", "Temperature_Sensor_Input", "0x641",
+                "15.0 °C - 55.0 °C", "Internal temperature measured on the screen PCB.");
+        huTempRow.addView(tHuLed);
+        addGridDivider(huTempRow);
+        huTempRow.addView(tHuPcb);
+        huLiveCard.addView(huTempRow);
+
+        LinearLayout huRow2 = Ui.row(ctx);
+        huRow2.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tHuAls = Ui.subCard(ctx, "Ambient Light Sensor", Ui.DASH, Ui.TEXT);
+        tvHuAls = (TextView) tHuAls.getChildAt(1);
+        attachTooltip(tHuAls, "Ambient Light Sensor", "HU", "Ambient_Light_Sensor_Interrupt", "0x642", "Active / Idle", "Head unit ambient light sensor activity.");
+        LinearLayout tHuBr = Ui.subCard(ctx, "Screen Brightness", Ui.DASH, Ui.TEXT);
+        tvHuBrightness = (TextView) tHuBr.getChildAt(1);
+        attachTooltip(tHuBr, "User Brightness", "HU", "Brightness_Level_required_by_User", "0x362", "0% - 100%", "Brightness level requested by the rider.");
+        huRow2.addView(tHuAls);
+        addGridDivider(huRow2);
+        huRow2.addView(tHuBr);
+        huLiveCard.addView(huRow2);
+
+        LinearLayout huRow3 = Ui.row(ctx);
+        huRow3.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tHuTouch = Ui.subCard(ctx, "Touch Input", Ui.DASH, Ui.TEXT);
+        tvHuTouch = (TextView) tHuTouch.getChildAt(1);
+        attachTooltip(tHuTouch, "Display Touch State", "HU", "Touch_State", "0x643", "Idle / Pressed", "Live touchscreen press detector.");
+        LinearLayout tVcuTmp = Ui.subCard(ctx, "VCU", Ui.DASH, Ui.TEXT);
+        tvVcuTemp = (TextView) tVcuTmp.getChildAt(1);
+        attachTooltip(tVcuTmp, "VCU Temperature", "VCU", "VCU_Temperature", "0x64B", "15.0 °C - 65.0 °C", "Internal temperature of the vehicle control unit.");
+        huRow3.addView(tHuTouch);
+        addGridDivider(huRow3);
+        huRow3.addView(tVcuTmp);
+        huLiveCard.addView(huRow3);
+
+        LinearLayout huRow4 = Ui.row(ctx);
+        huRow4.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        LinearLayout tSomTmp = Ui.subCard(ctx, "SOM", Ui.DASH, Ui.TEXT);
+        tvSomTemp = (TextView) tSomTmp.getChildAt(1);
+        attachTooltip(tSomTmp, "SOM Temperature", "VCU", "VCU_SOM_Temperature", "0x64B", "15.0 °C - 75.0 °C", "System-on-module temperature reported by the VCU.");
+        huRow4.addView(tSomTmp);
+        huLiveCard.addView(huRow4);
+        headUnit.add(huLiveCard);
+
+        // Read-only Vehicle Config broadcast page
+        LinearLayout cfgCard = Ui.card(ctx);
+        cfgCard.addView(Ui.cardHeader(ctx, R.drawable.ic_vehicle_config, "Active Broadcast", null));
+        kvCfgHill = metricWithTooltip(cfgCard, "Hill Hold", "VCU", "Hill_Hold_Feature_Enable", "0x660 / 0x212", "Enabled / Disabled", "Hill hold feature enable broadcast.");
+        kvCfgCruise = metricWithTooltip(cfgCard, "Cruise Control", "VCU", "Cruise_Control", "0x212", "Enabled / Disabled", "Cruise control feature enable broadcast.");
+        kvCfgRev = metricWithTooltip(cfgCard, "Reverse Mode", "VCU", "Reverse_Mode", "0x212", "Enabled / Disabled", "Reverse mode feature enable broadcast.");
+        kvCfgEco = metricWithTooltip(cfgCard, "Eco Mode", "VCU", "Eco_Mode", "0x215", "Enabled / Disabled", "Eco ride mode enable broadcast.");
+        kvCfgBoost = metricWithTooltip(cfgCard, "Boost Mode", "VCU", "Boost_Mode", "0x660", "Enabled / Disabled", "Boost mode feature enable broadcast.");
+        kvCfgHazard = metricWithTooltip(cfgCard, "Hazard Lights", "VCU", "Hazard_Light_Feature_Enable", "0x660", "Enabled / Disabled", "Hazard lights feature enable broadcast.");
+        kvCfgDrl = metricWithTooltip(cfgCard, "Smart DRL", "VCU", "Smart_DRL_Light", "0x660", "Enabled / Disabled", "Smart DRL lighting feature broadcast.");
+        kvCfgAutoInd = metricWithTooltip(cfgCard, "Auto Indicators", "VCU", "Auto_Indicator_turn_off_feature", "0x660 / 0x215", "Enabled / Disabled", "Automatic indicator cancel feature broadcast.");
+        kvCfgFall = metricWithTooltip(cfgCard, "Fall Detection", "VCU", "Fall_Detection", "0x660", "Enabled / Disabled", "Fall detection feature enable broadcast.");
+        kvCfgTow = metricWithTooltip(cfgCard, "Tow Protection", "VCU", "Tow_Protection", "0x216", "Enabled / Disabled", "Tow protection level broadcast.");
+        kvCfgProx = metricWithTooltip(cfgCard, "Proximity Lock", "VCU", "Proximity_Lock_Unlock", "0x660", "Enabled / Disabled", "Proximity lock/unlock feature enable broadcast.");
+        kvCfgRegenLim = metricWithTooltip(cfgCard, "Regen SOC Limit", "VCU", "REGEN_SOC_UPPER_LIM", "0x216", "%", "Battery SoC threshold above which regen is limited.");
+        configPage.add(cfgCard);
 
         motor.add(motorCard);
         motor.add(motorTemps);
@@ -1648,6 +2186,13 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
     private Ui.Kv metric(LinearLayout card, String label) {
         Ui.Kv row = new Ui.Kv(ctx, label);
         card.addView(row);
+        return row;
+    }
+
+    private Ui.Kv metricWithTooltip(LinearLayout card, String label, String category,
+                                    String dbcName, String canId, String safeRange, String desc) {
+        Ui.Kv row = metric(card, label).inset(6);
+        attachTooltip(row, label, category, dbcName, canId, safeRange, desc);
         return row;
     }
 
@@ -1824,28 +2369,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         top.addView(tvVal);
         row.addView(top);
 
-        // Bottom Row: Single quiet inline metadata line (no ECU pill box, no repeated 'i' icon)
-        StringBuilder metaText = new StringBuilder();
-        String ecuLabel = item.getEcuPillText();
-        if (ecuLabel != null && !ecuLabel.isEmpty()) metaText.append(ecuLabel);
-        if (item.canIdHex != null && !item.canIdHex.isEmpty()) {
-            if (metaText.length() > 0) metaText.append(" · ");
-            metaText.append(item.canIdHex);
-        }
-        if (item.dbcName != null && !item.dbcName.isEmpty()) {
-            if (metaText.length() > 0) metaText.append(" · ");
-            metaText.append(item.dbcName);
-        }
-        if (metaText.length() > 0) {
-            TextView tvMeta = Ui.text(ctx, metaText.toString(), 10.5f, Ui.DIM);
-            tvMeta.setTypeface(Ui.monoRegular(activity));
-            tvMeta.setSingleLine(true);
-            tvMeta.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            tvMeta.setPadding(0, Ui.dp(ctx, 3), 0, 0);
-            row.addView(tvMeta);
-        }
-
-        // Whole row opens live-updating ParameterDialog
+        // Whole row opens live-updating ParameterDialog (no noisy ECU/CAN/DBC subtitle line)
         row.setClickable(true);
         row.setFocusable(true);
         row.setContentDescription(item.name + ", " + liveVal + ". Tap for details");
@@ -2007,15 +2531,48 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
             double mv = fullPack ? cells.spreadMv() : cells.reportedSpreadMv;
             String value = !Double.isFinite(mv) ? Ui.DASH : Math.round(mv) + " mV"
                     + (!fullPack ? " reported" : "");
-            if (Double.isFinite(mv) && cells.spreadAt() > 0 && !CellReadings.fresh(cells.spreadAt(), now)) value += " · OLD";
+            if (Double.isFinite(mv) && cells.spreadAt() > 0 && !CellReadings.fresh(cells.spreadAt(), now)) value += " OLD";
             cellSpread.set(value, Double.isFinite(mv) ? CellVoltageCard.spreadColor(mv, false) : Ui.MUTED);
 
-            Ui.set(tvSummarySoc, !Double.isNaN(s.soc)
-                    ? String.format(Locale.US, "%.2f %%", s.soc) : Ui.DASH);
+            if (cycSummarySoc != null) {
+                cycSummarySoc.setOption(0, !Double.isNaN(s.soc)
+                        ? String.format(Locale.US, "%.2f %%", s.soc) : Ui.DASH, Ui.PRIMARY);
+                cycSummarySoc.setOption(1, !Double.isNaN(s.socMinOcv)
+                        ? String.format(Locale.US, "%.1f %%", s.socMinOcv) : Ui.DASH, Ui.PRIMARY);
+            } else {
+                Ui.set(tvSummarySoc, !Double.isNaN(s.soc)
+                        ? String.format(Locale.US, "%.2f %%", s.soc) : Ui.DASH);
+            }
             double packVoltage = !Double.isNaN(s.packMeasuredV) ? s.packMeasuredV : s.packV;
             if (!Double.isNaN(packVoltage) && packVoltage > 100) packVoltage /= 1000.0;
-            Ui.set(tvSummaryPackV, !Double.isNaN(packVoltage)
-                    ? String.format(Locale.US, "%.3f V", packVoltage) : Ui.DASH);
+            if (cycSummaryPackV != null) {
+                double bv = !Double.isNaN(s.busVolt10ms) ? s.busVolt10ms : s.busV;
+                cycSummaryPackV.setOption(0, !Double.isNaN(packVoltage)
+                        ? String.format(Locale.US, "%.3f V", packVoltage) : Ui.DASH, Ui.TEXT);
+                cycSummaryPackV.setOption(1, !Double.isNaN(bv)
+                        ? String.format(Locale.US, "%.3f V", bv) : Ui.DASH, Ui.TEXT);
+                cycSummaryPackV.setOption(2, !Double.isNaN(s.packOcvV)
+                        ? String.format(Locale.US, "%.3f V", s.packOcvV) : Ui.DASH, Ui.PRIMARY);
+            } else {
+                Ui.set(tvSummaryPackV, !Double.isNaN(packVoltage)
+                        ? String.format(Locale.US, "%.3f V", packVoltage) : Ui.DASH);
+            }
+            if (tvRegenLimitNote != null) {
+                double lim = (!Double.isNaN(s.regenSocUpperLim) && s.regenSocUpperLim > 0 && s.regenSocUpperLim <= 100)
+                        ? s.regenSocUpperLim : 90.0;
+                boolean inhibited = s.regenInhibit10ms == 1 || s.regenInhibitFlag == 1;
+                if (inhibited && !Double.isNaN(s.soc) && s.soc >= lim) {
+                    Ui.set(tvRegenLimitNote, String.format(Locale.US, "Regen limited — SOC ≥ %.0f%%", lim));
+                    tvRegenLimitNote.setTextColor(Ui.PRIMARY);
+                    tvRegenLimitNote.setVisibility(View.VISIBLE);
+                } else if (inhibited) {
+                    Ui.set(tvRegenLimitNote, "Regen inhibited");
+                    tvRegenLimitNote.setTextColor(Ui.WARNING);
+                    tvRegenLimitNote.setVisibility(View.VISIBLE);
+                } else {
+                    tvRegenLimitNote.setVisibility(View.GONE);
+                }
+            }
             Ui.set(tvSummaryPackA, !Double.isNaN(s.packA)
                     ? String.format(Locale.US, "%+.2f A", s.packA) : Ui.DASH);
             tvSummaryPackA.setTextColor(!Double.isNaN(s.packA) && s.packA > 0 ? Ui.POSITIVE : Ui.TEXT);
@@ -2041,9 +2598,11 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
             Ui.set(tvSummaryMinCellChip, minGroups);
             tvSummaryMinCellChip.setVisibility(minGroups.isEmpty() ? View.GONE : View.VISIBLE);
 
-            boolean hasRdc = Double.isFinite(s.rDcMilliOhms);
-            Ui.set(tvSummaryRdc, hasRdc ? String.format(Locale.US, "%.1f mΩ", s.rDcMilliOhms) : Ui.DASH);
-            tvSummaryRdc.setTextColor(!hasRdc ? Ui.MUTED : s.rDcMilliOhms <= 65.0 ? Ui.POSITIVE : Ui.WARNING);
+            if (tvSummaryRdc != null) {
+                boolean hasRdc = Double.isFinite(s.rDcMilliOhms);
+                Ui.set(tvSummaryRdc, hasRdc ? String.format(Locale.US, "%.1f mΩ", s.rDcMilliOhms) : Ui.DASH);
+                tvSummaryRdc.setTextColor(!hasRdc ? Ui.MUTED : s.rDcMilliOhms <= 65.0 ? Ui.POSITIVE : Ui.WARNING);
+            }
 
             Ui.set(tvSummaryMeanCell, Double.isFinite(cells.meanMv)
                     ? String.format(Locale.US, "%.3f V", cells.meanMv / 1000.0) : Ui.DASH);
@@ -2064,6 +2623,14 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         // 2. Update 8-Point Battery Thermal Heatmap
         if (tvThermalCore != null) {
             Ui.set(tvThermalCore, !Double.isNaN(s.packC) ? String.format(Locale.US, "%.1f °C", s.packC) : Ui.DASH);
+        }
+        if (tvPackMinTemp != null) {
+            Ui.set(tvPackMinTemp, !Double.isNaN(s.packMinC) ? String.format(Locale.US, "%.1f °C", s.packMinC) : Ui.DASH);
+        }
+        if (tvPackMaxTemp != null) {
+            Ui.set(tvPackMaxTemp, !Double.isNaN(s.packMaxC) ? String.format(Locale.US, "%.1f °C", s.packMaxC) : Ui.DASH);
+            tvPackMaxTemp.setTextColor(Double.isNaN(s.packMaxC) ? Ui.MUTED
+                    : s.packMaxC >= 50 ? Ui.ERROR : s.packMaxC >= 40 ? Ui.WARNING : Ui.TEXT);
         }
         if (tvPduTemp != null) {
             Ui.set(tvPduTemp, !Double.isNaN(s.pduTemp1) ? String.format(Locale.US, "%.1f °C", s.pduTemp1)
@@ -2183,6 +2750,26 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         if (tvAvailableCapacity != null) {
             Ui.set(tvAvailableCapacity, !Double.isNaN(s.availableCapacityPct) ? String.format(Locale.US, "%.0f %%", s.availableCapacityPct) : Ui.DASH);
         }
+        if (kvPackArch != null) {
+            String arch = (s.cellsSeries > 0 && s.cellsParallel > 0)
+                    ? String.format(Locale.US, "%dS %dP", s.cellsSeries, s.cellsParallel) : Ui.DASH;
+            kvPackArch.set(arch);
+        }
+        if (kvCellChem != null) {
+            String chem = s.cellType < 0 ? Ui.DASH : (s.cellType == 1 ? "LG" : "Unknown");
+            kvCellChem.set(chem);
+        }
+        if (kvOvCutoff != null) kvOvCutoff.set(fmtMvToV(s.cfgOvervoltErrMv));
+        if (kvUvCutoff != null) kvUvCutoff.set(fmtMvToV(s.cfgUndervoltErrMv));
+        if (kvChgEnd != null) kvChgEnd.set(fmtMvToV(s.cfgChgEndCellMv));
+        if (kvBalStart != null) kvBalStart.set(fmtMvToV(s.cfgBalStartMv));
+        if (kvMaxDsch != null) {
+            double maxA = (s.cellsParallel >= 16 && !Double.isNaN(s.cfgMaxDsch16pA))
+                    ? s.cfgMaxDsch16pA : s.cfgMaxDsch12pA;
+            kvMaxDsch.set(!Double.isNaN(maxA) ? String.format(Locale.US, "%.0f A", maxA) : Ui.DASH);
+        }
+        if (kvThermCutoff != null) kvThermCutoff.set(!Double.isNaN(s.cfgThermalCutoffC) ? String.format(Locale.US, "%.0f °C", s.cfgThermalCutoffC) : Ui.DASH);
+        if (kvPduCutoff != null) kvPduCutoff.set(!Double.isNaN(s.cfgPduCutoffC) ? String.format(Locale.US, "%.0f °C", s.cfgPduCutoffC) : Ui.DASH);
 
         // 4b. Passive Cell Balancing (Embedded in 14-Series Card)
         if (tvBalChargerMode != null) {
@@ -2226,11 +2813,65 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         if (tvMcuVoltage != null) {
             Ui.set(tvMcuVoltage, !Double.isNaN(s.mcuV) ? String.format(Locale.US, "%.3f V", s.mcuV) : Ui.DASH);
         }
-        if (tvMcuTemp != null) {
-            Ui.set(tvMcuTemp, !Double.isNaN(s.mcuC) ? String.format(Locale.US, "%.2f °C", s.mcuC) : Ui.DASH);
+        if (badgeMotorMcuState != null) {
+            if (s.mcuDisconnected) {
+                Ui.set(badgeMotorMcuState, "DISCONNECTED");
+                badgeMotorMcuState.setTextColor(Ui.MUTED);
+                badgeMotorMcuState.setVisibility(View.VISIBLE);
+            } else {
+                badgeMotorMcuState.setVisibility(View.GONE);
+            }
         }
+        double mcuWarn = !Double.isNaN(s.mcuWarnSetC) ? s.mcuWarnSetC : 84.0;
+        double mcuChill = !Double.isNaN(s.mcuChillSetC) ? s.mcuChillSetC : 93.0;
+        double mcuPark = !Double.isNaN(s.mcuParkSetC) ? s.mcuParkSetC : 102.0;
+        int mcuColor = s.mcuDisconnected ? Ui.MUTED : thermalColor(s.mcuC, mcuWarn, mcuChill, mcuPark);
+        if (tvMcuTemp != null) {
+            if (s.mcuDisconnected) {
+                Ui.set(tvMcuTemp, Ui.DASH);
+                tvMcuTemp.setTextColor(Ui.MUTED);
+            } else {
+                Ui.set(tvMcuTemp, !Double.isNaN(s.mcuC) ? String.format(Locale.US, "%.2f °C", s.mcuC) : Ui.DASH);
+                tvMcuTemp.setTextColor(mcuColor);
+            }
+        }
+        if (barMcuThermal != null) barMcuThermal.setValues(s.mcuDisconnected ? Double.NaN : s.mcuC, mcuWarn, mcuChill, mcuPark);
+        if (tvMcuThermalState != null) {
+            String st = s.mcuDisconnected ? Ui.DASH : thermalState(s.mcuC, mcuWarn, mcuChill, mcuPark);
+            Ui.set(tvMcuThermalState, st);
+            tvMcuThermalState.setTextColor(s.mcuDisconnected ? Ui.MUTED : thermalStateColor(st));
+        }
+        if (kvMcuWarn != null) kvMcuWarn.set(!Double.isNaN(s.mcuWarnSetC) ? String.format(Locale.US, "%.0f °C", s.mcuWarnSetC) : Ui.DASH, Ui.WARNING);
+        if (kvMcuChill != null) kvMcuChill.set(!Double.isNaN(s.mcuChillSetC) ? String.format(Locale.US, "%.0f °C", s.mcuChillSetC) : Ui.DASH, Ui.WARNING);
+        if (kvMcuPark != null) kvMcuPark.set(!Double.isNaN(s.mcuParkSetC) ? String.format(Locale.US, "%.0f °C", s.mcuParkSetC) : Ui.DASH, Ui.ERROR);
+
+        double motWarn = !Double.isNaN(s.motorWarnSetC) ? s.motorWarnSetC : 147.0;
+        double motChill = !Double.isNaN(s.motorChillSetC) ? s.motorChillSetC : 157.0;
+        double motPark = !Double.isNaN(s.motorParkSetC) ? s.motorParkSetC : 165.0;
+        int motColor = s.mcuDisconnected ? Ui.MUTED : thermalColor(s.motorC, motWarn, motChill, motPark);
         if (tvMotorTemp != null) {
-            Ui.set(tvMotorTemp, !Double.isNaN(s.motorC) ? String.format(Locale.US, "%.2f °C", s.motorC) : Ui.DASH);
+            if (s.mcuDisconnected) {
+                Ui.set(tvMotorTemp, Ui.DASH);
+                tvMotorTemp.setTextColor(Ui.MUTED);
+            } else {
+                Ui.set(tvMotorTemp, !Double.isNaN(s.motorC) ? String.format(Locale.US, "%.2f °C", s.motorC) : Ui.DASH);
+                tvMotorTemp.setTextColor(motColor);
+            }
+        }
+        if (barMotorThermal != null) barMotorThermal.setValues(s.mcuDisconnected ? Double.NaN : s.motorC, motWarn, motChill, motPark);
+        if (tvMotorThermalState != null) {
+            String st = s.mcuDisconnected ? Ui.DASH : thermalState(s.motorC, motWarn, motChill, motPark);
+            Ui.set(tvMotorThermalState, st);
+            tvMotorThermalState.setTextColor(s.mcuDisconnected ? Ui.MUTED : thermalStateColor(st));
+        }
+        if (kvMotorWarn != null) kvMotorWarn.set(!Double.isNaN(s.motorWarnSetC) ? String.format(Locale.US, "%.0f °C", s.motorWarnSetC) : Ui.DASH, Ui.WARNING);
+        if (kvMotorChill != null) kvMotorChill.set(!Double.isNaN(s.motorChillSetC) ? String.format(Locale.US, "%.0f °C", s.motorChillSetC) : Ui.DASH, Ui.WARNING);
+        if (kvMotorPark != null) kvMotorPark.set(!Double.isNaN(s.motorParkSetC) ? String.format(Locale.US, "%.0f °C", s.motorParkSetC) : Ui.DASH, Ui.ERROR);
+        if (tvRegenTorque != null) {
+            Ui.set(tvRegenTorque, !Double.isNaN(s.regenTorquePct) ? String.format(Locale.US, "%.1f %%", s.regenTorquePct) : Ui.DASH);
+        }
+        if (tvSyncAngleOffset != null) {
+            Ui.set(tvSyncAngleOffset, !Double.isNaN(s.syncMotorAngle) ? String.format(Locale.US, "%.1f °", s.syncMotorAngle / 10.0) : Ui.DASH);
         }
         double motorRef = Double.isNaN(s.mcuC) ? s.motorC
                 : Double.isNaN(s.motorC) ? s.mcuC : Math.max(s.mcuC, s.motorC);
@@ -2265,6 +2906,22 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         if (tvBrakePadWear != null) {
             Ui.set(tvBrakePadWear, !Double.isNaN(s.brakePadStatus) ? String.format(Locale.US, "%.2f V", s.brakePadStatus) : Ui.DASH);
         }
+        // Current Sense (raw mA: cyan accent when ON, muted grey when OFF — no "Off" text)
+        updateCurrentTile(tvCurHu, s.cmdHeadUnit, s.curHeadUnitMa);
+        updateCurrentTile(tvCurUsb, s.cmdUsb, s.curUsbMa);
+        updateCurrentTile(tvCurStand, s.cmdSideStand, s.curSideStandMa);
+        updateCurrentTile(tvCurSiren, s.cmdSiren, s.curSirenMa);
+        updateLoadRow(kvLoadHbc, s.cmdHbc, s.curHbcMa);
+        updateLoadRow(kvLoadLowBeam, s.cmdLowBeam, s.curLowBeamMa);
+        updateLoadRow(kvLoadHighBeam, s.cmdHighBeam, s.curHighBeamMa);
+        updateLoadRow(kvLoadDrl, s.cmdDrl, s.curDrlMa);
+        updateLoadRow(kvLoadPosLamp, s.cmdPosLamp, s.curPosLampMa);
+        updateLoadRow(kvLoadBrakeLamp, s.cmdBrakeLamp, s.curBrakeLampMa);
+        updateLoadRow(kvLoadBootLight, s.cmdBootLight, s.curBootLightMa);
+        updateLoadRow(kvLoadInd, s.cmdIndicators, s.curIndicatorsMa);
+        updateLoadRow(kvLoadHorn, s.cmdHorn, s.curHornMa);
+        updateLoadRow(kvLoadSpeaker, s.cmdSpeaker, s.curSpeakerMa);
+        updateLoadRow(kvLoadEscl, s.cmdEscl, s.curEsclMa);
 
         // 7. Update Charger & Session Intelligence
         if (badgeChargerStatus != null) {
@@ -2444,9 +3101,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         }
         if (tvFcReady != null) {
             if (s.hasFc508) {
-                String r = s.fcEvseReady == 1 ? "Yes" : (s.fcEvseReady == 0 ? "No" : Ui.DASH);
-                String st = s.fcEvseStatus >= 0 ? String.valueOf(s.fcEvseStatus) : Ui.DASH;
-                Ui.set(tvFcReady, r + " / " + st);
+                Ui.set(tvFcReady, s.fcEvseReady == 1 ? "Yes" : (s.fcEvseReady == 0 ? "No" : Ui.DASH));
             } else {
                 Ui.set(tvFcReady, Ui.DASH);
             }
@@ -2603,10 +3258,76 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         }
 
         if (deck.showing(systemPages.get(VehicleSystem.CONTROLS))) handlebar.render(connected ? bus.live() : null, now);
+        if (cycRegenPreset != null) {
+            cycRegenPreset.setOption(0, !Double.isNaN(s.forcedRegenPct) ? String.format(Locale.US, "%.0f %%", s.forcedRegenPct) : Ui.DASH, Ui.TEXT);
+            cycRegenPreset.setOption(1, !Double.isNaN(s.coastRegenPct) ? String.format(Locale.US, "%.0f %%", s.coastRegenPct) : Ui.DASH, Ui.TEXT);
+        }
+        updateSwitchPower(tvFrBrakePwr, s.frontBrakeSwPwr);
+        updateSwitchPower(tvRrBrakePwr, s.rearBrakeSwPwr);
+        updateSwitchPower(tvStandPwr, s.sideStandSwPwr);
+        updateSwitchPower(tvSsbPwr, s.ssbSwPwr);
+        if (tvStrLockCmd != null) {
+            String lcmd = s.strLockCmd == 1 ? "Lock" : s.strLockCmd == 2 ? "Unlock" : s.strLockCmd == 0 ? "Idle" : Ui.DASH;
+            Ui.set(tvStrLockCmd, lcmd);
+            tvStrLockCmd.setTextColor(s.strLockCmd == 1 || s.strLockCmd == 2 ? Ui.PRIMARY : Ui.MUTED);
+        }
+        if (tvDriveModePressState != null) {
+            String pState = s.driveModeLongPress == 1 ? "Long Press"
+                    : s.driveModeShortPress == 1 ? "Short Press"
+                    : (s.driveModeLongPress == 0 || s.driveModeShortPress == 0) ? "Idle" : Ui.DASH;
+            Ui.set(tvDriveModePressState, pState);
+            tvDriveModePressState.setTextColor(s.driveModeLongPress == 1 ? Ui.WARNING
+                    : s.driveModeShortPress == 1 ? Ui.PRIMARY : Ui.MUTED);
+        }
+        updateTelltale(tvTtlCruise, s.cruiseTtl, Ui.PRIMARY);
+        updateTelltale(tvTtlService, s.serviceTtl, Ui.WARNING);
+        updateTelltale(tvTtlVehErr, s.vehErrTtl, Ui.ERROR);
+        updateTelltale(tvTtlCharge, s.chargeTtl, Ui.POSITIVE);
+        updateTelltale(tvTtlLowBatt, s.lowBattTtl, Ui.WARNING);
+        if (tvAmbBrightness != null) {
+            Ui.set(tvAmbBrightness, !Double.isNaN(s.ambientBrightnessPct)
+                    ? String.format(Locale.US, "%.0f %%", s.ambientBrightnessPct) : Ui.DASH);
+        }
+        if (tiltLevelView != null) {
+            tiltLevelView.setAccelMg(s.imuAccelXMg, s.imuAccelYMg, s.imuAccelZMg);
+            if (tiltLevelView.hasData()) {
+                Ui.set(tvTiltRoll, String.format(Locale.US, "%.0f°", tiltLevelView.rollDeg()));
+                Ui.set(tvTiltPitch, String.format(Locale.US, "%.0f°", tiltLevelView.pitchDeg()));
+            } else {
+                Ui.set(tvTiltRoll, Ui.DASH);
+                Ui.set(tvTiltPitch, Ui.DASH);
+            }
+            boolean fallAlert = s.fallState > 0;
+            Ui.set(tvTiltFall, s.fallState < 0 ? Ui.DASH : fallAlert ? "Alert" : "Nominal");
+            tvTiltFall.setTextColor(s.fallState < 0 ? Ui.MUTED : fallAlert ? Ui.ERROR : Ui.POSITIVE);
+        }
+        if (compassDialView != null) {
+            compassDialView.setMagnetometer(s.magX, s.magY);
+        }
 
         // 10. Update Battery Lifetime & Health Analytics
         if (tvLifetimeCycles != null) {
             Ui.set(tvLifetimeCycles, !Double.isNaN(s.cycles) ? String.format(Locale.US, "%.0f Cycles", s.cycles) : Ui.DASH);
+        }
+        if (tvLifetimeDischarge != null) {
+            Ui.set(tvLifetimeDischarge, !Double.isNaN(s.factoredDischargeAh)
+                    ? String.format(Locale.US, "%,.0f Ah", Math.abs(s.factoredDischargeAh)) : Ui.DASH);
+        }
+        if (tvSessionDischarge != null) {
+            Ui.set(tvSessionDischarge, !Double.isNaN(s.sessionDischargeAh)
+                    ? String.format(Locale.US, "%.1f Ah", Math.abs(s.sessionDischargeAh)) : Ui.DASH);
+        }
+        if (tvActiveSessionTime != null) {
+            Ui.set(tvActiveSessionTime, !Double.isNaN(s.activeModeDurationMin)
+                    ? String.format(Locale.US, "%.0f min", s.activeModeDurationMin) : Ui.DASH);
+        }
+        if (tvDriveStops != null) {
+            Ui.set(tvDriveStops, !Double.isNaN(s.driveStops)
+                    ? String.format(Locale.US, "%.0f", s.driveStops) : Ui.DASH);
+        }
+        if (tvChargeStops != null) {
+            Ui.set(tvChargeStops, !Double.isNaN(s.chargeStops)
+                    ? String.format(Locale.US, "%.0f", s.chargeStops) : Ui.DASH);
         }
         if (tvMaxDevCharge != null) {
             double d = !Double.isNaN(s.maxCellDevCharge) ? s.maxCellDevCharge : (bus != null && bus.live() != null ? bus.live().value("Max_Cell_Deviation_Observed_during_Charge") : Double.NaN);
@@ -2724,7 +3445,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
                 }
             }
             if (tvEsclStatus != null) {
-                Ui.set(tvEsclStatus, s.esclName());
+                Ui.set(tvEsclStatus, toTitleCase(s.esclName()));
             }
             if (tvVehicleSw != null) {
                 Ui.set(tvVehicleSw, !s.vehicleSw.isEmpty() ? s.vehicleSw : Ui.DASH);
@@ -2789,6 +3510,161 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
             }
         }
 
+        // Head Unit & VCU/SOM thermals (individual full-precision cards)
+        if (tvHuSupply != null) {
+            Ui.set(tvHuSupply, !Double.isNaN(s.huSupplyMv) ? String.format(Locale.US, "%.3f V", s.huSupplyMv / 1000.0) : Ui.DASH);
+        }
+        if (tvHuLedTemp != null) {
+            Ui.set(tvHuLedTemp, !Double.isNaN(s.huLedTempC) ? String.format(Locale.US, "%.1f °C", s.huLedTempC) : Ui.DASH);
+            tvHuLedTemp.setTextColor(!Double.isNaN(s.huLedTempC) && s.huLedTempC >= 60 ? Ui.WARNING : Ui.TEXT);
+        }
+        if (tvHuBoardTemp != null) {
+            Ui.set(tvHuBoardTemp, !Double.isNaN(s.huBoardTempC) ? String.format(Locale.US, "%.1f °C", s.huBoardTempC) : Ui.DASH);
+            tvHuBoardTemp.setTextColor(!Double.isNaN(s.huBoardTempC) && s.huBoardTempC >= 55 ? Ui.WARNING : Ui.TEXT);
+        }
+        if (tvHuPowerGood != null) {
+            Ui.set(tvHuPowerGood, s.huPowerGood == 1 ? "OK" : s.huPowerGood == 0 ? "Fault" : Ui.DASH);
+            tvHuPowerGood.setTextColor(s.huPowerGood == 1 ? Ui.POSITIVE : s.huPowerGood == 0 ? Ui.ERROR : Ui.MUTED);
+        }
+        if (tvHuAls != null) {
+            Ui.set(tvHuAls, s.huAlsInterrupt == 1 ? "Active" : s.huAlsInterrupt == 0 ? "Idle" : Ui.DASH);
+            tvHuAls.setTextColor(s.huAlsInterrupt == 1 ? Ui.PRIMARY : Ui.MUTED);
+        }
+        if (tvHuBrightness != null) {
+            Ui.set(tvHuBrightness, !Double.isNaN(s.userBrightnessPct) ? String.format(Locale.US, "%.0f %%", s.userBrightnessPct) : Ui.DASH);
+        }
+        if (tvHuTouch != null) {
+            Ui.set(tvHuTouch, s.touchState == 1 ? "Pressed" : s.touchState == 0 ? "Idle" : Ui.DASH);
+            tvHuTouch.setTextColor(s.touchState == 1 ? Ui.PRIMARY : Ui.MUTED);
+        }
+        if (tvVcuTemp != null) {
+            Ui.set(tvVcuTemp, !Double.isNaN(s.vcuTempC) ? String.format(Locale.US, "%.1f °C", s.vcuTempC) : Ui.DASH);
+            tvVcuTemp.setTextColor(!Double.isNaN(s.vcuTempC) && s.vcuTempC >= 65 ? Ui.WARNING : Ui.TEXT);
+        }
+        if (tvSomTemp != null) {
+            Ui.set(tvSomTemp, !Double.isNaN(s.somTempC) ? String.format(Locale.US, "%.1f °C", s.somTempC) : Ui.DASH);
+            tvSomTemp.setTextColor(!Double.isNaN(s.somTempC) && s.somTempC >= 75 ? Ui.WARNING : Ui.TEXT);
+        }
+
+        // Extra identity, full BLE MAC, LIN health & clock
+        rawBleMac = s.bleMac == null ? "" : s.bleMac;
+        if (kvBleMac != null) {
+            kvBleMac.set(rawBleMac.isEmpty() ? Ui.DASH : rawBleMac);
+        }
+        if (kvHbcLeft != null) kvHbcLeft.set(s.hbcLeftFw.isEmpty() ? Ui.DASH : s.hbcLeftFw);
+        if (kvHbcRight != null) kvHbcRight.set(s.hbcRightFw.isEmpty() ? Ui.DASH : s.hbcRightFw);
+        if (kvEsclVer != null) kvEsclVer.set(s.esclVersion.isEmpty() ? Ui.DASH : s.esclVersion);
+        if (kvVcuBlInfo != null) kvVcuBlInfo.set(s.vcuBlInfo >= 0 ? ("v" + s.vcuBlInfo) : Ui.DASH);
+        if (kvHuHwVer != null) kvHuHwVer.set(s.huHwVersion.isEmpty() ? Ui.DASH : s.huHwVersion);
+        if (kvDispVariant != null) kvDispVariant.set(s.displayHwVariant >= 0 ? String.valueOf(s.displayHwVariant) : Ui.DASH);
+        if (kvBmsAsw != null) kvBmsAsw.set(s.bmsAswVersion.isEmpty() ? Ui.DASH : s.bmsAswVersion);
+        if (kvLinBus != null) {
+            if (s.linMngSts < 0 && s.linBusBusy < 0) {
+                kvLinBus.set(Ui.DASH);
+            } else {
+                boolean busy = s.linBusBusy == 1 || s.linRxBusy == 1;
+                kvLinBus.set(busy ? "Busy" : "Healthy", busy ? Ui.WARNING : Ui.POSITIVE);
+            }
+        }
+        if (kvScooterClock != null) {
+            if (s.scooterEpochSec > 0) {
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd MMM yyyy · HH:mm", Locale.US);
+                kvScooterClock.set(sdf.format(new java.util.Date(s.scooterEpochSec * 1000L)));
+            } else {
+                kvScooterClock.set(Ui.DASH);
+            }
+        }
+
+        // Read-only Vehicle Config broadcast page
+        updateBoolRow(kvCfgHill, s.cfgHillHold);
+        updateBoolRow(kvCfgCruise, s.cfgCruise);
+        updateBoolRow(kvCfgRev, s.cfgReverse);
+        updateBoolRow(kvCfgEco, s.cfgEcoMode);
+        updateBoolRow(kvCfgBoost, s.cfgBoostMode);
+        updateBoolRow(kvCfgHazard, s.cfgHazardLights);
+        updateBoolRow(kvCfgDrl, s.cfgSmartDrl);
+        updateBoolRow(kvCfgAutoInd, s.cfgAutoIndOff);
+        updateBoolRow(kvCfgFall, s.cfgFallDetection);
+        if (kvCfgTow != null) {
+            kvCfgTow.set(s.cfgTowProtection < 0 ? Ui.DASH : (s.cfgTowProtection > 0 ? "Enabled" : "Disabled"),
+                    s.cfgTowProtection > 0 ? Ui.POSITIVE : Ui.MUTED);
+        }
+        updateBoolRow(kvCfgProx, s.cfgProximityLock);
+        if (kvCfgRegenLim != null) {
+            kvCfgRegenLim.set(!Double.isNaN(s.regenSocUpperLim)
+                    ? String.format(Locale.US, "%.0f %%", s.regenSocUpperLim) : Ui.DASH);
+        }
+
+    }
+
+    private static String fmtMvToV(double mv) {
+        return Double.isNaN(mv) || mv <= 0 ? Ui.DASH : String.format(Locale.US, "%.3f V", mv / 1000.0);
+    }
+
+    private static int thermalColor(double c, double warn, double chill, double park) {
+        if (Double.isNaN(c)) return Ui.MUTED;
+        if (c >= chill || c >= park) return Ui.ERROR;
+        if (c >= warn) return Ui.WARNING;
+        return Ui.TEXT;
+    }
+
+    private static String thermalState(double c, double warn, double chill, double park) {
+        if (Double.isNaN(c)) return Ui.DASH;
+        if (c >= park) return "PARK CUTOFF";
+        if (c >= chill) return "CHILL";
+        if (c >= warn) return "WARN";
+        return "NOMINAL";
+    }
+
+    private static int thermalStateColor(String st) {
+        if ("PARK CUTOFF".equals(st) || "CHILL".equals(st)) return Ui.ERROR;
+        if ("WARN".equals(st)) return Ui.WARNING;
+        if ("NOMINAL".equals(st)) return Ui.POSITIVE;
+        return Ui.MUTED;
+    }
+
+    private void updateCurrentTile(TextView tv, int cmd, double ma) {
+        if (tv == null) return;
+        if (Double.isNaN(ma)) {
+            Ui.set(tv, Ui.DASH);
+            tv.setTextColor(Ui.MUTED);
+        } else {
+            Ui.set(tv, String.format(Locale.US, "%.0f mA", ma));
+            tv.setTextColor(cmd == 1 ? Ui.PRIMARY : Ui.MUTED);
+        }
+    }
+
+    private void updateLoadRow(Ui.Kv row, int cmd, double ma) {
+        if (row == null) return;
+        if (Double.isNaN(ma)) {
+            row.set(Ui.DASH, Ui.MUTED);
+        } else {
+            row.set(String.format(Locale.US, "%.0f mA", ma), cmd == 1 ? Ui.PRIMARY : Ui.MUTED);
+        }
+    }
+
+    private void updateSwitchPower(TextView tv, int state) {
+        if (tv == null) return;
+        Ui.set(tv, state == 1 ? "Powered" : state == 0 ? "Off" : Ui.DASH);
+        tv.setTextColor(state == 1 ? Ui.POSITIVE : state == 0 ? Ui.MUTED : Ui.DIM);
+    }
+
+    private void updateTelltale(TextView tv, int state, int activeColor) {
+        if (tv == null) return;
+        Ui.set(tv, state == 1 ? "Active" : Ui.DASH);
+        tv.setTextColor(state == 1 ? activeColor : Ui.MUTED);
+    }
+
+    private static String toTitleCase(String raw) {
+        if (raw == null || raw.isEmpty() || Ui.DASH.equals(raw)) return Ui.DASH;
+        String lower = raw.toLowerCase(Locale.ROOT);
+        return Character.toUpperCase(lower.charAt(0)) + lower.substring(1);
+    }
+
+    private void updateBoolRow(Ui.Kv row, int state) {
+        if (row == null) return;
+        row.set(state == 1 ? "Enabled" : state == 0 ? "Disabled" : Ui.DASH,
+                state == 1 ? Ui.POSITIVE : Ui.MUTED);
     }
 
     private void statusColor(TextView badge, int foreground, int fill) {

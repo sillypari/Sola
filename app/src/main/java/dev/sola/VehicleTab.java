@@ -70,6 +70,9 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private final TextView moveOs;
     private final TextView odometer;
     private final TextView speed;
+    private final TextView speedLabel;
+    private final View speedDot;
+    private int speedMode; // 0 = Vehicle Speed, 1 = HMI Speed
     private final TextView motorRpm;
     private final Ui.Kv variant;
     private final Ui.Kv uptime;
@@ -93,6 +96,10 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private final Ui.Kv rowPackTemp;
     private final Ui.Kv rowMcuTemp;
     private final Ui.Kv rowMotorTemp;
+    private final Ui.Kv rowVcuTemp;
+    private final Ui.Kv rowSomTemp;
+    private final Ui.Kv rowScreenTemp;
+    private final Ui.Kv rowScreenPcbTemp;
     private final Ui.Kv rowSlope;
     private final Ui.Kv rowDcdc;
     private final Ui.Kv rowContactor;
@@ -209,6 +216,40 @@ public final class VehicleTab implements Tab, Bus.Listener {
         identity.addView(Ui.space(activity, 12));
         LinearLayout rideMetrics = Ui.row(activity);
         speed = metricTile(rideMetrics, "Vehicle Speed");
+        LinearLayout speedTile = (LinearLayout) speed.getParent();
+        speedLabel = (TextView) speedTile.getChildAt(0);
+        // Move tile into a FrameLayout so cyan indicator dot sits diagonally at top-right corner
+        int stIdx = rideMetrics.indexOfChild(speedTile);
+        LinearLayout.LayoutParams stLp = (LinearLayout.LayoutParams) speedTile.getLayoutParams();
+        rideMetrics.removeViewAt(stIdx);
+        android.widget.FrameLayout speedWrap = new android.widget.FrameLayout(activity);
+        speedWrap.addView(speedTile, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        speedDot = new View(activity);
+        speedDot.setBackground(Ui.round(activity, Ui.PRIMARY, 4, 0));
+        android.widget.FrameLayout.LayoutParams dotLp = new android.widget.FrameLayout.LayoutParams(
+                Ui.dp(activity, 5), Ui.dp(activity, 5), Gravity.TOP | Gravity.END);
+        dotLp.topMargin = Ui.dp(activity, 7);
+        dotLp.setMarginEnd(Ui.dp(activity, 7));
+        speedWrap.addView(speedDot, dotLp);
+        rideMetrics.addView(speedWrap, stIdx, stLp);
+        speedTile.setClickable(true);
+        speedTile.setFocusable(true);
+        speedTile.setOnClickListener(v -> {
+            Ui.haptic(v);
+            speedMode = (speedMode + 1) % 2;
+            render(bus != null && conn.ready() ? bus.snapshot() : empty);
+        });
+        speedTile.setOnLongClickListener(v -> {
+            Ui.haptic(v);
+            if (speedMode == 0) {
+                ParameterDialog.show(activity, "Vehicle Speed", "MCU", () -> speed.getText().toString(), "",
+                        "Vehicle_speed_in_kmph", "0x313", "km/h", "Measured wheel/vehicle speed reported by the motor controller.");
+            } else {
+                ParameterDialog.show(activity, "HMI Speed", "HU", () -> speed.getText().toString(), "",
+                        "Display_Speedometer", "0x354", "km/h", "Speed value displayed on the scooter dashboard.");
+            }
+            return true;
+        });
         motorRpm = metricTile(rideMetrics, "Motor RPM", activity::showMotorOutput);
         speed.setTextColor(Ui.PRIMARY);
         identity.addView(rideMetrics);
@@ -237,8 +278,8 @@ public final class VehicleTab implements Tab, Bus.Listener {
         identity.addView(Ui.space(activity, 12));
         identity.addView(vinRow);
         identity.addView(Ui.space(activity, 12));
-        variant = metric(identity, "Pack Variant").inset(12);
-        uptime = metric(identity, "Head Unit Uptime").inset(12);
+        variant = metric(identity, "Pack Variant").inset(6);
+        uptime = metric(identity, "Head Unit Uptime").inset(6);
         Ui.applyCardWash(identity, 0);
         addCard(body, identity);
 
@@ -275,10 +316,10 @@ public final class VehicleTab implements Tab, Bus.Listener {
         spread = metricTile(batteryMetrics, "Cell Spread", activity::showCellSpread);
         battery.addView(batteryMetrics);
         battery.addView(Ui.space(activity, 12));
-        voltage = metric(battery, "Pack Voltage").inset(12);
-        current = metric(battery, "Pack Current").inset(12);
-        power = metric(battery, "Pack Power").inset(12);
-        timeToFull = metric(battery, "Time to Full").inset(12);
+        voltage = metric(battery, "Pack Voltage").inset(6);
+        current = metric(battery, "Pack Current").inset(6);
+        power = metric(battery, "Pack Power").inset(6);
+        timeToFull = metric(battery, "Time to Full").inset(6);
         timeToFull.setVisibility(View.GONE);
         Ui.applyCardWash(battery, Ui.PRIMARY);
         addCard(body, battery);
@@ -305,21 +346,32 @@ public final class VehicleTab implements Tab, Bus.Listener {
         LinearLayout healthCard = Ui.card(activity);
         tempOverviewIcon = Ui.sectionIcon(activity, R.drawable.ic_temperature, Ui.SURFACE_HIGH);
         healthCard.addView(Ui.cardHeader(activity, tempOverviewIcon, "Temperatures & Status", null));
-        rowPackTemp = metric(healthCard, "Battery Pack Temp");
-        rowMcuTemp = metric(healthCard, "Inverter (MCU) Temp");
-        rowMotorTemp = metric(healthCard, "Motor Stator Temp");
-        rowSlope = metric(healthCard, "Road Slope");
-        rowDcdc = metric(healthCard, "Auxiliary 12V (DCDC)");
-        rowContactor = metric(healthCard, "HV Contactors");
-        rowEscl = metric(healthCard, "Steering Lock (ESCL)");
+        rowPackTemp = metric(healthCard, "Battery Pack Temp").inset(6);
+        rowMcuTemp = metric(healthCard, "MCU Temp").inset(6);
+        rowMotorTemp = metric(healthCard, "Motor Stator Temp").inset(6);
+        rowVcuTemp = metric(healthCard, "VCU Temp").inset(6);
+        rowSomTemp = metric(healthCard, "SOM Temp").inset(6);
+        rowScreenTemp = metric(healthCard, "Screen Temp").inset(6);
+        rowScreenPcbTemp = metric(healthCard, "Screen PCB").inset(6);
+        rowSlope = metric(healthCard, "Road Slope").inset(6);
+        rowDcdc = metric(healthCard, "12V Rail (DC/DC)").inset(6);
+        rowContactor = metric(healthCard, "HV Contactors").inset(6);
+        rowEscl = metric(healthCard, "Steering Lock (ESCL)").inset(6);
+        makeRowLink(rowPackTemp, activity::showBattery);
+        makeRowLink(rowMcuTemp, activity::showMotorOutput);
+        makeRowLink(rowMotorTemp, activity::showMotorOutput);
+        makeRowLink(rowVcuTemp, activity::showHeadUnit);
+        makeRowLink(rowSomTemp, activity::showHeadUnit);
+        makeRowLink(rowScreenTemp, activity::showHeadUnit);
+        makeRowLink(rowScreenPcbTemp, activity::showHeadUnit);
         Ui.applyCardWash(healthCard, 0);
         addCard(body, healthCard);
 
         LinearLayout firmware = Ui.card(activity);
         firmware.addView(Ui.cardHeader(activity, R.drawable.ic_firmware, "Firmware Versions", cardArrow()));
-        bmsFw = metric(firmware, "Battery Management");
-        mcuFw = metric(firmware, "Motor Controller");
-        vcuFw = metric(firmware, "Vehicle Controller");
+        bmsFw = metric(firmware, "BMS");
+        mcuFw = metric(firmware, "MCU");
+        vcuFw = metric(firmware, "VCU");
         headFw = metric(firmware, "Head Unit");
         makeCardLink(firmware, activity::showFirmware);
         Ui.applyCardWash(firmware, 0);
@@ -350,6 +402,16 @@ public final class VehicleTab implements Tab, Bus.Listener {
         card.setClickable(true);
         card.setFocusable(true);
         card.setOnClickListener(v -> {
+            Ui.haptic(v);
+            open.run();
+        });
+    }
+
+    private void makeRowLink(View row, Runnable open) {
+        row.setBackground(Ui.rippleRound(activity, Color.TRANSPARENT, 8, Ui.alpha(Ui.PRIMARY, 0x18)));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> {
             Ui.haptic(v);
             open.run();
         });
@@ -479,7 +541,13 @@ public final class VehicleTab implements Tab, Bus.Listener {
         setState(driveModeState, mode, parked ? 0 : R.drawable.ic_ride_mode,
                 driveModeColor(s.driveMode), parked);
         driveModeState.setContentDescription(parked ? "Parked" : mode);
-        Ui.set(speed, recent(live, "Vehicle_speed_in_kmph", now) ? finite(s.speedKph, 1, "km/h") : Ui.DASH);
+        if (speedMode == 0) {
+            Ui.set(speedLabel, "VEHICLE SPEED");
+            Ui.set(speed, recent(live, "Vehicle_speed_in_kmph", now) ? finite(s.speedKph, 1, "km/h") : Ui.DASH);
+        } else {
+            Ui.set(speedLabel, "HMI SPEED");
+            Ui.set(speed, recent(live, "Display_Speedometer", now) ? finite(s.displaySpeedKph, 0, "km/h") : Ui.DASH);
+        }
         Ui.set(motorRpm, recent(live, "Motor_RPM", now) ? finite(s.rpm, 0, "RPM") : Ui.DASH);
         int shownLock = recent(live, "Vehicle_state_BCM_ULock", now) ? s.unlocked : -1;
         int shownStand = recent(live, "Side_Stand_Status", now) ? s.sideStandUp : -1;
@@ -575,7 +643,7 @@ public final class VehicleTab implements Tab, Bus.Listener {
         boolean retained = Double.isFinite(spreadMv) && cells.spreadAt() > 0 && !CellReadings.fresh(cells.spreadAt(), now);
         String compactSource = retained ? "OLD" : source;
         String spreadText = Double.isFinite(spreadMv) ? Math.round(spreadMv) + " mV" : Ui.DASH;
-        if (!compactSource.isEmpty()) spreadText += " · " + compactSource;
+        if (!compactSource.isEmpty()) spreadText += " " + compactSource;
         Ui.set(spread, spreadText);
         spread.setContentDescription("Cell spread " + spreadText
                 + (retained && !source.isEmpty() ? ", last seen from " + source : retained ? ", last seen" : ""));
@@ -589,10 +657,21 @@ public final class VehicleTab implements Tab, Bus.Listener {
 
         // Quick Glance Temps & System Health
         renderTempRow(rowPackTemp.value, s.packC, 42, 50, 1);
-        renderTempRow(rowMcuTemp.value, s.mcuC, 55, 70, 2);
-        renderTempRow(rowMotorTemp.value, s.motorC, 60, 75, 2);
+        if (s.mcuDisconnected) {
+            Ui.set(rowMcuTemp.value, Ui.DASH);
+            rowMcuTemp.value.setTextColor(Ui.MUTED);
+            Ui.set(rowMotorTemp.value, Ui.DASH);
+            rowMotorTemp.value.setTextColor(Ui.MUTED);
+        } else {
+            renderTempRow(rowMcuTemp.value, s.mcuC, 84, 93, 2);
+            renderTempRow(rowMotorTemp.value, s.motorC, 147, 157, 2);
+        }
+        renderTempRow(rowVcuTemp.value, s.vcuTempC, 55, 65, 1);
+        renderTempRow(rowSomTemp.value, s.somTempC, 65, 75, 1);
+        renderTempRow(rowScreenTemp.value, s.huLedTempC, 50, 60, 1);
+        renderTempRow(rowScreenPcbTemp.value, s.huBoardTempC, 45, 55, 1);
         double maxTemp = Double.NaN;
-        for (double t : new double[]{s.packC, s.mcuC, s.motorC}) {
+        for (double t : new double[]{s.packC, s.mcuC, s.motorC, s.vcuTempC, s.somTempC}) {
             if (Double.isFinite(t) && t > -45 && t < 200 && (!Double.isFinite(maxTemp) || t > maxTemp)) {
                 maxTemp = t;
             }

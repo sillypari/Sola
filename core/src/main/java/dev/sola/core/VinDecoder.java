@@ -133,9 +133,9 @@ public final class VinDecoder {
             case "P53CL": return new Identity("Ola S1 X+ (non-ABS)", 3, "2.0 kWh");
             case "P53CM": return new Identity("Ola Roadster X (ABS)", 3, "3.5 kWh");
             case "P53CN": return new Identity("Ola Roadster X (ABS)", 3, "4.5 kWh");
-            case "P53BB":
-            case "P53BC":
-            case "P53BG": return new Identity("Ola S1 X", 2, "2.0 / 3.0 kWh");
+            case "P53BB": return new Identity("Ola S1 X", 2, "3.0 kWh");
+            case "P53BC": return new Identity("Ola S1 X", 2, "2.0 kWh");
+            case "P53BG": return new Identity("Ola S1 X", 2, "4.0 kWh");
             case "P53BH":
             case "P53BJ":
             case "P53BK": return new Identity("Ola Roadster X", 3, "");

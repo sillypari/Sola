@@ -121,6 +121,17 @@ public final class Ui {
         return masked.toString();
     }
 
+    /** Partially masks a BLE MAC address (e.g. ED:27:**:**:**:AF) when Privacy mode is enabled. */
+    public static String maskMac(String mac) {
+        if (mac == null || mac.isEmpty()) return "";
+        if (!hideVinEnabled || DASH.equals(mac)) return mac;
+        String[] parts = mac.split(":");
+        if (parts.length == 6) {
+            return parts[0] + ":" + parts[1] + ":**:**:**:" + parts[5];
+        }
+        return mac.length() > 6 ? mac.substring(0, 2) + "****" + mac.substring(mac.length() - 2) : "****";
+    }
+
     static void haptic(View view) {
         if (hapticsEnabled && view != null && view.isAttachedToWindow()) {
             view.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
@@ -1468,8 +1479,9 @@ public final class Ui {
         box.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
         box.setBackground(subCardWash(c));
 
-        TextView lbl = text(c, label, 11.5f, MUTED);
-        lbl.setTypeface(uiMedium(c));
+        TextView lbl = text(c, label == null ? "" : label.toUpperCase(java.util.Locale.ROOT), 10f, DIM);
+        lbl.setTypeface(uiSemiBold(c));
+        lbl.setLetterSpacing(0f);
         lbl.setSingleLine(true);
         lbl.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
@@ -2125,14 +2137,15 @@ public final class Ui {
             super(c);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
-            setPadding(0, dp(c, 8), 0, dp(c, 8));
-            TextView key = text(c, label, 13, MUTED);
-            addView(key, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.46f));
-            value = text(c, DASH, 13, TEXT);
+            setPadding(dp(c, 6), dp(c, 8), dp(c, 6), dp(c, 8));
+            TextView key = text(c, label == null ? "" : label, 13f, MUTED);
+            key.setTypeface(uiRegular(c));
+            addView(key, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.50f));
+            value = text(c, DASH, 13f, TEXT);
             value.setTypeface(uiSemiBold(c));
             value.setFontFeatureSettings("tnum");
             value.setGravity(Gravity.END);
-            addView(value, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.54f));
+            addView(value, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 0.50f));
         }
 
         /** Inset the row to align with the content padding of an adjacent sub-card grid. */

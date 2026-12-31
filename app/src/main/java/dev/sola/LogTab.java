@@ -357,7 +357,8 @@ public final class LogTab implements Tab {
         analysisTitle = Ui.text(activity, "Choose or import a recording", 15, Ui.TEXT);
         analysisTitle.setTypeface(Ui.uiSemiBold(analysisTitle.getContext()));
         analysisState = Ui.note(activity, "Works offline.");
-        analysisState.setPadding(0, Ui.dp(activity, 4), 0, 0);
+        analysisTitle.setPadding(Ui.dp(activity, 6), 0, Ui.dp(activity, 6), 0);
+        analysisState.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 4), Ui.dp(activity, 6), 0);
 
         analysisStatsStrip = Ui.row(activity);
         analysisStatsStrip.setBackground(clickableSurfaceBg());
@@ -658,6 +659,7 @@ public final class LogTab implements Tab {
         summary.setMaxLines(2);
         summary.setEllipsize(TextUtils.TruncateAt.END);
         summary.setLineSpacing(0, 1.08f);
+        summary.setPadding(Ui.dp(activity, 6), 0, Ui.dp(activity, 6), 0);
         return summary;
     }
 
@@ -688,6 +690,7 @@ public final class LogTab implements Tab {
         details.setVisibility(View.GONE);
         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        detailParams.topMargin = Ui.dp(activity, 8);
         card.addView(details, detailParams);
 
         trigger.setOnClickListener(v -> {
@@ -1873,9 +1876,8 @@ public final class LogTab implements Tab {
         TextView header = Ui.text(activity, title, 11f, Ui.MUTED);
         header.setTypeface(Ui.uiSemiBold(header.getContext()));
         header.setLetterSpacing(0f);
+        header.setPadding(Ui.dp(activity, 6), Ui.dp(activity, first ? 4 : 14), Ui.dp(activity, 6), Ui.dp(activity, 10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = Ui.dp(activity, first ? 2 : 12);
-        lp.bottomMargin = Ui.dp(activity, 8);
         target.addView(header, lp);
     }
 

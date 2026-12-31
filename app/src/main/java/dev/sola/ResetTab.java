@@ -711,9 +711,11 @@ public final class ResetTab implements Tab, Bus.Listener {
 
     private void readCanVin() {
         if (!requireReady()) return;
+        Rpc target = conn.rpc();
         setBusy(true);
         appendLog("Reading VCU VIN…");
         conn.run(rpc -> {
+            if (rpc != target) throw new IllegalStateException("Vehicle connection changed.");
             UdsClient.FrameSource source = bus != null && bus.isStreaming()
                     ? bus.frameSource()
                     : UdsClient.rpcStreamSource(rpc);
@@ -726,11 +728,15 @@ public final class ResetTab implements Tab, Bus.Listener {
             }
         }, (vin, err) -> {
             setBusy(false);
+            if (conn.rpc() != target) return;
             if (err != null) {
                 appendLog("CAN VIN read failed: " + err.getMessage());
                 return;
             }
             updateVcuVinDisplay(vin);
+            if (activity instanceof MainActivity) {
+                ((MainActivity) activity).useVcuVinWhenIdentityMissing(vin);
+            }
             appendLog("VCU VIN: " + Ui.maskVin(vin));
         });
     }

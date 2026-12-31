@@ -24,7 +24,8 @@ Bundled static TTFs live in `app/src/main/res/font/`:
 | Card Header | `15.5sp` | SemiBold (`600`) | `-0.015` | `Ui.cardHeader(...)` |
 | Helper / Note | `13sp` | Regular (`400`) | `-0.008` | `Ui.note(...)` (`lineSpacing 1.18`) |
 | Buttons / Segments | `13.5sp` | SemiBold (`600`) / Medium (`500`) | `-0.01` | `Ui.button`, `Ui.accent`, `Ui.danger`, `Ui.segmentButton` |
-| Sub-card label / Pill / Badge | `11–11.5sp` | Medium (`500`) | `0` | `Ui.subCard`, `Ui.pill`, `Ui.pin` |
+| Sub-card label / Pill / Badge | `10–11.5sp` | SemiBold (`600`) / Medium (`500`) | `0` | `Ui.subCard` (ALL CAPS), `Ui.pin` (plain colored text) |
+| Key-Value row (`Ui.Kv`) | `13sp` / `13sp` | Regular (`400`) label / SemiBold (`600`) value | `0` | Title Case (`"Pack Temperature"`), **`6dp`** left/right inset, `0.50 / 0.50` weight |
 | VIN / Hex / Metrics | `12–15sp` | Medium (`500`) | `0` | `Ui.mono(c)` + `tnum` |
 
 Avoid making everything Bold (`700`). Keep `Bold` rare; let `SemiBold` (`600`) carry headers and `Medium` (`500`) carry labels/pills.
@@ -62,6 +63,11 @@ Avoid making everything Bold (`700`). Keep `Bold` rare; let `SemiBold` (`600`) c
    - Use `Ui.toast(...)` for short action confirmations instead of inline status lines below shortcut cards.
    - **Dark Theme:** right-diagonal ambient wash (`TR_BL`, `7%` fade, zero border) via `Ui.card(...)` / `Ui.subCard(...)` (`Ui.cardWash(c, accent)` for semantic hero cards such as `Battery Charge`, `Battery Summary`, and active `CAN Faults`).
    - **Light Theme:** pure flat solid `#FFFFFF` cards & `#E2E8F0` sub-cards (no gradient, no border).
+   - **Alternative (`CycleTile`) cards:** `5dp` cyan dot pinned diagonally at top-right (`7dp` inset). Tap anywhere on the card to cycle; long-press for active tooltip. Keep individual readings standalone when cycling would confuse users (e.g., temps vs thresholds).
+   - **Inactive flags / telltales:** Show `—` (`Ui.DASH`) instead of `"Off"` when inactive (e.g., Vehicle Error, Cruise Control). For current sense rails, show raw `mA` (muted grey when off, cyan when on).
+   - **Values & casing:** Never print `(0.1 °C resolution)` parentheticals in tooltips. Never pack values with `a / b / c` slashes. Use Title Case for `Ui.Kv` labels and interlock statuses (`Locked`, `Unlocked`, `Short Press`, `Long Press`).
+   - **Retained readings:** Separate value and `OLD` with a single space (no middot `·`).
+   - **Signal & Fault catalogs:** Omit noisy ECU/CAN/DBC metadata lines under list rows; keep technical details inside tap-to-inspect dialogs.
 
 ---
 
