@@ -1470,7 +1470,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         mBarLp.rightMargin = Ui.dp(ctx, 6);
         motorTemps.addView(barMcuThermal, mBarLp);
         kvMcuWarn = metricWithTooltip(motorTemps, "MCU Warn", "VCU", "MCU_WARN_NORMAL_SET_TEMP", "0x217", "°C", "Configured MCU warning temperature.");
-        kvMcuChill = metricWithTooltip(motorTemps, "MCU Chill", "VCU", "MCU_WARN_CHILL_SET_TEMP", "0x217", "°C", "Configured MCU chill/derate temperature.");
+        kvMcuChill = metricWithTooltip(motorTemps, "MCU Power Limit", "VCU", "MCU_WARN_CHILL_SET_TEMP", "0x217", "°C", "Configured MCU temperature threshold where output power is limited.");
         kvMcuPark = metricWithTooltip(motorTemps, "MCU Park Cutoff", "VCU", "MCU_ERR_PARK_SET_TEMP", "0x217", "°C", "Configured MCU park-cutoff temperature.");
 
         LinearLayout motLadHdr = Ui.row(ctx);
@@ -1488,7 +1488,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         motBarLp.rightMargin = Ui.dp(ctx, 6);
         motorTemps.addView(barMotorThermal, motBarLp);
         kvMotorWarn = metricWithTooltip(motorTemps, "Motor Warn", "VCU", "MOTOR_WARN_NORMAL_SET_TEMP", "0x218", "°C", "Configured motor warning temperature.");
-        kvMotorChill = metricWithTooltip(motorTemps, "Motor Chill", "VCU", "MOTOR_WARN_CHILL_SET_TEMP", "0x218", "°C", "Configured motor chill/derate temperature.");
+        kvMotorChill = metricWithTooltip(motorTemps, "Motor Power Limit", "VCU", "MOTOR_WARN_CHILL_SET_TEMP", "0x218", "°C", "Configured motor temperature threshold where output power is limited.");
         kvMotorPark = metricWithTooltip(motorTemps, "Motor Park Cutoff", "VCU", "MOTOR_ERR_PARK_SET_TEMP", "0x218", "°C", "Configured motor park-cutoff temperature.");
 
         LinearLayout mRegenRow = Ui.row(ctx);
@@ -1509,11 +1509,11 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tMcuRails = Ui.subCard(ctx, "MCU 12V / 5V", Ui.DASH, Ui.TEXT);
         tvMcuRails = (TextView) tMcuRails.getChildAt(1);
         attachTooltip(tMcuRails, "MCU Supply Rails", "MCU", "MCU_Ignition_12V / Supply_5V", "0x316",
-                "V", "Ignition 12V and 5V supply voltages from MCU_DebugSignal4 (0x316).");
+                "V", "Ignition 12V and 5V supply rail voltages inside the motor controller.");
         LinearLayout tMcu3v3 = Ui.subCard(ctx, "MCU 3.3V", Ui.DASH, Ui.TEXT);
         tvMcu3v3 = (TextView) tMcu3v3.getChildAt(1);
         attachTooltip(tMcu3v3, "MCU 3.3V Rail", "MCU", "Supply_3V3", "0x316",
-                "V", "3.3V logic rail voltage from MCU_DebugSignal4 (0x316).");
+                "V", "3.3V logic rail voltage powering the motor controller processor.");
         mDbg1.addView(tMcuRails);
         addGridDivider(mDbg1);
         mDbg1.addView(tMcu3v3);
@@ -1524,11 +1524,11 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         LinearLayout tCanTxErr = Ui.subCard(ctx, "CAN TX Errors", Ui.DASH, Ui.TEXT);
         tvMcuCanTxErr = (TextView) tCanTxErr.getChildAt(1);
         attachTooltip(tCanTxErr, "MCU CAN TX Error Counter", "MCU", "CAN_Tx_Error_Counter", "0x312",
-                "Count", "Transmit error counter from FoC_Debug_and_Faults (0x312).");
+                "Count", "CAN transmit error count reported by the motor controller.");
         LinearLayout tCanFail = Ui.subCard(ctx, "CAN Failures", Ui.DASH, Ui.TEXT);
         tvMcuCanFail = (TextView) tCanFail.getChildAt(1);
         attachTooltip(tCanFail, "MCU CAN Failure Counter", "MCU", "CAN_Failure_Counter", "0x312",
-                "Count", "CAN failure counter from FoC_Debug_and_Faults (0x312).");
+                "Count", "CAN bus failure count reported by the motor controller.");
         mDbg2.addView(tCanTxErr);
         addGridDivider(mDbg2);
         mDbg2.addView(tCanFail);
@@ -2493,13 +2493,25 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
     }
 
     private TextView addMetricTileContext(LinearLayout tile, int color) {
-        TextView context = Ui.text(ctx, "", 10.5f, color);
-        context.setTypeface(Ui.uiMedium(context.getContext()));
+        TextView lbl = (TextView) tile.getChildAt(0);
+        tile.removeViewAt(0);
+        LinearLayout top = Ui.row(ctx);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lblLp.setMarginEnd(Ui.dp(ctx, 4));
+        lbl.setLayoutParams(lblLp);
+        top.addView(lbl);
+
+        TextView context = Ui.text(ctx, "", 10f, color);
+        context.setTypeface(Ui.uiSemiBold(context.getContext()));
         context.setSingleLine(true);
         context.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        context.setPadding(0, Ui.dp(ctx, 2), 0, 0);
+        context.setIncludeFontPadding(false);
+        context.setMaxWidth(Ui.dp(ctx, 84));
         context.setVisibility(View.GONE);
-        tile.addView(context);
+        top.addView(context);
+
+        tile.addView(top, 0);
         return context;
     }
 
@@ -3611,13 +3623,13 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
     private static String thermalState(double c, double warn, double chill, double park) {
         if (Double.isNaN(c)) return Ui.DASH;
         if (c >= park) return "PARK CUTOFF";
-        if (c >= chill) return "CHILL";
+        if (c >= chill) return "LIMITED";
         if (c >= warn) return "WARN";
         return "NOMINAL";
     }
 
     private static int thermalStateColor(String st) {
-        if ("PARK CUTOFF".equals(st) || "CHILL".equals(st)) return Ui.ERROR;
+        if ("PARK CUTOFF".equals(st) || "LIMITED".equals(st)) return Ui.ERROR;
         if ("WARN".equals(st)) return Ui.WARNING;
         if ("NOMINAL".equals(st)) return Ui.POSITIVE;
         return Ui.MUTED;

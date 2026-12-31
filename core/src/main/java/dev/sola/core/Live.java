@@ -2222,7 +2222,11 @@ public final class Live {
         s.packMaxC = value("Battery_Temperature_Max_00");
         s.displaySpeedKph = value("Display_Speedometer");
         s.vehicleModeL1 = state("Vehicle_Mode_Level_1");
-        s.mcuDisconnected = (s.vehicleModeL1 == 1 || s.unlocked == 0);
+        boolean hasLiveMcuTemp = (Double.isFinite(s.mcuC) && s.mcuC > 0.0)
+                || (Double.isFinite(s.motorC) && s.motorC > 0.0);
+        boolean zeroTempReported = (s.mcuC == 0.0 && s.motorC == 0.0);
+        s.mcuDisconnected = !hasLiveMcuTemp
+                && (s.vehicleModeL1 == 1 || s.vehicleModeL1 == 3 || s.unlocked == 0 || zeroTempReported);
         s.packOcvV = value("Battery_voltage_OCV_00");
         s.busVolt10ms = value("Bus_Voltage_00_10ms");
         s.socMinOcv = value("SOC_value_from_minimum_OCV");
