@@ -49,9 +49,18 @@ public final class TiltLevelView extends View {
     private boolean hasData;
     private float smoothRoll;
     private float smoothPitch;
+    private boolean showSlopeLabel;
 
     public TiltLevelView(Context context) {
         super(context);
+    }
+
+    public void setShowSlopeLabel(boolean show) {
+        if (this.showSlopeLabel != show) {
+            this.showSlopeLabel = show;
+            requestLayout();
+            invalidate();
+        }
     }
 
     public void setAccelMg(double ax, double ay, double az) {
@@ -84,7 +93,7 @@ public final class TiltLevelView extends View {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int w = Ui.dp(getContext(), 132);
+        int w = Ui.dp(getContext(), showSlopeLabel ? 156 : 132);
         int h = Ui.dp(getContext(), 116);
         setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
     }
@@ -138,7 +147,7 @@ public final class TiltLevelView extends View {
         canvas.restore();
 
         // Side vertical pitch bar (matches top/bottom edge of CompassDialView with clear gap from box)
-        float px = Math.min(w - 6f * d, boxRight + 14f * d);
+        float px = Math.min(w - (showSlopeLabel ? 36f : 6f) * d, boxRight + 14f * d);
         float pTop = cy - half;
         float pBot = cy + half;
         float barW = 5f * d;
@@ -154,6 +163,20 @@ public final class TiltLevelView extends View {
             float py = cy - pFrac * (half - 4f * d);
             paint.setColor(Math.abs(smoothPitch) >= 25f ? Ui.WARNING : Ui.PRIMARY);
             canvas.drawCircle(px, py, 3.8f * d, paint);
+        }
+
+        if (showSlopeLabel) {
+            float pitch = Math.abs(smoothPitch) < 0.5f ? 0f : smoothPitch;
+            String label = hasData ? String.format(java.util.Locale.US, "%.0f°", pitch) : Ui.DASH;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setTextAlign(Paint.Align.LEFT);
+            paint.setTypeface(Ui.uiSemiBold(getContext()));
+            paint.setTextSize(Ui.dp(getContext(), 11));
+            paint.setFontFeatureSettings("tnum");
+            paint.setColor(!hasData ? Ui.MUTED : Math.abs(pitch) >= 25f ? Ui.WARNING : Ui.TEXT);
+            Paint.FontMetrics fm = paint.getFontMetrics();
+            float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
+            canvas.drawText(label, px + 9.5f * d, baseline, paint);
         }
     }
 }

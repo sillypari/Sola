@@ -1881,7 +1881,7 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         tiltCap.setTypeface(Ui.uiSemiBold(ctx));
         tiltCap.setLetterSpacing(0.05f);
         tiltCap.setGravity(Gravity.CENTER);
-        tiltCap.setPadding(0, Ui.dp(ctx, 8), 0, 0);
+        tiltCap.setPadding(0, Ui.dp(ctx, 8), Ui.dp(ctx, 28), 0);
         tiltCol.addView(tiltCap, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout compCol = Ui.column(ctx);
@@ -3303,8 +3303,10 @@ public final class DiagnosticsTab implements Tab, Bus.Listener {
         if (tiltLevelView != null) {
             tiltLevelView.setAccelMg(s.imuAccelXMg, s.imuAccelYMg, s.imuAccelZMg);
             if (tiltLevelView.hasData()) {
-                Ui.set(tvTiltRoll, String.format(Locale.US, "%.0f°", tiltLevelView.rollDeg()));
-                Ui.set(tvTiltPitch, String.format(Locale.US, "%.0f°", tiltLevelView.pitchDeg()));
+                float roll = Math.abs(tiltLevelView.rollDeg()) < 0.5f ? 0f : tiltLevelView.rollDeg();
+                float pitch = Math.abs(tiltLevelView.pitchDeg()) < 0.5f ? 0f : tiltLevelView.pitchDeg();
+                Ui.set(tvTiltRoll, String.format(Locale.US, "%.0f°", roll));
+                Ui.set(tvTiltPitch, String.format(Locale.US, "%.0f°", pitch));
             } else {
                 Ui.set(tvTiltRoll, Ui.DASH);
                 Ui.set(tvTiltPitch, Ui.DASH);

@@ -17,6 +17,10 @@ import java.util.Locale;
  * Clean Axiom magnetic heading dial driven by scooter magnetometer X/Y.
  */
 public final class CompassDialView extends View {
+    // Calibrated against upright phone compass on scooter screen:
+    // phone read 324° NW while raw atan2(cy, cx) read 96° E -> +228° (-132°) offset.
+    private static final float CALIBRATION_OFFSET_DEG = 228f;
+
     public interface OnHeadingListener {
         void onHeadingChanged(String formattedHeading);
     }
@@ -56,7 +60,7 @@ public final class CompassDialView extends View {
         }
         double cx = mx < -180.0 ? mx + 360.0 : mx;
         double cy = my < -180.0 ? my + 360.0 : my;
-        float angle = normalize((float) Math.toDegrees(Math.atan2(cy, cx)));
+        float angle = normalize((float) Math.toDegrees(Math.atan2(cy, cx)) + CALIBRATION_OFFSET_DEG);
         if (!hasData) {
             smoothHeadingDeg = angle;
         } else {

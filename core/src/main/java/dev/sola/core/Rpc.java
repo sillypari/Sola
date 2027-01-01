@@ -80,26 +80,77 @@ public final class Rpc implements Closeable {
      * {@link RpcException} with a message that is safe to show a user.
      */
     public static Rpc open(Addr.Target target, long timeoutMs) {
-        installResolver();
-
-        String targetUri = SCHEME + ":///" + Codec.hex(target.host) + "/" + target.port;
-        ManagedChannel channel = ManagedChannelBuilder.forTarget(targetUri)
-                .usePlaintext()
-                .maxInboundMessageSize(MAX_MESSAGE)
-                .build();
+        ManagedChannel channel;
+        if (target.isLinkLocal() || target.host.contains("%")) {
+            installResolver();
+            String targetUri = SCHEME + ":///" + Codec.hex(target.host) + "/" + target.port;
+            channel = ManagedChannelBuilder.forTarget(targetUri)
+                    .usePlaintext()
+                    .maxInboundMessageSize(MAX_MESSAGE)
+                    .build();
+        } else {
+            // Non-link-local IPv4/IPv6 (e.g. MoveOS 2 global IPv6): dial directly like Axiom.
+            channel = ManagedChannelBuilder.forAddress(target.host, target.port)
+                    .usePlaintext()
+                    .maxInboundMessageSize(MAX_MESSAGE)
+                    .build();
+        }
 
         Rpc rpc = new Rpc(channel);
+        RpcException lastErr = null;
         try {
-            Msg.Response probe = rpc.exec("id -u", timeoutMs);
+            Msg.Response probe = rpc.exec("id -u", Math.min(timeoutMs, 2500L));
             rpc.uid = probe.message.trim();
             return rpc;
         } catch (RpcException e) {
-            rpc.close();
-            throw new RpcException(
-                    "No answer from " + target + ".\n"
-                            + "Check that the scooter is awake, that you are on its Wi-Fi, "
-                            + "and that the address is right.", e);
+            lastErr = e;
+            // MoveOS 2 may expose gRPC telemetry/info on 50005 without ExecuteADBCommand.
+            // Skip fallback when the host is unreachable (UNAVAILABLE) or timed out (DEADLINE_EXCEEDED).
+            Status.Code code = statusCodeOf(e);
+            if (code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED) {
+                rpc.close();
+                throw new RpcException(
+                        "No answer from " + target + " (" + e.getMessage() + ").\n"
+                                + "Check that the scooter is awake, that you are on its Wi-Fi, "
+                                + "and that the address is right.", e);
+            }
         }
+        try {
+            rpc.swVersion(timeoutMs);
+            return rpc;
+        } catch (RpcException e) {
+            lastErr = e;
+            Status.Code code = statusCodeOf(e);
+            if (code == Status.Code.UNAVAILABLE || code == Status.Code.DEADLINE_EXCEEDED) {
+                rpc.close();
+                throw new RpcException(
+                        "No answer from " + target + " (" + e.getMessage() + ").\n"
+                                + "Check that the scooter is awake, that you are on its Wi-Fi, "
+                                + "and that the address is right.", e);
+            }
+        }
+        try {
+            rpc.vehicleIdentifiers(timeoutMs);
+            return rpc;
+        } catch (RpcException e) {
+            lastErr = e;
+        }
+        rpc.close();
+        throw new RpcException(
+                "No answer from " + target + " (" + (lastErr == null ? "unknown" : lastErr.getMessage()) + ").\n"
+                        + "Check that the scooter is awake, that you are on its Wi-Fi, "
+                        + "and that the address is right.", lastErr);
+    }
+
+    private static Status.Code statusCodeOf(Throwable t) {
+        Throwable cur = t;
+        while (cur != null) {
+            if (cur instanceof StatusRuntimeException) {
+                return ((StatusRuntimeException) cur).getStatus().getCode();
+            }
+            cur = cur.getCause();
+        }
+        return null;
     }
 
     public String uid() {

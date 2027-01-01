@@ -40,6 +40,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 
+import dev.sola.core.Addr;
 import dev.sola.core.Live;
 import dev.sola.core.Msg;
 import dev.sola.core.Rpc;
@@ -678,7 +679,11 @@ public final class MainActivity extends Activity implements Bus.Listener {
         String saved = currentAddress;
         new Thread(() -> {
             String hotspot = Net.connectedHotspotAddress(context);
-            java.util.Set<String> candidates = new java.util.LinkedHashSet<>(java.util.Arrays.asList(saved, hotspot));
+            // Prefer the current Wi-Fi scooter over a saved address, and do not
+            // auto-latch onto a remote global IPv6 during local scooter discovery
+            // (users can still dial global IPv6 explicitly via Connect).
+            String localSaved = isRemoteIpv6(saved) ? null : saved;
+            java.util.Set<String> candidates = new java.util.LinkedHashSet<>(java.util.Arrays.asList(hotspot, localSaved));
             for (String candidate : candidates) {
                 if (!searching.getAsBoolean()) return;
                 if (candidate == null || candidate.isEmpty()) continue;
@@ -706,6 +711,16 @@ public final class MainActivity extends Activity implements Bus.Listener {
                 if (searching.getAsBoolean() && !isDestroyed()) fallback.run();
             });
         }, "sola-find-scooter").start();
+    }
+
+    private static boolean isRemoteIpv6(String address) {
+        if (address == null || !address.contains(":") || Addr.isMac(address)) return false;
+        try {
+            Addr.Target target = Addr.parse(address, Rpc.DEFAULT_PORT);
+            return target.ipv6 && !target.isLinkLocal() && !"::1".equals(target.host);
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private void installConnection(Net.Result result, VehicleInfo initial, String address) {

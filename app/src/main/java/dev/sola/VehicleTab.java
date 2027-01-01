@@ -76,6 +76,10 @@ public final class VehicleTab implements Tab, Bus.Listener {
     private final TextView motorRpm;
     private final Ui.Kv variant;
     private final Ui.Kv uptime;
+    private final TiltLevelView tiltLevelView;
+    private final CompassDialView compassDialView;
+    private final TextView tvTiltLean;
+    private final TextView tvCompassHeading;
 
     private final TextView charge;
     private final ImageView batteryIcon;
@@ -280,6 +284,78 @@ public final class VehicleTab implements Tab, Bus.Listener {
         identity.addView(Ui.space(activity, 12));
         variant = metric(identity, "Pack Variant").inset(6);
         uptime = metric(identity, "Head Unit Uptime").inset(6);
+
+        // Expandable Attitude & Compass panel (collapsed by default)
+        LinearLayout attitudeToggle = Ui.row(activity);
+        attitudeToggle.setGravity(Gravity.CENTER_VERTICAL);
+        attitudeToggle.setPadding(Ui.dp(activity, 6), Ui.dp(activity, 11), Ui.dp(activity, 6), Ui.dp(activity, 2));
+        TextView attitudeLabel = Ui.text(activity, "Attitude & Compass", 12f, Ui.MUTED);
+        attitudeLabel.setTypeface(Ui.uiMedium(activity));
+        attitudeToggle.addView(attitudeLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView attitudeChevron = new ImageView(activity);
+        attitudeChevron.setImageResource(R.drawable.arrow_drop_down_circle_24);
+        attitudeChevron.setColorFilter(Ui.MUTED);
+        attitudeChevron.setContentDescription("Show attitude and compass");
+        attitudeToggle.addView(attitudeChevron, new LinearLayout.LayoutParams(Ui.dp(activity, 20), Ui.dp(activity, 20)));
+        identity.addView(attitudeToggle);
+
+        LinearLayout attitudePanel = Ui.row(activity);
+        attitudePanel.setPadding(0, Ui.dp(activity, 10), 0, Ui.dp(activity, 2));
+        attitudePanel.setGravity(Gravity.TOP);
+        attitudePanel.setVisibility(View.GONE);
+
+        LinearLayout tiltCol = Ui.column(activity);
+        tiltCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        tiltLevelView = new TiltLevelView(activity);
+        tiltLevelView.setShowSlopeLabel(true);
+        LinearLayout.LayoutParams tViewLp = new LinearLayout.LayoutParams(-2, -2);
+        tViewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        tiltCol.addView(tiltLevelView, tViewLp);
+        TextView tiltCap = Ui.text(activity, "ATTITUDE", 10f, Ui.DIM);
+        tiltCap.setTypeface(Ui.uiSemiBold(activity));
+        tiltCap.setLetterSpacing(0.05f);
+        tiltCap.setGravity(Gravity.CENTER);
+        // Align with horizon rectangle center (51.88dp) vs 156dp view midpoint (78.0dp) -> -26.12dp
+        tiltCap.setPadding(0, Ui.dp(activity, 8), Ui.dp(activity, 52), 0);
+        tiltCol.addView(tiltCap, new LinearLayout.LayoutParams(-1, -2));
+        tvTiltLean = Ui.text(activity, Ui.DASH, 13.5f, Ui.TEXT);
+        tvTiltLean.setTypeface(Ui.uiSemiBold(activity));
+        tvTiltLean.setFontFeatureSettings("tnum");
+        tvTiltLean.setGravity(Gravity.CENTER);
+        tvTiltLean.setPadding(0, Ui.dp(activity, 2), Ui.dp(activity, 52), 0);
+        tiltCol.addView(tvTiltLean, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout compCol = Ui.column(activity);
+        compCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        compassDialView = new CompassDialView(activity);
+        LinearLayout.LayoutParams cViewLp = new LinearLayout.LayoutParams(-2, -2);
+        cViewLp.gravity = Gravity.CENTER_HORIZONTAL;
+        compCol.addView(compassDialView, cViewLp);
+        TextView compCap = Ui.text(activity, "HEADING", 10f, Ui.DIM);
+        compCap.setTypeface(Ui.uiSemiBold(activity));
+        compCap.setLetterSpacing(0.05f);
+        compCap.setGravity(Gravity.CENTER);
+        compCap.setPadding(0, Ui.dp(activity, 8), 0, 0);
+        compCol.addView(compCap, new LinearLayout.LayoutParams(-1, -2));
+        tvCompassHeading = Ui.text(activity, Ui.DASH, 13.5f, Ui.PRIMARY);
+        tvCompassHeading.setTypeface(Ui.uiSemiBold(activity));
+        tvCompassHeading.setFontFeatureSettings("tnum");
+        tvCompassHeading.setGravity(Gravity.CENTER);
+        tvCompassHeading.setPadding(0, Ui.dp(activity, 2), 0, 0);
+        compCol.addView(tvCompassHeading, new LinearLayout.LayoutParams(-1, -2));
+        compassDialView.setOnHeadingListener(heading -> Ui.set(tvCompassHeading, heading));
+
+        attitudePanel.addView(tiltCol, new LinearLayout.LayoutParams(0, -2, 1.34f));
+        attitudePanel.addView(compCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        identity.addView(attitudePanel);
+
+        attitudeToggle.setOnClickListener(v -> {
+            Ui.haptic(v);
+            boolean expand = attitudePanel.getVisibility() != View.VISIBLE;
+            Ui.animateExpand(identity, attitudePanel, attitudeChevron, expand);
+            attitudeChevron.setContentDescription(expand ? "Hide attitude and compass" : "Show attitude and compass");
+        });
+
         Ui.applyCardWash(identity, 0);
         addCard(body, identity);
 
@@ -571,6 +647,17 @@ public final class VehicleTab implements Tab, Bus.Listener {
         Ui.set(variant.value, shown(fromVin != null && !fromVin.nominalBattery.isEmpty()
                 ? fromVin.nominalBattery : info == null ? "" : info.batteryVariant));
         Ui.set(uptime.value, shown(info == null ? "" : info.uptime));
+
+        tiltLevelView.setAccelMg(s.imuAccelXMg, s.imuAccelYMg, s.imuAccelZMg);
+        if (tiltLevelView.hasData()) {
+            float roll = Math.abs(tiltLevelView.rollDeg()) < 0.5f ? 0f : tiltLevelView.rollDeg();
+            Ui.set(tvTiltLean, String.format(Locale.US, "%.0f°", roll));
+            tvTiltLean.setTextColor(Math.abs(roll) >= 35f ? Ui.ERROR : Math.abs(roll) >= 20f ? Ui.WARNING : Ui.TEXT);
+        } else {
+            Ui.set(tvTiltLean, Ui.DASH);
+            tvTiltLean.setTextColor(Ui.MUTED);
+        }
+        compassDialView.setMagnetometer(s.magX, s.magY);
 
         boolean validCharge = Double.isFinite(s.soc) && s.soc >= 0 && s.soc <= 100;
         charge.setTextSize(validCharge ? 30 : 15);
